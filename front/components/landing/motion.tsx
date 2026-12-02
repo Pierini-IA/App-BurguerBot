@@ -79,6 +79,23 @@ export function StaggerItem({ children, className, as = "div" }: { children: Rea
   );
 }
 
+/**
+ * Elemento secundario del hero que "se asienta" al cargar: solo se mueve, nunca arranca
+ * invisible, así que se lee igual antes de hidratar o con JavaScript apagado.
+ */
+export function Settle({ children, className, delay = 0.35 }: { children: ReactNode; className?: string; delay?: number }) {
+  return (
+    <motion.div
+      className={className}
+      initial={{ y: 18, rotate: -3 }}
+      animate={{ y: 0, rotate: -2 }}
+      transition={{ ...spring, delay }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 /** "$ 1.250" cuenta desde 0 cuando entra en pantalla, con el separador de miles argentino. */
 export function CountUp({ value, className }: { value: string; className?: string }) {
   const match = value.match(/^(\D*)([\d.]+)(\D*)$/);

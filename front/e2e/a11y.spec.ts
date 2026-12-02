@@ -33,3 +33,34 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test.describe("Landing — hero", () => {
+  test("el título y el CTA se ven sin JavaScript (no dependen de la animación de entrada)", async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto("/");
+    const titulo = page.getByRole("heading", { level: 1 });
+    await expect(titulo).toContainText(/WhatsApp, Instagram y Messenger/);
+    // Sin opacity 0 heredada: el texto principal es visible apenas llega el HTML.
+    const opacidad = await titulo.evaluate((el) => {
+      let nodo: Element | null = el;
+      let total = 1;
+      while (nodo) {
+        total *= Number(getComputedStyle(nodo).opacity);
+        nodo = nodo.parentElement;
+      }
+      return total;
+    });
+    expect(opacidad).toBe(1);
+    await expect(page.getByRole("link", { name: "Pedir una demo" }).first()).toBeVisible();
+    await expect(page.getByText("Pizzería de ejemplo")).toBeVisible();
+    await context.close();
+  });
+
+  test("metadata multicanal para buscadores y redes", async ({ page }) => {
+    await page.goto("/");
+    await expect(page).toHaveTitle(/WhatsApp, Instagram y Messenger/);
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", /Instagram/);
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /pizzerías/);
+  });
+});

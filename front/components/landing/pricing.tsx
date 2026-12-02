@@ -15,35 +15,43 @@ interface Plan {
   features: string[];
 }
 
-/** Los planes y precios son los del backend (`PlanSuscripcion`). Solo se listan funciones que ya existen. */
+/**
+ * Los planes y precios son los del backend (`PlanSuscripcion`). Los ítems siguen el gating de
+ * `PlanFeatureMatrix`: el bot (todos los canales), el inbox y las reservas son de Estándar en
+ * adelante; los reportes avanzados y el resumen semanal, de Premium. Solo se listan funciones
+ * que ya existen.
+ */
 const planes: Plan[] = [
   {
     id: "basico",
     nombre: "Básico",
-    descripcion: "Para ordenar el local: menú, stock, mesas y cocina.",
+    descripcion: "Para ordenar el local: menú, stock, mesas y cocina, sin bot.",
     setupInicial: 100000,
     precioMensual: 35000,
     features: [
-      "Panel web de administración",
-      "Menú, categorías y extras",
-      "Stock por ingrediente con recetas",
+      "Panel web con usuarios por rol",
+      "Menú, categorías, extras y promos",
+      "Stock por receta y productos simples",
       "Mesas",
-      "Panel de cocina y mostrador",
-      "Resumen del día",
+      "Cocina en tiempo real y mostrador",
+      "Resumen diario y avisos de stock por email",
     ],
   },
   {
     id: "estandar",
     nombre: "Estándar",
-    descripcion: "Para tomar pedidos y reservas por WhatsApp sin estar pendiente del celular.",
+    descripcion: "Para tomar pedidos y reservas por chat sin estar pendiente del celular.",
     setupInicial: 180000,
     precioMensual: 75000,
     destacado: true,
     features: [
       "Todo lo del plan Básico",
-      "Bot de WhatsApp que toma pedidos",
-      "Reservas, también por WhatsApp",
-      "Pedidos en cocina en tiempo real",
+      "Bot que toma pedidos por WhatsApp, Instagram y Messenger",
+      "Respuestas a comentarios de Instagram y Facebook",
+      "Editor del bot y simulador",
+      "Inbox con toma humana",
+      "Reservas, también desde el chat",
+      "Delivery con costo de envío",
     ],
   },
   {
@@ -52,7 +60,13 @@ const planes: Plan[] = [
     descripcion: "Para locales con más movimiento que quieren medir qué se vende.",
     setupInicial: 250000,
     precioMensual: 125000,
-    features: ["Todo lo del plan Estándar", "Reportes avanzados de ventas", "Productos más pedidos", "Soporte prioritario"],
+    features: [
+      "Todo lo del plan Estándar",
+      "Reportes avanzados de ventas",
+      "Productos más pedidos",
+      "Resumen semanal por email",
+      "Soporte prioritario",
+    ],
   },
 ];
 
@@ -61,14 +75,16 @@ const ars = (value: number) =>
 
 export function Pricing() {
   return (
-    <section id="planes" className="relative scroll-mt-20 overflow-hidden bg-background py-20 md:py-28">
+    <section id="planes" aria-labelledby="planes-titulo" className="relative scroll-mt-20 overflow-hidden bg-background py-20 md:py-28">
       <div aria-hidden className="pointer-events-none absolute -right-32 bottom-0 size-[30rem] rounded-full bg-primary/10 blur-3xl" />
       <div className="relative mx-auto max-w-6xl px-5 md:px-8">
         <Reveal className="mx-auto max-w-2xl text-center">
           <p className="text-sm font-semibold uppercase tracking-[.16em] text-brand-ink">Planes</p>
-          <h2 className="mt-3 text-4xl font-bold tracking-[-.03em] sm:text-5xl">Elegí según cómo trabaja tu local.</h2>
+          <h2 id="planes-titulo" className="mt-3 text-4xl font-bold tracking-[-.03em] sm:text-5xl">
+            Elegí según cómo trabaja tu local.
+          </h2>
           <p className="mt-5 text-muted-foreground">
-            Un pago inicial por la puesta en marcha (cargamos tu menú y conectamos el WhatsApp) y después un abono mensual.
+            Un pago inicial por la puesta en marcha (cargamos tu menú y conectamos tus canales) y después un abono mensual.
           </p>
         </Reveal>
         <div className="mt-14 grid items-stretch gap-6 lg:grid-cols-3">

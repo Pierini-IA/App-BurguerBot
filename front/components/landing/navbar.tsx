@@ -8,6 +8,8 @@ import { ThemeToggle } from "@/components/theme-toggle";
 
 const links = [
   { href: "#como-funciona", label: "Cómo funciona" },
+  { href: "#bot", label: "El bot" },
+  { href: "#inbox", label: "Inbox" },
   { href: "#funcionalidades", label: "Funcionalidades" },
   { href: "#planes", label: "Planes" },
   { href: "#contacto", label: "Contacto" },
