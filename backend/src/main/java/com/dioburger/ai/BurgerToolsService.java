@@ -16,6 +16,7 @@ import com.dioburger.model.enums.Feature;
 import com.dioburger.service.MenuService;
 import com.dioburger.service.PedidoService;
 import com.dioburger.service.PlanService;
+import com.dioburger.service.PromocionService;
 import com.dioburger.service.ReservaService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -64,6 +65,7 @@ public class BurgerToolsService {
     private final PersonalizacionBotService personalizacionBotService;
     private final ProductoRepository productoRepository;
     private final DerivacionHumanoService derivacionHumanoService;
+    private final PromocionService promocionService;
 
     /** Tools que escriben en la base: en simulación (ADR-010) no persisten. */
     public static final Set<String> TOOLS_DE_ESCRITURA =
@@ -366,18 +368,20 @@ public class BurgerToolsService {
             }
         }
 
-        BigDecimal total = calcularTotalSimulado(items, context);
-        if (total == null) {
+        BigDecimal subtotal = calcularTotalSimulado(items, context);
+        if (subtotal == null) {
             return errorJson("Algún producto no existe en el menú del local o está agotado");
         }
+        // Mismo criterio que el pedido real (ADR-015): DELIVERY suma el envío al total.
+        BigDecimal costoEnvio = personalizacion(context).getNegocio().getCostoEnvio();
+        boolean conEnvio = "DELIVERY".equals(modalidad) && costoEnvio != null && costoEnvio.signum() > 0;
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("pedidoId", idSimulado(context, "pedido"));
         out.put("estado", "PENDIENTE");
-        out.put("total", total);
+        out.put("total", conEnvio ? subtotal.add(costoEnvio) : subtotal);
         out.put("modalidad", modalidad);
-        BigDecimal costoEnvio = personalizacion(context).getNegocio().getCostoEnvio();
-        if ("DELIVERY".equals(modalidad) && costoEnvio != null) {
+        if (conEnvio) {
             out.put("costoEnvio", costoEnvio);
         }
         return toJson(out);
@@ -447,7 +451,11 @@ public class BurgerToolsService {
         return toJson(out);
     }
 
-    /** Suma precio × cantidad con los productos reales del local; null si alguno no vale. */
+    /**
+     * Suma precio de venta × cantidad con los productos reales del local (precio de promo si está
+     * vigente, igual que el pedido real, ADR-015); null si alguno no vale. Sin envío: modificar un
+     * pedido conserva el envío ya cobrado.
+     */
     private BigDecimal calcularTotalSimulado(List<PedidoItemDTO> items, ToolExecutionContext context) {
         BigDecimal total = BigDecimal.ZERO;
         for (PedidoItemDTO item : items) {
@@ -458,7 +466,7 @@ public class BurgerToolsService {
             if (producto == null || Boolean.TRUE.equals(producto.getEstaAgotado()) || producto.getPrecio() == null) {
                 return null;
             }
-            total = total.add(producto.getPrecio().multiply(BigDecimal.valueOf(item.getCantidad())));
+            total = total.add(promocionService.precioDeVenta(producto).multiply(BigDecimal.valueOf(item.getCantidad())));
         }
         return total;
     }

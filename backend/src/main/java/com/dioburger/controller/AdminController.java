@@ -182,6 +182,11 @@ public class AdminController extends BaseController {
         if (cambios.getPrecioPromocion() != null) {
             productoExistente.setPrecioPromocion(cambios.getPrecioPromocion());
         }
+        if (Boolean.TRUE.equals(cambios.getQuitarHorarioPromo())) {
+            // Sin horario = la promo vale todo el día. Si además vienen horas, se pisan abajo.
+            productoExistente.setHoraInicioPromo(null);
+            productoExistente.setHoraFinPromo(null);
+        }
         if (cambios.getHoraInicioPromo() != null) {
             productoExistente.setHoraInicioPromo(cambios.getHoraInicioPromo());
         }
@@ -360,9 +365,8 @@ public class AdminController extends BaseController {
         if (ingrediente.getUnidadMedida() != null) {
             existente.setUnidadMedida(ingrediente.getUnidadMedida());
         }
-        if (ingrediente.getStockMinimo() != null) {
-            existente.setStockMinimo(ingrediente.getStockMinimo());
-        }
+        // El PUT reemplaza los campos editables: stockMinimo null = sin alerta de stock bajo.
+        existente.setStockMinimo(ingrediente.getStockMinimo());
 
         Ingrediente actualizado = ingredienteRepository.save(existente);
 
@@ -1003,10 +1007,11 @@ public class AdminController extends BaseController {
         if (precio != null && precioPromo.compareTo(precio) >= 0) {
             throw new IllegalArgumentException("El precio de promoción debe ser menor al precio del producto");
         }
+        boolean quitarHorario = Boolean.TRUE.equals(cambios.getQuitarHorarioPromo());
         LocalTime inicio = cambios.getHoraInicioPromo() != null
-                ? cambios.getHoraInicioPromo() : actual.getHoraInicioPromo();
+                ? cambios.getHoraInicioPromo() : (quitarHorario ? null : actual.getHoraInicioPromo());
         LocalTime fin = cambios.getHoraFinPromo() != null
-                ? cambios.getHoraFinPromo() : actual.getHoraFinPromo();
+                ? cambios.getHoraFinPromo() : (quitarHorario ? null : actual.getHoraFinPromo());
         if ((inicio == null) != (fin == null)) {
             throw new IllegalArgumentException("El horario de la promoción necesita inicio y fin");
         }

@@ -32,8 +32,10 @@ public record BotErrorEvent(
         MODELO_NO_RESPONDE,
         /** El loop de tool-calling llegó al máximo de iteraciones sin una respuesta final. */
         MAX_ITERACIONES,
-        /** Excepción inesperada procesando el mensaje (base, imagen, envío por Meta...). */
-        PROCESAMIENTO;
+        /** Excepción inesperada procesando el mensaje (base, imagen...). */
+        PROCESAMIENTO,
+        /** El bot armó la respuesta pero Meta rechazó el envío (token vencido, ventana de 24 h...). */
+        ENVIO_META;
 
         /** Texto legible para el email. */
         public String descripcion() {
@@ -41,6 +43,7 @@ public record BotErrorEvent(
                 case MODELO_NO_RESPONDE -> "El modelo de IA no respondió (clave de OpenAI, cuota o servicio caído)";
                 case MAX_ITERACIONES -> "El bot se trabó armando la respuesta (demasiados pasos)";
                 case PROCESAMIENTO -> "Error inesperado al procesar el mensaje";
+                case ENVIO_META -> "Meta no aceptó la respuesta del bot (no le llegó al cliente)";
             };
         }
     }

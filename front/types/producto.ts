@@ -56,8 +56,8 @@ export interface IngredienteFormData {
   nombre: string;
   stockActual: number;
   unidadMedida: UnidadMedida;
-  /** En el PUT, ausente o null = no tocar. */
-  stockMinimo?: number;
+  /** En el PUT reemplaza el valor: null = sin alerta de stock bajo. */
+  stockMinimo?: number | null;
 }
 
 /**
@@ -158,6 +158,8 @@ export interface ProductoFormData {
   horaInicioPromo?: string;
   /** "HH:mm" */
   horaFinPromo?: string;
+  /** true = borrar el horario de la promo (null en el PUT significa "no tocar"). */
+  quitarHorarioPromo?: boolean;
   /** Días en inglés (MONDAY…SUNDAY). En el PUT, [] = todos los días. */
   diasPromocion?: string[];
 }

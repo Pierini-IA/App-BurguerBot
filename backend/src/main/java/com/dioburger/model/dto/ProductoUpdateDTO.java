@@ -74,6 +74,12 @@ public class ProductoUpdateDTO {
 
     private LocalTime horaFinPromo;
 
+    /**
+     * true = borrar el horario de la promo (vale todo el día). Hace falta porque en este PUT
+     * parcial null significa "no tocar". Si viene junto con horas, ganan las horas.
+     */
+    private Boolean quitarHorarioPromo;
+
     private List<DayOfWeek> diasPromocion;
 
     // ==================== RECETA ====================

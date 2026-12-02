@@ -715,3 +715,14 @@ las cerró el 2 de diciembre. Este ADR las registra; cada una la implementa la c
 - **Pendiente**: un envío fallido del bot todavía no publica `BotErrorEvent` (`ENVIO_META`,
   ADR-014 abierta 2); y si la conversación se deriva, el agente igual guarda en su memoria la
   respuesta final que se descartó (ADR-013 abierta 6).
+
+**Pendientes cerrados después del merge (2 de diciembre).**
+- *Envío rechazado por Meta*: cuando el bot arma una respuesta y Meta la rechaza, además de
+  quedar FALLIDO en el inbox se publica `BotErrorEvent` con el tipo nuevo `ENVIO_META` y el
+  local recibe el aviso por email (resuelve ADR-014, abierta 2).
+- *Simulador*: `crear_pedido` simulado usa el precio de venta (promo vigente) y suma el envío
+  en DELIVERY, igual que el pedido real. `modificar_pedido` simulado no suma envío (el real
+  conserva el que ya se cobró).
+- *Vaciar campos*: `PUT /api/admin/ingredientes/{id}` reemplaza `stockMinimo` (null = sin
+  alerta). En el PUT parcial de productos, `quitarHorarioPromo: true` borra el horario de la
+  promo (null sigue significando "no tocar"). La descripción de un extra ya se podía vaciar.

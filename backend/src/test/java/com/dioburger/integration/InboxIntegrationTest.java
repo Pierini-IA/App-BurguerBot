@@ -462,7 +462,7 @@ class InboxIntegrationTest {
     }
 
     @Test
-    @DisplayName("Meta rechaza la respuesta del bot: queda en el inbox como FALLIDO")
+    @DisplayName("Meta rechaza la respuesta del bot: queda en el inbox como FALLIDO y se avisa al local")
     void respuestaDelBotFallida() throws Exception {
         doReturn(ResultadoEnvio.fallido("token vencido"))
                 .when(whatsAppAdapter).send(anyString(), anyString(), any());
@@ -474,6 +474,9 @@ class InboxIntegrationTest {
                 .andExpect(jsonPath("$.mensajes", hasSize(2)))
                 .andExpect(jsonPath("$.mensajes[1].autor").value("BOT"))
                 .andExpect(jsonPath("$.mensajes[1].estadoEnvio").value("FALLIDO"));
+        assertThat(eventos.stream(com.dioburger.event.BotErrorEvent.class))
+                .anyMatch(e -> e.tipo() == com.dioburger.event.BotErrorEvent.Tipo.ENVIO_META
+                        && e.localId().equals(palermo.getId()));
     }
 
     // ==================== ADR-015: derivar a humano ====================

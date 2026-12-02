@@ -65,6 +65,7 @@ class BotPersonalizacionTest {
     static final String TEL_RECOLETA = "+5491198765432";
 
     @Autowired MockMvc mvc;
+    @Autowired com.dioburger.service.PromocionService promocionService;
     @Autowired JwtTokenProvider jwt;
     @Autowired CustomUserDetailsService userDetailsService;
     @Autowired ObjectMapper objectMapper;
@@ -255,8 +256,10 @@ class BotPersonalizacionTest {
                 .andExpect(jsonPath("$.acciones[0].simulada").value(true))
                 .andExpect(jsonPath("$.acciones[0].argumentos.medio_pago").value("QR"))
                 .andExpect(jsonPath("$.acciones[0].resultado.estado").value("PENDIENTE"))
+                // Precio de venta (promo si está vigente) × 2 + envío de 1200, igual que el pedido real.
                 .andExpect(jsonPath("$.acciones[0].resultado.total")
-                        .value(producto.getPrecio().multiply(java.math.BigDecimal.valueOf(2)).doubleValue()))
+                        .value(promocionService.precioDeVenta(producto).multiply(java.math.BigDecimal.valueOf(2))
+                                .add(java.math.BigDecimal.valueOf(1200)).doubleValue()))
                 .andExpect(jsonPath("$.acciones[0].resultado.costoEnvio").value(1200))
                 .andExpect(jsonPath("$.acciones[1].tool").value("crear_reserva"))
                 .andExpect(jsonPath("$.acciones[1].resultado.estado").value("CONFIRMADA"))

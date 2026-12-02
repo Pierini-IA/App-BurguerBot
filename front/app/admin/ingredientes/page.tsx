@@ -123,14 +123,13 @@ export default function IngredientesPage() {
   };
 
   const guardar = form.handleSubmit(async (v) => {
-    // El PUT ignora un mínimo ausente: al vaciarlo en una edición se manda 0
-    // (= solo se marca cuando se agota).
-    const minimo = v.stockMinimo.trim() === "" ? (editando?.stockMinimo != null ? 0 : undefined) : Number(v.stockMinimo);
+    // Vacío = sin alerta de stock bajo (el PUT reemplaza el valor, null lo borra).
+    const minimo = v.stockMinimo.trim() === "" ? null : Number(v.stockMinimo);
     const datos = {
       nombre: v.nombre.trim(),
       stockActual: Number(v.stockActual),
       unidadMedida: v.unidadMedida,
-      ...(minimo !== undefined ? { stockMinimo: minimo } : {}),
+      stockMinimo: minimo,
     };
     try {
       if (editando) {

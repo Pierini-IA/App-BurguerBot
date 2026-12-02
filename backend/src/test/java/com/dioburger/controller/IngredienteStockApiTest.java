@@ -112,6 +112,22 @@ class IngredienteStockApiTest {
     }
 
     @Test
+    @DisplayName("PUT /ingredientes/{id} con stockMinimo null lo borra (sin alerta de stock bajo)")
+    void actualizarIngredienteSinMinimo_loBorra() throws Exception {
+        String base = "{\"nombre\":\"" + ingrediente.getNombre() + "\",\"stockActual\":" + stockOriginal
+                + ",\"unidadMedida\":\"" + ingrediente.getUnidadMedida() + "\"";
+        mvc.perform(comoAdmin(put("/api/admin/ingredientes/" + ingrediente.getId())
+                        .contentType(MediaType.APPLICATION_JSON).content(base + ",\"stockMinimo\":5}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stockMinimo").value(5));
+
+        mvc.perform(comoAdmin(put("/api/admin/ingredientes/" + ingrediente.getId())
+                        .contentType(MediaType.APPLICATION_JSON).content(base + ",\"stockMinimo\":null}")))
+                .andExpect(status().isOk());
+        assertThat(ingredienteRepository.findById(ingrediente.getId()).orElseThrow().getStockMinimo()).isNull();
+    }
+
+    @Test
     @DisplayName("POST /ingredientes acepta y devuelve stockMinimo")
     void crearIngredienteConMinimo_201() throws Exception {
         mvc.perform(comoAdmin(post("/api/admin/ingredientes")

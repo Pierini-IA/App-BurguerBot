@@ -129,8 +129,9 @@ export function datosBase(v: ProductoFormValues) {
 }
 
 /**
- * Campos de la promoción para el PUT. El backend no permite borrar el horario (null = no tocar),
- * así que si se vacía solo se deja de mandar.
+ * Campos de la promoción para el PUT (siempre PUT: el alta la guarda con un PUT después del POST).
+ * En el PUT parcial null = no tocar, así que sin horas se manda `quitarHorarioPromo` para
+ * borrar el horario anterior (la promo pasa a valer todo el día).
  */
 export function datosPromo(v: ProductoFormValues): Partial<ProductoFormData> {
   if (!v.tienePromocion) return { tienePromocion: false };
@@ -139,7 +140,7 @@ export function datosPromo(v: ProductoFormValues): Partial<ProductoFormData> {
     precioPromocion: Number(v.precioPromocion),
     ...(v.horaInicioPromo && v.horaFinPromo
       ? { horaInicioPromo: v.horaInicioPromo, horaFinPromo: v.horaFinPromo }
-      : {}),
+      : { quitarHorarioPromo: true }),
     // [] = todos los días
     diasPromocion: v.diasPromocion,
   };

@@ -298,6 +298,8 @@ public class EmailsTransaccionales {
             case MAX_ITERACIONES -> "Suele pasar con pedidos muy largos o ambiguos. Si se repite, revisá el menú y la "
                     + "personalización del bot.";
             case PROCESAMIENTO -> "Quedó registrado en el log del servidor. Si se repite, avisale a soporte de Platto.";
+            case ENVIO_META -> "Revisá en Configuración que el token de Meta siga vigente. La conversación quedó en el "
+                    + "inbox con el mensaje marcado como no enviado: podés tomarla y responder a mano.";
         };
     }
 

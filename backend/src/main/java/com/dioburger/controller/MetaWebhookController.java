@@ -231,19 +231,29 @@ public class MetaWebhookController {
             }
             String destinatario = commentMode ? message.externalMessageId() : message.senderId();
             ResultadoEnvio envio = adapter.send(destinatario, respuesta, local.getConfiguracion());
-            // Si Meta la rechazó, queda en el inbox marcada como FALLIDO (ADR-015).
+            boolean enviado = envio != null && envio.enviado();
+            // Si Meta la rechazó, queda en el inbox marcada como FALLIDO (ADR-015)...
             registrarRespuestaEnInbox(local, message, respuesta,
-                    envio != null && envio.enviado() ? EstadoEnvio.ENVIADO : EstadoEnvio.FALLIDO);
+                    enviado ? EstadoEnvio.ENVIADO : EstadoEnvio.FALLIDO);
+            // ...y se avisa al local por email (ADR-014, pendiente 2): el cliente no recibió nada.
+            if (!enviado) {
+                log.warn("📵 Meta rechazó la respuesta del bot en {} (local {}): {}", message.channel(),
+                        local.getTelefono(), envio != null ? envio.error() : "sin resultado");
+                publicarErrorBot(local, message, BotErrorEvent.Tipo.ENVIO_META);
+            }
         } catch (Exception e) {
             log.error("❌ Error procesando mensaje de {} para local {}: {}",
                     message.channel(), local.getTelefono(), e.getMessage(), e);
-            // Aviso al ADMIN (ADR-014). Sin datos del cliente: solo canal y hora.
-            try {
-                eventPublisher.publishEvent(new BotErrorEvent(local.getId(), message.channel(),
-                        BotErrorEvent.Tipo.PROCESAMIENTO, ZonaHoraria.ahora()));
-            } catch (Exception ignorada) {
-                log.warn("⚠️ No se pudo publicar el aviso de error del bot: {}", ignorada.getMessage());
-            }
+            publicarErrorBot(local, message, BotErrorEvent.Tipo.PROCESAMIENTO);
+        }
+    }
+
+    /** Aviso al ADMIN y al local (ADR-014/015). Sin datos del cliente: solo canal y hora. Nunca lanza. */
+    private void publicarErrorBot(Local local, NormalizedMessage message, BotErrorEvent.Tipo tipo) {
+        try {
+            eventPublisher.publishEvent(new BotErrorEvent(local.getId(), message.channel(), tipo, ZonaHoraria.ahora()));
+        } catch (Exception ignorada) {
+            log.warn("⚠️ No se pudo publicar el aviso de error del bot: {}", ignorada.getMessage());
         }
     }
 

@@ -263,6 +263,27 @@ class ProductoActualizacionTest {
         assertThat(p.getPrecioPromocion()).isEqualByComparingTo("4000");
     }
 
+    @Test
+    @DisplayName("quitarHorarioPromo borra el horario (la promo vale todo el día); sin el flag, null no toca")
+    void quitarHorarioPromo_borraElHorario() throws Exception {
+        putProducto("""
+                {"tienePromocion": true, "precioPromocion": 4000,
+                 "horaInicioPromo": "18:00", "horaFinPromo": "21:00"}
+                """).andExpect(status().isOk());
+
+        // Sin el flag, mandar solo el precio no toca el horario.
+        putProducto("{\"tienePromocion\": true, \"precioPromocion\": 3900}").andExpect(status().isOk());
+        assertThat(recargar().getHoraInicioPromo()).isEqualTo(LocalTime.of(18, 0));
+
+        putProducto("{\"tienePromocion\": true, \"precioPromocion\": 3900, \"quitarHorarioPromo\": true}")
+                .andExpect(status().isOk());
+
+        Producto p = recargar();
+        assertThat(p.getHoraInicioPromo()).isNull();
+        assertThat(p.getHoraFinPromo()).isNull();
+        assertThat(p.getPrecioPromocion()).isEqualByComparingTo("3900");
+    }
+
     // ---------- validación → 400 y sin cambios ----------
 
     @ParameterizedTest
