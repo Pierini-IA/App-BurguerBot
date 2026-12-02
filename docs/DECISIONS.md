@@ -88,3 +88,28 @@ todos esos endpoints daban 500. Un plan vencido también daba 500.
 parámetro `telefonoLocal` (con usuario autenticado vía `TenantGuard`; sin usuario, por
 teléfono). Feature fuera del plan o plan vencido/inactivo → **402**. Los locales demo ya no
 traen fecha de vencimiento fija en el seed (se vencían solas con el calendario).
+
+## ADR-009 — WebSocket autenticado y aislado por local
+
+**Contexto.** `/ws/**` era `permitAll` y el broker no validaba nada: cualquiera, sin login,
+podía suscribirse a `/topic/pedidos/{telefono}` de cualquier local (o a `/topic/pedidos/**`,
+porque el broker simple acepta patrones) y ver los pedidos con datos de clientes. Los orígenes
+permitidos eran `*`.
+
+**Decisión.**
+- El handshake HTTP sigue público (el navegador no manda headers en el upgrade de
+  WebSocket/SockJS). La seguridad va en los frames STOMP, con `StompAuthChannelInterceptor`
+  en el canal de entrada:
+  - **CONNECT** exige el header nativo `Authorization: Bearer <jwt>`; se valida con
+    `JwtTokenProvider` y se carga el `UsuarioPrincipal`. Sin token o inválido → frame ERROR
+    y se cierra la conexión.
+  - **SUBSCRIBE** solo a `/topic/pedidos/{telefonoLocal}[/...]`. Roles de local: únicamente
+    el teléfono de su propio local y sin comodines (`*`, `?`, `{}`, `..`). SUPERADMIN: cualquiera.
+  - **SEND** se rechaza (no hay `@MessageMapping`; el canal es de solo lectura).
+- Orígenes del endpoint `/ws` = `CORS_ALLOWED_ORIGINS` (los mismos que CORS HTTP).
+- El front lee el token en cada (re)conexión (`beforeConnect`) y no reintenta sin sesión.
+
+**Consecuencias.** El JWT se valida una vez, al conectar: si vence con la conexión abierta,
+la sesión sigue hasta que se corte (y solo ve pedidos de su propio local). Un usuario dado de
+baja deja de recibir al reconectar. Tests en `security/WebSocketSecurityTest` (servidor real y
+cliente STOMP sobre SockJS).

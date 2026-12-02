@@ -1,22 +1,36 @@
 package com.dioburger.config;
 
+import com.dioburger.security.StompAuthChannelInterceptor;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.lang.NonNull;
+import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
+import java.util.Arrays;
+
 /**
  * Configuración de WebSocket con STOMP para comunicación en tiempo real.
  * Permite emitir nuevos pedidos a la pantalla de cocina del local.
  *
- * @author Dio Burger Team
- * @version 1.0
+ * <p>El handshake {@code /ws/**} es público a nivel HTTP (el navegador no puede mandar headers
+ * en el upgrade de WebSocket/SockJS); la autenticación y el aislamiento por local se hacen en los
+ * frames CONNECT/SUBSCRIBE con {@link StompAuthChannelInterceptor}. Ver ADR-009.
  */
 @Configuration
 @EnableWebSocketMessageBroker
+@RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
+
+    private final StompAuthChannelInterceptor stompAuthChannelInterceptor;
+
+    /** Mismos orígenes que CORS HTTP (ver {@link SecurityConfig}). */
+    @Value("${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}")
+    private String corsAllowedOrigins;
 
     /**
      * Configura el broker de mensajes.
@@ -25,11 +39,14 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
      */
     @Override
     public void configureMessageBroker(@NonNull MessageBrokerRegistry config) {
-        // Habilitar broker simple en memoria para /topic
         config.enableSimpleBroker("/topic");
-        
-        // Prefijo para destinos de la aplicación
         config.setApplicationDestinationPrefixes("/app");
+    }
+
+    /** JWT en CONNECT y tenant en SUBSCRIBE. */
+    @Override
+    public void configureClientInboundChannel(@NonNull ChannelRegistration registration) {
+        registration.interceptors(stompAuthChannelInterceptor);
     }
 
     /**
@@ -40,10 +57,14 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void registerStompEndpoints(@NonNull StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
-                // setAllowedOriginPatterns (no setAllowedOrigins("*")): el filtro CORS de
-                // Spring Security tiene allowCredentials=true y rechaza el "*" literal.
-                // TODO: en producción, restringir a los dominios del frontend.
-                .setAllowedOriginPatterns("*")
+                .setAllowedOrigins(origenesPermitidos())
                 .withSockJS();
+    }
+
+    private String[] origenesPermitidos() {
+        return Arrays.stream(corsAllowedOrigins.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toArray(String[]::new);
     }
 }

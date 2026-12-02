@@ -34,8 +34,12 @@ const SUFIJO_DESTINO: Record<PedidoEvento, string> = {
 export interface CrearPedidosClientOpts {
   /** Teléfono del local (identificador multi-tenant). */
   telefonoLocal: string;
-  /** JWT para autenticar la conexión STOMP (opcional). */
-  token?: string | null;
+  /**
+   * Devuelve el JWT vigente. El backend rechaza el CONNECT sin token (ADR-009), así que se
+   * lee en cada (re)conexión: si el usuario volvió a loguearse se usa el token nuevo, y si ya
+   * no hay sesión se deja de reintentar.
+   */
+  getToken: () => string | null;
   /** Se invoca por cada mensaje recibido, con el payload ya parseado. */
   onEvento: (evento: PedidoEvento, payload: unknown) => void;
   /** Se invoca cuando cambia el estado de conexión. */
@@ -48,14 +52,21 @@ export interface CrearPedidosClientOpts {
  * para cerrar.
  */
 export function crearPedidosClient(opts: CrearPedidosClientOpts): Client {
-  const { telefonoLocal, token, onEvento, onConexionCambio } = opts;
+  const { telefonoLocal, getToken, onEvento, onConexionCambio } = opts;
 
   const client = new Client({
     webSocketFactory: () => new SockJS(`${env.wsUrl}/ws`) as unknown as IStompSocket,
-    connectHeaders: token ? { Authorization: `Bearer ${token}` } : {},
     reconnectDelay: defaults.websocketReconnectDelay,
     heartbeatIncoming: 10_000,
     heartbeatOutgoing: 10_000,
+    beforeConnect: async () => {
+      const token = getToken();
+      if (!token) {
+        await client.deactivate();
+        return;
+      }
+      client.connectHeaders = { Authorization: `Bearer ${token}` };
+    },
   });
 
   client.onConnect = () => {

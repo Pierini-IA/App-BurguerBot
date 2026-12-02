@@ -1,6 +1,6 @@
 # Testing del backend
 
-Última corrida verificada: **2026-12-02 — 400 tests, 0 fallos** (`mvn test`).
+Última corrida verificada: **2026-12-02 — 407 tests, 0 fallos** (`mvn test`).
 
 ## Cómo correr
 
@@ -33,7 +33,7 @@ Postgres real.
 | L3 Menú | `controller/AdminControllerTest` · `service/MenuServiceTest` · `service/CatalogoServiceTest` · `service/PromocionServiceTest` · `mapper/ProductoMapperTest` | unitario (repos mockeados) |
 | L4 Stock | `service/StockServiceTest` | unitario |
 | L5 Pedidos | `service/PedidoServiceTest` · `dto/Pedido*Test` · `mapper/PedidoMapperTest` | unitario |
-| L6 Cocina / tiempo real | `controller/CocinaControllerTest` · `service/WebSocketServiceTest` | unitario |
+| L6 Cocina / tiempo real | `security/WebSocketSecurityTest` (servidor real + cliente STOMP/SockJS: CONNECT sin token o con token inválido rechazado; origen no permitido → 403; ADMIN recibe su topic; topic de otro local y comodines rechazados; superadmin cualquiera) · `controller/CocinaControllerTest` · `service/WebSocketServiceTest` | integración + unitario |
 | L7 Reservas | `service/ReservaServiceTest` · `mapper/ReservaMapperTest` | unitario |
 | L8 Reportes | `service/ReportesServiceTest` | unitario |
 | L9 Configuración | `security/ConfiguracionLocalTest` (solo ADMIN, validación, bot on/off) · `controller/LocalControllerMiLocalTest` | integración |
@@ -52,6 +52,6 @@ Postgres real.
 ## Huecos conocidos (pendientes del plan)
 
 - Sin tests: `ai/` (agente, prompt, tools), parseo de los adapters de Meta con payloads reales,
-  endpoints funcionales de `BotController`, `SuperAdminController`, auth del WebSocket.
+  endpoints funcionales de `BotController`, `SuperAdminController`.
 - Sin tests de concurrencia de stock (L4) ni de la máquina de estados de pedidos (L5).
 - Front: sin tests unitarios; los E2E de Playwright no corren en CI todavía.

@@ -45,12 +45,10 @@ export function usePedidosSocket(opts: UsePedidosSocketOpts): { conectado: boole
   useEffect(() => {
     if (!enabled || !telefonoLocal) return;
 
-    const token =
-      typeof window !== "undefined" ? localStorage.getItem(defaults.storage.token) : null;
-
     const client = crearPedidosClient({
       telefonoLocal,
-      token,
+      getToken: () =>
+        typeof window !== "undefined" ? localStorage.getItem(defaults.storage.token) : null,
       onConexionCambio: setConectado,
       onEvento: (evento, payload) => {
         const pedido = payload as Pedido;
