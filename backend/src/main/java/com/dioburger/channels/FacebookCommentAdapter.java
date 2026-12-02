@@ -75,16 +75,16 @@ public class FacebookCommentAdapter implements ChannelAdapter {
     }
 
     @Override
-    public void send(String to, String responseText, ConfiguracionLocal config) {
+    public ResultadoEnvio send(String to, String responseText, ConfiguracionLocal config) {
         // Dry-run primero: la demo funciona aunque el local no tenga credenciales cargadas.
         if (dryRunSend) {
             log.info("[DRY_RUN] FB reply -> comment {}: {}", to, responseText);
-            return;
+            return ResultadoEnvio.ok();
         }
 
         if (config == null || config.getFbPageAccessToken() == null) {
             log.error("❌ Local sin credenciales de Facebook configuradas (fbPageAccessToken)");
-            return;
+            return ResultadoEnvio.fallido("Local sin credenciales de Facebook");
         }
 
         String url = "https://graph.facebook.com/%s/%s/comments".formatted(graphApiVersion, to);
@@ -98,8 +98,10 @@ public class FacebookCommentAdapter implements ChannelAdapter {
                     .toBodilessEntity()
                     .block(Duration.ofSeconds(10));
             log.info("✅ Respuesta a comentario de Facebook enviada (comment {})", to);
+            return ResultadoEnvio.ok();
         } catch (Exception e) {
             log.error("❌ Error respondiendo comentario de Facebook {}: {}", to, e.getMessage());
+            return ResultadoEnvio.fallido(e.getMessage());
         }
     }
 

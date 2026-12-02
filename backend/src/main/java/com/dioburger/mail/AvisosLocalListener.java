@@ -80,8 +80,8 @@ public class AvisosLocalListener {
 
     /**
      * Error del bot: se publica fuera de transacción (hilo del webhook), por eso
-     * {@code fallbackExecution}. Va a los ADMIN del local (o al email del local si ningún ADMIN
-     * tiene), una vez por hora por tipo de error.
+     * {@code fallbackExecution}. Va a los ADMIN del local con email y también al email del local
+     * (ADR-015; sin repetir direcciones), una vez por hora por tipo de error.
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onBotError(BotErrorEvent event) {
@@ -91,7 +91,7 @@ public class AvisosLocalListener {
                 if (local.isEmpty()) {
                     return;
                 }
-                List<DestinatariosLocal.Destinatario> lista = destinatarios.admins(local.get(), true);
+                List<DestinatariosLocal.Destinatario> lista = destinatarios.erroresBot(local.get());
                 if (lista.isEmpty()) {
                     log.info("📧 Error del bot en local {} sin destinatarios con email: no se avisa", event.localId());
                     return;

@@ -22,7 +22,8 @@ export function CanalBadge({ canal }: { canal: CanalInbox }) {
 
 /**
  * Quién atiende la conversación. "Atendida por vos" cuando la tomó el usuario actual.
- * HUMANO usa el dorado (acción en curso); BOT queda neutro.
+ * HUMANO usa el dorado (acción en curso); BOT queda neutro. HUMANO sin dueño = la derivó el
+ * bot (`derivar_a_humano`, ADR-015) y nadie la tomó todavía.
  */
 export function EstadoBadge({
   conversacion,
@@ -43,7 +44,11 @@ export function EstadoBadge({
   return (
     <Badge variant="default" data-testid="estado-badge">
       <Hand data-icon="inline-start" aria-hidden="true" />
-      {propia ? "Atendida por vos" : conversacion.tomadaPor ? `Atendida por ${conversacion.tomadaPor}` : "Atendida"}
+      {propia
+        ? "Atendida por vos"
+        : conversacion.tomadaPor
+          ? `Atendida por ${conversacion.tomadaPor}`
+          : "Derivada · sin asignar"}
     </Badge>
   );
 }

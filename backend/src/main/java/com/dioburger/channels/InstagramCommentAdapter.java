@@ -76,16 +76,16 @@ public class InstagramCommentAdapter implements ChannelAdapter {
     }
 
     @Override
-    public void send(String to, String responseText, ConfiguracionLocal config) {
+    public ResultadoEnvio send(String to, String responseText, ConfiguracionLocal config) {
         // Dry-run primero: la demo funciona aunque el local no tenga credenciales cargadas.
         if (dryRunSend) {
             log.info("[DRY_RUN] IG reply -> comment {}: {}", to, responseText);
-            return;
+            return ResultadoEnvio.ok();
         }
 
         if (config == null || config.getIgToken() == null) {
             log.error("❌ Local sin credenciales de Instagram configuradas (igToken)");
-            return;
+            return ResultadoEnvio.fallido("Local sin credenciales de Instagram");
         }
 
         String url = "https://graph.facebook.com/%s/%s/replies".formatted(graphApiVersion, to);
@@ -99,8 +99,10 @@ public class InstagramCommentAdapter implements ChannelAdapter {
                     .toBodilessEntity()
                     .block(Duration.ofSeconds(10));
             log.info("✅ Respuesta a comentario de Instagram enviada (comment {})", to);
+            return ResultadoEnvio.ok();
         } catch (Exception e) {
             log.error("❌ Error respondiendo comentario de Instagram {}: {}", to, e.getMessage());
+            return ResultadoEnvio.fallido(e.getMessage());
         }
     }
 

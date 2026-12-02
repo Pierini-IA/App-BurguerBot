@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -63,4 +64,25 @@ public interface InboxConversacionRepository
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM InboxConversacion c WHERE c.id = :id AND c.local.id = :localId")
     Optional<InboxConversacion> buscarDelLocalParaActualizar(@Param("id") Long id, @Param("localId") Long localId);
+
+    /** Solo para tareas del sistema (devolución automática), que recorren todos los locales. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM InboxConversacion c WHERE c.id = :id")
+    Optional<InboxConversacion> buscarParaActualizarPorId(@Param("id") Long id);
+
+    /**
+     * Conversaciones en HUMANO sin actividad del local desde antes de {@code limite} (ADR-015).
+     * Actividad = la toma ({@code tomada_en}) o la última respuesta a mano; {@code GREATEST}
+     * de Postgres ignora los NULL. Si no hay ninguna de las dos, cuenta la creación.
+     */
+    @Query(value = """
+            SELECT c.id FROM inbox_conversaciones c
+            WHERE c.estado = 'HUMANO'
+              AND COALESCE(GREATEST(c.tomada_en,
+                      (SELECT MAX(m.creado_en) FROM inbox_mensajes m
+                       WHERE m.conversacion_id = c.id AND m.autor = 'HUMANO')),
+                  c.creada_en) < :limite
+            ORDER BY c.id
+            """, nativeQuery = true)
+    List<Long> idsEnHumanoInactivas(@Param("limite") LocalDateTime limite);
 }

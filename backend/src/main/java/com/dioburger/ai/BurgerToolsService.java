@@ -2,7 +2,9 @@ package com.dioburger.ai;
 
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
 import com.dioburger.ai.personalizacion.PersonalizacionBotService;
+import com.dioburger.channels.ChannelName;
 import com.dioburger.channels.support.JsonNav;
+import com.dioburger.inbox.DerivacionHumanoService;
 import com.dioburger.model.dto.*;
 import com.dioburger.model.entity.ConfiguracionLocal;
 import com.dioburger.model.entity.Local;
@@ -61,10 +63,11 @@ public class BurgerToolsService {
     private final ObjectMapper objectMapper;
     private final PersonalizacionBotService personalizacionBotService;
     private final ProductoRepository productoRepository;
+    private final DerivacionHumanoService derivacionHumanoService;
 
     /** Tools que escriben en la base: en simulación (ADR-010) no persisten. */
     public static final Set<String> TOOLS_DE_ESCRITURA =
-            Set.of("crear_pedido", "modificar_pedido", "cancelar_pedido", "crear_reserva");
+            Set.of("crear_pedido", "modificar_pedido", "cancelar_pedido", "crear_reserva", "derivar_a_humano");
 
     // ==================== Definiciones ====================
 
@@ -88,7 +91,8 @@ public class BurgerToolsService {
                 definicionModificarPedido(),
                 definicionCancelarPedido(),
                 definicionConsultarEstadoPedido(),
-                definicionCrearReserva()
+                definicionCrearReserva(),
+                definicionDerivarAHumano()
         );
     }
 
@@ -112,6 +116,7 @@ public class BurgerToolsService {
                 case "cancelar_pedido" -> cancelarPedido(args, context);
                 case "consultar_estado_pedido" -> consultarEstadoPedido(context);
                 case "crear_reserva" -> crearReserva(args, context);
+                case "derivar_a_humano" -> derivarAHumano(args, context);
                 default -> errorJson("Tool desconocida: " + toolName);
             };
         } catch (Exception e) {
@@ -292,6 +297,31 @@ public class BurgerToolsService {
         ));
     }
 
+    /**
+     * Pasa la conversación del cliente a HUMANO sin dueño, avisa en el inbox y le manda al
+     * cliente un aviso fijo (ADR-015). Solo WhatsApp: en comentarios públicos la tool no se
+     * ofrece. El modelo no tiene que responder nada más: con la conversación en HUMANO, el
+     * webhook descarta su respuesta final.
+     */
+    private String derivarAHumano(Map<String, Object> args, ToolExecutionContext context) {
+        if (context.commentMode()) {
+            return errorJson("No se puede derivar un comentario público");
+        }
+        if (context.telefonoCliente() == null || context.telefonoCliente().isBlank()) {
+            return errorJson("No se pudo identificar al cliente para derivar la conversación");
+        }
+        DerivacionHumanoService.Resultado resultado = derivacionHumanoService.derivar(context.local(),
+                ChannelName.WHATSAPP, context.telefonoCliente(), context.nombreCliente(), asString(args, "motivo"));
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("derivada", true);
+        out.put("yaEstabaDerivada", !resultado.derivada());
+        out.put("avisoEnviado", resultado.avisoEnviado());
+        out.put("instruccion", "Ya se le avisó al cliente que lo va a atender una persona del local. "
+                + "No hace falta que respondas nada más.");
+        return toJson(out);
+    }
+
     // ==================== Simulación (ADR-010) ====================
 
     /**
@@ -306,6 +336,7 @@ public class BurgerToolsService {
             case "modificar_pedido" -> simularModificarPedido(args, context);
             case "cancelar_pedido" -> simularCancelarPedido(args);
             case "crear_reserva" -> simularCrearReserva(args, context);
+            case "derivar_a_humano" -> simularDerivarAHumano(args);
             default -> errorJson("Tool desconocida: " + toolName);
         };
     }
@@ -401,6 +432,19 @@ public class BurgerToolsService {
                 "numeroPersonas", numeroPersonas,
                 "horaReserva", hora.format(ISO_DATETIME)
         ));
+    }
+
+    /** En el simulador no hay conversación real: no se toca el inbox ni se envía nada. */
+    private String simularDerivarAHumano(Map<String, Object> args) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("derivada", true);
+        out.put("simulada", true);
+        String motivo = asString(args, "motivo");
+        if (motivo != null) {
+            out.put("motivo", motivo);
+        }
+        out.put("avisoAlCliente", DerivacionHumanoService.AVISO_AL_CLIENTE);
+        return toJson(out);
     }
 
     /** Suma precio × cantidad con los productos reales del local; null si alguno no vale. */
@@ -608,6 +652,19 @@ public class BurgerToolsService {
                 "crear_reserva",
                 "Reserva una mesa para el cliente que está escribiendo.",
                 Map.of("type", "object", "properties", properties, "required", List.of("hora_reserva", "numero_personas"))
+        );
+    }
+
+    private ToolDefinition definicionDerivarAHumano() {
+        Map<String, Object> properties = Map.of(
+                "motivo", Map.of("type", "string",
+                        "description", "Motivo corto (hasta 200 caracteres), p. ej. 'reclamo por un pedido demorado'")
+        );
+        return new ToolDefinition(
+                "derivar_a_humano",
+                "Pasa la conversación a una persona del local y le avisa al cliente. Usala si hay un reclamo, "
+                        + "si el cliente pide hablar con una persona o si pregunta algo que no podés resolver.",
+                Map.of("type", "object", "properties", properties, "required", List.of("motivo"))
         );
     }
 }

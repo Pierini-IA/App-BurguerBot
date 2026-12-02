@@ -61,7 +61,10 @@ export const botApi = {
     return data;
   },
 
-  /** Corre el bot con el borrador sin guardar. Requiere BOT_WHATSAPP (402 si no). */
+  /**
+   * Corre el bot con el borrador sin guardar. Requiere BOT_WHATSAPP (402 si no). Tope diario
+   * de pruebas por local: 429 al superarlo (ADR-015).
+   */
   simular: async (request: SimulacionRequest, { signal }: Opciones = {}): Promise<SimulacionResponse> => {
     const { data } = await apiClient.post<SimulacionResponse>("/local/mi-local/bot/simulacion", request, {
       signal,
@@ -90,6 +93,11 @@ export const botApi = {
 /** `true` si el plan no incluye el bot (o está vencido): HTTP 402. */
 export function esPlanSinBot(error: unknown): boolean {
   return axios.isAxiosError(error) && error.response?.status === 402;
+}
+
+/** `true` si el local ya usó las pruebas del simulador del día: HTTP 429 (ADR-015). */
+export function esLimiteDiario(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 429;
 }
 
 /** `true` si la request se canceló. */

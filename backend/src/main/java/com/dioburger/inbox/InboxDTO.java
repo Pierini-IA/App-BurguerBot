@@ -21,6 +21,10 @@ public final class InboxDTO {
      *
      * @param tomadaPor   username de quien la tomó (null si la atiende el bot)
      * @param tomadaPorId id del usuario que la tomó, para que el front sepa si es suya
+     *                    (HUMANO con {@code tomadaPorId} null = la derivó el bot y nadie la tomó)
+     * @param ultimoMensajeClienteEn cuándo escribió el cliente por última vez (ADR-015)
+     * @param fueraDeVentana WhatsApp y pasaron más de 24 h desde el último mensaje del cliente:
+     *                       Meta no acepta respuestas libres (ADR-015). Siempre false en comentarios.
      */
     public record Conversacion(
             Long id,
@@ -34,11 +38,17 @@ public final class InboxDTO {
             String ultimoMensaje,
             AutorMensaje ultimoMensajeAutor,
             LocalDateTime ultimoMensajeEn,
-            int noLeidos
+            int noLeidos,
+            LocalDateTime ultimoMensajeClienteEn,
+            boolean fueraDeVentana
     ) {
     }
 
-    /** Un mensaje de la conversación. {@code usuario} es el username de quien respondió a mano. */
+    /**
+     * Un mensaje de la conversación. {@code usuario} es el username de quien respondió a mano.
+     * {@code estadoEnvio}: solo salientes, ENVIADO o FALLIDO (Meta rechazó el envío); null en
+     * entrantes y en avisos de SISTEMA (ADR-015).
+     */
     public record Mensaje(
             Long id,
             Long conversacionId,
@@ -46,7 +56,8 @@ public final class InboxDTO {
             AutorMensaje autor,
             String texto,
             String usuario,
-            LocalDateTime creadoEn
+            LocalDateTime creadoEn,
+            EstadoEnvio estadoEnvio
     ) {
     }
 

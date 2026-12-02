@@ -3,6 +3,7 @@ package com.dioburger.ai;
 import com.dioburger.channels.FacebookCommentAdapter;
 import com.dioburger.channels.InstagramCommentAdapter;
 import com.dioburger.channels.WhatsAppAdapter;
+import com.dioburger.inbox.InboxConversacionRepository;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.entity.Producto;
 import com.dioburger.repository.ConversacionMensajeRepository;
@@ -72,6 +73,7 @@ class BotPersonalizacionTest {
     @Autowired PedidoRepository pedidoRepository;
     @Autowired ReservaRepository reservaRepository;
     @Autowired ConversacionMensajeRepository conversacionMensajeRepository;
+    @Autowired InboxConversacionRepository inboxConversacionRepository;
 
     @MockBean OpenAiClient openAiClient;
     @SpyBean WhatsAppAdapter whatsAppAdapter;
@@ -297,6 +299,37 @@ class BotPersonalizacionTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.acciones[0].resultado.error").exists());
         assertThat(pedidoRepository.count()).isEqualTo(pedidos);
+    }
+
+    @Test
+    @DisplayName("Simulación: derivar_a_humano no toca el inbox ni envía nada y vuelve con simulada: true")
+    void simulacion_derivarAHumano() throws Exception {
+        when(openAiClient.chatCompletion(any(), any(), any()))
+                .thenReturn(new ChatCompletionResult(null, List.of(
+                        new ToolCall("c", "derivar_a_humano", "{\"motivo\":\"quiere hablar con el dueño\"}")), "tool_calls"))
+                .thenReturn(new ChatCompletionResult("Ya te paso con alguien del local", null, "stop"));
+        long conversaciones = inboxConversacionRepository.count();
+
+        mvc.perform(como(json(post(URL_SIM), simulacion(null, 1)), "admin_palermo"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acciones", hasSize(1)))
+                .andExpect(jsonPath("$.acciones[0].tool").value("derivar_a_humano"))
+                .andExpect(jsonPath("$.acciones[0].simulada").value(true))
+                .andExpect(jsonPath("$.acciones[0].resultado.simulada").value(true))
+                .andExpect(jsonPath("$.acciones[0].resultado.derivada").value(true))
+                .andExpect(jsonPath("$.acciones[0].resultado.motivo").value("quiere hablar con el dueño"));
+
+        assertThat(inboxConversacionRepository.count()).isEqualTo(conversaciones);
+        verify(whatsAppAdapter, never()).send(anyString(), anyString(), any());
+
+        // La tool se ofrece en WhatsApp/simulador y el prompt dice cuándo usarla.
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ChatMessage>> mensajes = ArgumentCaptor.forClass(List.class);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ToolDefinition>> tools = ArgumentCaptor.forClass(List.class);
+        verify(openAiClient, org.mockito.Mockito.times(2)).chatCompletion(mensajes.capture(), tools.capture(), any());
+        assertThat(tools.getAllValues().get(0)).anySatisfy(t -> assertThat(t.name()).isEqualTo("derivar_a_humano"));
+        assertThat(mensajes.getAllValues().get(0).get(0).content()).contains("derivar_a_humano");
     }
 
     @Test

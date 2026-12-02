@@ -54,6 +54,11 @@ public final class SimulacionBotDTO {
     public record Accion(String tool, Object argumentos, Object resultado, boolean simulada) {
     }
 
-    public record Response(String respuesta, List<Accion> acciones, int mensajesUsados, int limiteMensajes) {
+    /**
+     * @param pruebasHoy   simulaciones que lleva el local hoy, contando esta (ADR-015)
+     * @param limiteDiario tope diario de simulaciones del local
+     */
+    public record Response(String respuesta, List<Accion> acciones, int mensajesUsados, int limiteMensajes,
+                           int pruebasHoy, int limiteDiario) {
     }
 }

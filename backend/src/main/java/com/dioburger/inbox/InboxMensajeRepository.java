@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -31,4 +32,8 @@ public interface InboxMensajeRepository extends JpaRepository<InboxMensaje, Long
                                         Pageable limite);
 
     long countByConversacionId(Long conversacionId);
+
+    /** Fecha del último mensaje de un autor en la conversación (null si no hay). */
+    @Query("SELECT MAX(m.creadoEn) FROM InboxMensaje m WHERE m.conversacion.id = :conversacionId AND m.autor = :autor")
+    LocalDateTime ultimoDeAutor(@Param("conversacionId") Long conversacionId, @Param("autor") AutorMensaje autor);
 }

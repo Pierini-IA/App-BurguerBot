@@ -9,9 +9,14 @@ export type CanalInbox = "WHATSAPP" | "INSTAGRAM_COMMENT" | "FACEBOOK_COMMENT";
 /** BOT = responde el bot; HUMANO = la atiende una persona desde el panel. */
 export type EstadoConversacion = "BOT" | "HUMANO";
 
-export type DireccionMensaje = "ENTRANTE" | "SALIENTE";
+/** SISTEMA: aviso interno del panel, no sale hacia el cliente (ADR-015). */
+export type DireccionMensaje = "ENTRANTE" | "SALIENTE" | "SISTEMA";
 
-export type AutorMensaje = "CLIENTE" | "BOT" | "HUMANO";
+/** SISTEMA: "El bot derivó la conversación…", "Volvió al bot por inactividad" (ADR-015). */
+export type AutorMensaje = "CLIENTE" | "BOT" | "HUMANO" | "SISTEMA";
+
+/** Resultado del envío por Meta de un saliente (ADR-015). */
+export type EstadoEnvio = "ENVIADO" | "FALLIDO";
 
 /** Fechas: `LocalDateTime` sin zona (hora del local), ej. "2026-12-02T21:30:00". */
 export interface ConversacionInbox {
@@ -29,6 +34,13 @@ export interface ConversacionInbox {
   ultimoMensajeAutor: AutorMensaje | null;
   ultimoMensajeEn: string;
   noLeidos: number;
+  /** Último mensaje del cliente (abre la ventana de 24 h de WhatsApp). */
+  ultimoMensajeClienteEn?: string | null;
+  /**
+   * WhatsApp y pasaron más de 24 h desde el último mensaje del cliente: Meta no acepta
+   * respuestas libres y el backend responde 409 (ADR-015).
+   */
+  fueraDeVentana?: boolean;
 }
 
 export interface MensajeInbox {
@@ -40,6 +52,8 @@ export interface MensajeInbox {
   /** Username de quien respondió a mano (solo autor HUMANO). */
   usuario: string | null;
   creadoEn: string;
+  /** Solo salientes: FALLIDO si Meta rechazó el envío. `null` en entrantes y de sistema. */
+  estadoEnvio?: EstadoEnvio | null;
 }
 
 export interface PaginaInbox {
@@ -77,3 +91,6 @@ export interface EventoInbox {
 
 /** Largo máximo de una respuesta a mano (igual que el backend). */
 export const MAX_TEXTO_RESPUESTA = 4096;
+
+/** Ventana de WhatsApp para mensajes libres desde el último mensaje del cliente. */
+export const VENTANA_WHATSAPP_MS = 24 * 60 * 60 * 1000;

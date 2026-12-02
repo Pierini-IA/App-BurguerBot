@@ -51,6 +51,11 @@ public class InboxMensaje {
     @JoinColumn(name = "usuario_id")
     private Usuario usuario;
 
+    /** Solo salientes: si Meta aceptó el envío (ADR-015). Entrantes y de sistema: null. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "estado_envio", length = 16)
+    private EstadoEnvio estadoEnvio;
+
     @Column(name = "creado_en", nullable = false)
     private LocalDateTime creadoEn;
 

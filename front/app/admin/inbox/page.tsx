@@ -187,17 +187,26 @@ export default function InboxPage() {
       const esLaAbierta = abierta?.id === c.id;
 
       // Cambio de estado hecho por otra persona sobre la conversación abierta (los propios ya avisan con un toast).
+      const m = evento.mensaje;
+      // Derivada por el bot (ADR-015): HUMANO sin dueño, con un aviso de sistema.
+      const derivada = c.estado === "HUMANO" && !c.tomadaPor && m?.autor === "SISTEMA";
       if (esLaAbierta && abierta && abierta.estado !== c.estado) {
-        if (c.estado === "HUMANO" && c.tomadaPor !== yo) {
+        if (derivada) {
+          setAnuncio(`El bot derivó la conversación con ${nombreCliente(c)} a una persona`);
+        } else if (c.estado === "HUMANO" && c.tomadaPor !== yo) {
           setAnuncio(`${c.tomadaPor ?? "Otra persona"} tomó la conversación con ${nombreCliente(c)}`);
-        } else if (c.estado === "BOT" && abierta.tomadaPor !== yo) {
+        } else if (c.estado === "BOT" && (abierta.tomadaPor !== yo || m?.autor === "SISTEMA")) {
           setAnuncio(`La conversación con ${nombreCliente(c)} volvió al bot`);
         }
       }
       actualizarConversacion(c);
 
-      const m = evento.mensaje;
       if (!m) return;
+      if (derivada) {
+        toast.info(`El bot derivó la conversación con ${nombreCliente(c)}`, {
+          description: "Está esperando que alguien del local la tome.",
+        });
+      }
       if (esLaAbierta) {
         agregarMensaje(m);
         if (m.autor === "CLIENTE" && c.noLeidos > 0) {
@@ -205,6 +214,8 @@ export default function InboxPage() {
         }
       } else if (m.autor === "CLIENTE") {
         setAnuncio(`Nuevo mensaje de ${nombreCliente(c)}`);
+      } else if (derivada) {
+        setAnuncio(`El bot derivó la conversación con ${nombreCliente(c)} a una persona`);
       }
     },
     [actualizarConversacion, agregarMensaje, tel, yo]
@@ -337,9 +348,16 @@ export default function InboxPage() {
         ultimoMensajeEn: m.creadoEn,
         noLeidos: 0,
       });
+      if (m.estadoEnvio === "FALLIDO") {
+        // ADR-015: el mensaje queda en el historial marcado como no enviado.
+        toast.error("WhatsApp/Meta no aceptó el mensaje", {
+          description: "Quedó marcado como no enviado en la conversación. Revisá la conexión del canal o esperá a que el cliente vuelva a escribir.",
+        });
+      }
       return true;
     } catch (e) {
       toast.error(getErrorMessage(e) || "No se pudo enviar la respuesta");
+      // 409: la tomó otra persona o se cerró la ventana de 24 h de WhatsApp; se relee el estado.
       if (isConflictError(e)) void refrescarDetalle(c.id);
       return false;
     }

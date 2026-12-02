@@ -106,16 +106,16 @@ public class WhatsAppAdapter implements ChannelAdapter {
     }
 
     @Override
-    public void send(String to, String responseText, ConfiguracionLocal config) {
+    public ResultadoEnvio send(String to, String responseText, ConfiguracionLocal config) {
         // Dry-run primero: la demo funciona aunque el local no tenga credenciales cargadas.
         if (dryRunSend) {
             log.info("[DRY_RUN] WhatsApp -> {}: {}", to, responseText);
-            return;
+            return ResultadoEnvio.ok();
         }
 
         if (config == null || config.getWaPhoneId() == null || config.getWaAccessToken() == null) {
             log.error("❌ Local sin credenciales de WhatsApp configuradas (waPhoneId/waAccessToken)");
-            return;
+            return ResultadoEnvio.fallido("Local sin credenciales de WhatsApp");
         }
 
         String url = "https://graph.facebook.com/%s/%s/messages".formatted(graphApiVersion, config.getWaPhoneId());
@@ -135,8 +135,11 @@ public class WhatsAppAdapter implements ChannelAdapter {
                     .toBodilessEntity()
                     .block(Duration.ofSeconds(10));
             log.info("✅ Mensaje de WhatsApp enviado a {}", to);
+            return ResultadoEnvio.ok();
         } catch (Exception e) {
+            // Ej.: fuera de la ventana de 24 h Meta responde 400. Se informa, no se lanza.
             log.error("❌ Error enviando mensaje de WhatsApp a {}: {}", to, e.getMessage());
+            return ResultadoEnvio.fallido(e.getMessage());
         }
     }
 }

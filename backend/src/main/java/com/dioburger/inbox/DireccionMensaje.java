@@ -7,5 +7,7 @@ public enum DireccionMensaje {
     /** Lo mandó el cliente. */
     ENTRANTE,
     /** Lo mandó el local (el bot o una persona). */
-    SALIENTE
+    SALIENTE,
+    /** Aviso interno del panel: no sale hacia el cliente (ADR-015). */
+    SISTEMA
 }
