@@ -88,3 +88,65 @@ todos esos endpoints daban 500. Un plan vencido también daba 500.
 parámetro `telefonoLocal` (con usuario autenticado vía `TenantGuard`; sin usuario, por
 teléfono). Feature fuera del plan o plan vencido/inactivo → **402**. Los locales demo ya no
 traen fecha de vencimiento fija en el seed (se vencían solas con el calendario).
+
+## ADR-007 — Máquina de estados de pedidos y permisos por rol
+
+**Contexto.** `CocinaController` hacía `pedido.setEstado(nuevoEstado)` con cualquier valor:
+COCINA podía entregar, un pedido ENTREGADO podía volver a PENDIENTE y cancelar desde el panel
+no devolvía el stock. Los extras se recibían (`extrasIds`) pero no se guardaban ni se cobraban,
+`modificarPedido` aceptaba productos de otro local y el bot podía modificar o cancelar el pedido
+de cualquier cliente del local conociendo el id.
+
+**Decisión.**
+- `PedidoStateMachine` es la única fuente de verdad del grafo. Todo cambio de estado pasa por
+  `PedidoService` (`cambiarEstado` para el panel, `cancelarPedido` para el bot).
+- Transición inexistente, mismo estado o EN_CAMINO en un pedido que no es DELIVERY → **409**
+  (`EstadoPedidoInvalidoException`). Transición existente pero el rol no puede → **403**
+  (`TransicionNoPermitidaException`) con un mensaje que dice qué roles pueden. Modificar un
+  pedido que ya no está PENDIENTE también es 409 (antes daba 500).
+- Cancelar (panel o bot) restaura el stock de todos los items con `StockService.restaurarStock`.
+
+| Desde → hacia | SUPERADMIN | ADMIN | COCINA | MOSTRADOR | BOT |
+|---|:-:|:-:|:-:|:-:|:-:|
+| PENDIENTE → EN_PREPARACION | ✔ | ✔ | ✔ | | |
+| CONFIRMADO → EN_PREPARACION | ✔ | ✔ | ✔ | | |
+| EN_PREPARACION → LISTO | ✔ | ✔ | ✔ | | |
+| LISTO → EN_CAMINO (solo DELIVERY) | ✔ | ✔ | | ✔ | |
+| LISTO → ENTREGADO | ✔ | ✔ | | ✔ | |
+| EN_CAMINO → ENTREGADO | ✔ | ✔ | | ✔ | |
+| PENDIENTE → CANCELADO | ✔ | ✔ | | | ✔ |
+| CONFIRMADO → CANCELADO | ✔ | ✔ | | | ✔ |
+| EN_PREPARACION → CANCELADO | ✔ | ✔ | | | ✔ |
+
+Cualquier otro par (incluidos ENTREGADO y CANCELADO como origen) no existe → 409. "ADMIN
+puede todo" se interpreta como "todas las aristas del grafo", no saltos arbitrarios. El bot
+además exige la anticipación mínima de cancelación del local (regla existente).
+
+- **Extras.** Cada `extrasIds` del item se guarda en `pedido_item_extras` y se cobra por
+  unidad: subtotal = (precio producto + Σ extras) × cantidad. El extra tiene que existir (404),
+  ser del mismo local, estar activo, estar asociado al producto en `producto_extras` y no venir
+  repetido (400). Las promociones **no** cambian el total (comportamiento previo).
+- **Productos del local.** `modificarPedido` valida igual que `crearPedido` que cada producto
+  sea del local del pedido (400).
+- **Bot.** Las tools `modificar_pedido` y `cancelar_pedido` pasan el teléfono del cliente que
+  escribe (sale del canal, no del LLM). Si el pedido es de otro teléfono → 404 (no se revela
+  que existe). La API REST `/api/bot/**` (API key de sistema, ADR-005) no verifica teléfono.
+
+**Decisiones abiertas (no resueltas en L5, a cerrar con el equipo).**
+1. **CONFIRMADO**: ningún flujo lo produce. Se dejó sin aristas de entrada y con las mismas
+   salidas que PENDIENTE para no dejar varados datos viejos. ¿Se elimina, o se agrega un paso
+   "confirmar" (quién: ADMIN/MOSTRADOR/bot al recibir el pago)?
+2. **EN_CAMINO**: hoy es opcional para DELIVERY (LISTO → ENTREGADO está permitido en cualquier
+   modalidad). ¿Un DELIVERY debe pasar obligatoriamente por EN_CAMINO? ¿Se mantiene si no hay
+   repartidores propios?
+3. **Quién cancela**: COCINA y MOSTRADOR no cancelan (ADR-004 no se los da). LISTO y EN_CAMINO
+   no se pueden cancelar por nadie. ¿ADMIN debería poder cancelar un LISTO (cliente que no
+   retira)? ¿Y devolver stock en ese caso, si la comida ya se hizo?
+4. **Retroceder**: no hay transiciones hacia atrás (ej. LISTO → EN_PREPARACION por error del
+   cocinero). ¿Se habilitan para ADMIN?
+5. **Extras obligatorios** (`producto_extras.es_obligatorio`) no se validan al crear el pedido.
+6. **Stock de extras**: los extras no tienen receta, así que no descuentan stock.
+7. El seed demo no asocia extras a productos, así que con datos demo cualquier pedido con
+   extras da 400 hasta que el ADMIN los asocie (o L3 ajuste el seed).
+8. La API REST del bot (`/api/bot/**`) no recibe el teléfono del cliente en modificar/cancelar;
+   si vuelve a usarse desde afuera, agregarlo al DTO.

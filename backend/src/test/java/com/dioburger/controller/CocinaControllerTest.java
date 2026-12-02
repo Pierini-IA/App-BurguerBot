@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
@@ -157,7 +158,8 @@ class CocinaControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1));
 
-        verify(pedidoRepository, times(1)).findById(1L);
+        // controller (verificación de tenant) + servicio
+        verify(pedidoRepository, atLeastOnce()).findById(1L);
         verify(pedidoRepository, times(1)).save(any(Pedido.class));
         verify(webSocketService, times(1)).emitirActualizacionPedido(any(Pedido.class));
     }
@@ -180,31 +182,76 @@ class CocinaControllerTest {
     }
 
     @Test
-    @DisplayName("PATCH /api/cocina/pedidos/{id}/estado - Estados múltiples")
+    @DisplayName("PATCH /estado - COCINA recorre su parte del flujo y no puede entregar (ADR-007)")
     @WithMockUser(roles = "COCINA")
     void testCambiarEstadosMultiples() throws Exception {
-        // Test CONFIRMADO
         when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedido));
         when(pedidoRepository.save(any(Pedido.class))).thenReturn(pedido);
-        doNothing().when(webSocketService).emitirActualizacionPedido(any(Pedido.class));
 
+        // PENDIENTE → CONFIRMADO no existe en la máquina de estados → 409
         mockMvc.perform(patch("/api/cocina/pedidos/1/estado")
                         .param("nuevoEstado", "CONFIRMADO"))
-                .andExpect(status().isOk());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("PENDIENTE a CONFIRMADO")));
 
-        // Test LISTO
+        // PENDIENTE → EN_PREPARACION → LISTO: permitido a COCINA
+        mockMvc.perform(patch("/api/cocina/pedidos/1/estado")
+                        .param("nuevoEstado", "EN_PREPARACION"))
+                .andExpect(status().isOk());
         mockMvc.perform(patch("/api/cocina/pedidos/1/estado")
                         .param("nuevoEstado", "LISTO"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("LISTO"));
 
-        // Test ENTREGADO
+        // LISTO → ENTREGADO existe pero es de MOSTRADOR → 403 con mensaje
         mockMvc.perform(patch("/api/cocina/pedidos/1/estado")
                         .param("nuevoEstado", "ENTREGADO"))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("MOSTRADOR")));
 
-        verify(pedidoRepository, times(3)).findById(1L);
-        verify(pedidoRepository, times(3)).save(any(Pedido.class));
-        verify(webSocketService, times(3)).emitirActualizacionPedido(any(Pedido.class));
+        verify(pedidoRepository, times(2)).save(any(Pedido.class));
+        verify(webSocketService, times(2)).emitirActualizacionPedido(any(Pedido.class));
+    }
+
+    @Test
+    @DisplayName("POST /entregar - MOSTRADOR entrega un pedido LISTO")
+    @WithMockUser(roles = "MOSTRADOR")
+    void mostradorEntrega() throws Exception {
+        pedido.setEstado(EstadoPedido.LISTO);
+        when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any(Pedido.class))).thenReturn(pedido);
+
+        mockMvc.perform(post("/api/cocina/pedidos/1/entregar"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("ENTREGADO"));
+    }
+
+    @Test
+    @DisplayName("POST /marcar-en-camino - pedido RETIRAR → 409 (no 500)")
+    @WithMockUser(roles = "MOSTRADOR")
+    void enCaminoNoDelivery() throws Exception {
+        pedido.setEstado(EstadoPedido.LISTO);
+        pedido.setModalidad(com.dioburger.model.enums.Modalidad.RETIRAR);
+        when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedido));
+
+        mockMvc.perform(post("/api/cocina/pedidos/1/marcar-en-camino"))
+                .andExpect(status().isConflict());
+        verify(pedidoRepository, never()).save(any(Pedido.class));
+        verify(webhookNotificacionService, never()).notificarPedidoEnCamino(any());
+    }
+
+    @Test
+    @DisplayName("POST /marcar-listo - pedido RETIRAR avisa al cliente")
+    @WithMockUser(roles = "COCINA")
+    void listoRetirarNotifica() throws Exception {
+        pedido.setEstado(EstadoPedido.EN_PREPARACION);
+        pedido.setModalidad(com.dioburger.model.enums.Modalidad.RETIRAR);
+        when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any(Pedido.class))).thenReturn(pedido);
+
+        mockMvc.perform(post("/api/cocina/pedidos/1/marcar-listo"))
+                .andExpect(status().isOk());
+        verify(webhookNotificacionService, times(1)).notificarPedidoListo(any(Pedido.class));
     }
 
     @Test
@@ -222,7 +269,7 @@ class CocinaControllerTest {
                         .param("nuevoEstado", "EN_PREPARACION"))
                 .andExpect(status().isOk());
 
-        verify(pedidoRepository, times(1)).findById(1L);
+        verify(pedidoRepository, atLeastOnce()).findById(1L);
         verify(pedidoRepository, times(1)).save(any(Pedido.class));
         verify(webSocketService, times(1)).emitirActualizacionPedido(any(Pedido.class));
     }

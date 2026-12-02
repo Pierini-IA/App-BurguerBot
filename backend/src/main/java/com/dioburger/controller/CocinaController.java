@@ -2,31 +2,35 @@ package com.dioburger.controller;
 
 import com.dioburger.exception.NotFoundException;
 
+import com.dioburger.exception.TransicionNoPermitidaException;
 import com.dioburger.model.entity.Pedido;
 import com.dioburger.model.enums.EstadoPedido;
-import com.dioburger.model.enums.Modalidad;
 import com.dioburger.repository.PedidoRepository;
-import com.dioburger.service.WebSocketService;
-import com.dioburger.service.WebhookNotificacionService;
+import com.dioburger.service.PedidoService;
+import com.dioburger.service.PedidoStateMachine.Actor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 /**
- * Controlador REST para operaciones de cocina.
- * Accesible para usuarios con rol ROLE_ADMIN o ROLE_COCINA.
- * 
+ * Controlador REST para operaciones de cocina y mostrador.
+ * Accesible para ADMIN, COCINA, MOSTRADOR y SUPERADMIN; qué transición puede hacer cada rol
+ * lo decide {@link com.dioburger.service.PedidoStateMachine} (ADR-007).
+ *
  * Endpoints:
  * - GET /api/cocina/pedidos - Listar pedidos activos
  * - PATCH /api/cocina/pedidos/{id}/estado - Cambiar estado de pedido
  * - GET /api/cocina/pedidos/historial - Historial de pedidos
- * 
+ *
  * @author Dio Burger Team
- * @version 2.0.0
+ * @version 2.1.0
  */
 @RestController
 @RequestMapping("/api/cocina")
@@ -36,19 +40,18 @@ import java.util.List;
 public class CocinaController extends BaseController {
 
     private final PedidoRepository pedidoRepository;
-    private final WebSocketService webSocketService;
-    private final WebhookNotificacionService webhookNotificacionService;
+    private final PedidoService pedidoService;
 
     /**
      * Lista los pedidos activos (no entregados ni cancelados).
-     * 
+     *
      * @param telefonoLocal Teléfono del local
      * @return Lista de pedidos activos
      */
     @GetMapping("/pedidos")
     public ResponseEntity<List<Pedido>> listarPedidosActivos(
             @RequestParam(required = false) String telefonoLocal) {
-        
+
         logOperacionInicio("Cocina lista pedidos activos", telefonoLocal);
 
         var local = obtenerLocal(telefonoLocal);
@@ -70,9 +73,10 @@ public class CocinaController extends BaseController {
     }
 
     /**
-     * Cambia el estado de un pedido.
-     * Notifica el cambio vía WebSocket a los suscriptores.
-     * 
+     * Cambia el estado de un pedido pasando por la máquina de estados.
+     * Transición inexistente → 409; rol sin permiso → 403; pedido de otro local → 404.
+     * Cancelar restaura el stock. Notifica vía WebSocket (y al cliente si corresponde).
+     *
      * @param id ID del pedido
      * @param nuevoEstado Nuevo estado del pedido
      * @return Pedido actualizado
@@ -81,27 +85,11 @@ public class CocinaController extends BaseController {
     public ResponseEntity<Pedido> cambiarEstadoPedido(
             @PathVariable Long id,
             @RequestParam EstadoPedido nuevoEstado) {
-        
-        log.info("👨‍🍳 Cocina cambia estado del pedido {} a {}", id, nuevoEstado);
 
-        Pedido pedido = buscarPedidoDelLocal(id);
+        log.info("👨‍🍳 Cambio de estado del pedido {} a {}", id, nuevoEstado);
 
-        EstadoPedido estadoAnterior = pedido.getEstado();
-        pedido.setEstado(nuevoEstado);
-
-        Pedido pedidoActualizado = pedidoRepository.save(pedido);
-
-        log.info("✅ Pedido {} actualizado: {} → {}", 
-                id, estadoAnterior, nuevoEstado);
-
-        // Emitir actualización vía WebSocket
-        try {
-            webSocketService.emitirActualizacionPedido(pedidoActualizado);
-            log.debug("📡 Actualización de pedido emitida vía WebSocket");
-        } catch (Exception e) {
-            log.warn("⚠️ Error al emitir actualización WebSocket: {}", e.getMessage());
-            // No fallar la operación si WebSocket falla
-        }
+        buscarPedidoDelLocal(id);
+        Pedido pedidoActualizado = pedidoService.cambiarEstado(id, nuevoEstado, actorActual());
 
         return ResponseEntity.ok(pedidoActualizado);
     }
@@ -109,14 +97,14 @@ public class CocinaController extends BaseController {
     /**
      * Obtiene el historial completo de pedidos de un local.
      * Incluye pedidos entregados y cancelados.
-     * 
+     *
      * @param telefonoLocal Teléfono del local
      * @return Lista de todos los pedidos
      */
     @GetMapping("/pedidos/historial")
     public ResponseEntity<List<Pedido>> obtenerHistorialPedidos(
             @RequestParam(required = false) String telefonoLocal) {
-        
+
         log.info("👨‍🍳 Cocina obtiene historial de pedidos del local: {}", telefonoLocal);
 
         var local = obtenerLocal(telefonoLocal);
@@ -130,13 +118,13 @@ public class CocinaController extends BaseController {
 
     /**
      * Obtiene los detalles completos de un pedido específico.
-     * 
+     *
      * @param id ID del pedido
      * @return Pedido con todos sus items
      */
     @GetMapping("/pedidos/{id}")
     public ResponseEntity<Pedido> obtenerDetallePedido(@PathVariable Long id) {
-        
+
         log.info("👨‍🍳 Cocina obtiene detalle del pedido: {}", id);
 
         Pedido pedido = buscarPedidoDelLocal(id);
@@ -147,89 +135,48 @@ public class CocinaController extends BaseController {
     }
 
     /**
-     * Marca un pedido como "EN_PREPARACION".
-     * Atajo conveniente para iniciar la preparación.
-     * 
+     * Marca un pedido como "EN_PREPARACION" (COCINA / ADMIN).
+     *
      * @param id ID del pedido
      * @return Pedido actualizado
      */
     @PostMapping("/pedidos/{id}/iniciar-preparacion")
     public ResponseEntity<Pedido> iniciarPreparacion(@PathVariable Long id) {
-        
-        log.info("👨‍🍳 Cocina inicia preparación del pedido: {}", id);
-
         return cambiarEstadoPedido(id, EstadoPedido.EN_PREPARACION);
     }
 
     /**
-     * Marca un pedido como "LISTO".
-     * Atajo conveniente para marcar como listo para entrega.
-     * 
-     * Si el pedido es TAKE_AWAY (RETIRAR), envía notificación webhook a n8n
-     * para que avise al cliente que puede retirar su pedido.
-     * 
+     * Marca un pedido como "LISTO" (COCINA / ADMIN).
+     * Si el pedido es RETIRAR, el servicio avisa al cliente que puede retirarlo.
+     *
      * @param id ID del pedido
      * @return Pedido actualizado
      */
     @PostMapping("/pedidos/{id}/marcar-listo")
     public ResponseEntity<Pedido> marcarListo(@PathVariable Long id) {
-        
-        log.info("👨‍🍳 Cocina marca pedido como listo: {}", id);
-
-        ResponseEntity<Pedido> response = cambiarEstadoPedido(id, EstadoPedido.LISTO);
-        
-        // Enviar notificación si es TAKE_AWAY
-        Pedido pedido = response.getBody();
-        if (pedido != null && pedido.getModalidad() == Modalidad.RETIRAR) {
-            webhookNotificacionService.notificarPedidoListo(pedido);
-        }
-
-        return response;
+        return cambiarEstadoPedido(id, EstadoPedido.LISTO);
     }
 
     /**
-     * Marca un pedido como "EN_CAMINO".
-     * Solo aplica para pedidos DELIVERY.
-     * Envía notificación webhook a n8n para avisar al cliente.
-     * 
+     * Marca un pedido como "EN_CAMINO" (MOSTRADOR / ADMIN). Solo pedidos DELIVERY (si no → 409).
+     * El servicio avisa al cliente.
+     *
      * @param id ID del pedido
      * @return Pedido actualizado
      */
     @PostMapping("/pedidos/{id}/marcar-en-camino")
     public ResponseEntity<Pedido> marcarEnCamino(@PathVariable Long id) {
-        
-        log.info("🚗 Cocina marca pedido en camino: {}", id);
-
-        Pedido pedido = buscarPedidoDelLocal(id);
-
-        if (pedido.getModalidad() != Modalidad.DELIVERY) {
-            log.warn("⚠️ Intento de marcar EN_CAMINO un pedido que no es DELIVERY");
-            return ResponseEntity.badRequest().build();
-        }
-
-        ResponseEntity<Pedido> response = cambiarEstadoPedido(id, EstadoPedido.EN_CAMINO);
-        
-        // Enviar notificación
-        Pedido pedidoActualizado = response.getBody();
-        if (pedidoActualizado != null) {
-            webhookNotificacionService.notificarPedidoEnCamino(pedidoActualizado);
-        }
-
-        return response;
+        return cambiarEstadoPedido(id, EstadoPedido.EN_CAMINO);
     }
 
     /**
-     * Marca un pedido como "ENTREGADO".
-     * Atajo conveniente para finalizar el pedido.
-     * 
+     * Marca un pedido como "ENTREGADO" (MOSTRADOR / ADMIN).
+     *
      * @param id ID del pedido
      * @return Pedido actualizado
      */
     @PostMapping("/pedidos/{id}/entregar")
     public ResponseEntity<Pedido> entregarPedido(@PathVariable Long id) {
-        
-        log.info("👨‍🍳 Cocina entrega pedido: {}", id);
-
         return cambiarEstadoPedido(id, EstadoPedido.ENTREGADO);
     }
 
@@ -241,5 +188,15 @@ public class CocinaController extends BaseController {
                 .orElseThrow(() -> new NotFoundException("Pedido no encontrado"));
         verificarPertenencia(pedido.getLocal(), "Pedido " + id);
         return pedido;
+    }
+
+    /** Actor de la máquina de estados según el rol del usuario autenticado. */
+    private Actor actorActual() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        List<String> autoridades = auth == null ? List.of()
+                : auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
+        return Actor.desdeAutoridades(autoridades)
+                .orElseThrow(() -> new TransicionNoPermitidaException(
+                        "Tu usuario no tiene un rol que pueda cambiar el estado de pedidos"));
     }
 }

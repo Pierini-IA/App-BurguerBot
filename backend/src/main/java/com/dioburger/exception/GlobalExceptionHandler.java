@@ -127,6 +127,40 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Transición de estado inexistente o pedido en un estado que no admite la operación (ADR-007).
+     */
+    @ExceptionHandler(EstadoPedidoInvalidoException.class)
+    public ResponseEntity<ErrorResponse> handleEstadoPedidoInvalido(EstadoPedidoInvalidoException ex) {
+        log.warn("⚠️ Estado de pedido inválido: {}", ex.getMessage());
+
+        ErrorResponse error = ErrorResponse.builder()
+                .timestamp(LocalDateTime.now())
+                .status(HttpStatus.CONFLICT.value())
+                .error("Transición De Estado Inválida")
+                .message(ex.getMessage())
+                .build();
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
+
+    /**
+     * Transición válida pero el rol no tiene permiso para ejecutarla (ADR-007).
+     */
+    @ExceptionHandler(TransicionNoPermitidaException.class)
+    public ResponseEntity<ErrorResponse> handleTransicionNoPermitida(TransicionNoPermitidaException ex) {
+        log.warn("🚫 Transición no permitida: {}", ex.getMessage());
+
+        ErrorResponse error = ErrorResponse.builder()
+                .timestamp(LocalDateTime.now())
+                .status(HttpStatus.FORBIDDEN.value())
+                .error("Forbidden")
+                .message(ex.getMessage())
+                .build();
+
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+    }
+
+    /**
      * Maneja errores de validación de datos (anotaciones @Valid).
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -32,7 +32,7 @@ Postgres real.
 | L2 Planes y features | `security/PlanGatingTest` (gating sobre controllers reales: 402 por plan o vencimiento, API key del bot) · `aspect/PlanValidationAspectTest` · `integration/PlanValidationIntegrationTest` · `service/PlanServiceTest` | unitario + integración |
 | L3 Menú | `controller/AdminControllerTest` · `service/MenuServiceTest` · `service/CatalogoServiceTest` · `service/PromocionServiceTest` · `mapper/ProductoMapperTest` | unitario (repos mockeados) |
 | L4 Stock | `service/StockServiceTest` | unitario |
-| L5 Pedidos | `service/PedidoServiceTest` · `dto/Pedido*Test` · `mapper/PedidoMapperTest` | unitario |
+| L5 Pedidos | `integration/PedidoEstadosIntegrationTest` (tabla completa de transiciones por rol vía `PATCH /estado` con JWT real: 200 / 403 / 409 y el estado no cambia si falla; cancelar restaura stock, COCINA no cancela; extras persistidos y cobrados; el bot solo cancela/modifica pedidos de su teléfono) · `service/PedidoStateMachineTest` (7×7×5 combinaciones contra la tabla de ADR-007 escrita a mano; EN_CAMINO solo DELIVERY; CONFIRMADO sin entradas) · `service/PedidoServiceEstadosYExtrasTest` (extras: total, local, aplicabilidad, inactivo, repetido; modificar valida productos del local; cancelación restaura stock; notificaciones) · `service/PedidoServiceTest` · `dto/Pedido*Test` · `mapper/PedidoMapperTest` | integración + unitario |
 | L6 Cocina / tiempo real | `controller/CocinaControllerTest` · `service/WebSocketServiceTest` | unitario |
 | L7 Reservas | `service/ReservaServiceTest` · `mapper/ReservaMapperTest` | unitario |
 | L8 Reportes | `service/ReportesServiceTest` | unitario |
@@ -53,5 +53,5 @@ Postgres real.
 
 - Sin tests: `ai/` (agente, prompt, tools), parseo de los adapters de Meta con payloads reales,
   endpoints funcionales de `BotController`, `SuperAdminController`, auth del WebSocket.
-- Sin tests de concurrencia de stock (L4) ni de la máquina de estados de pedidos (L5).
+- Sin tests de concurrencia de stock (L4).
 - Front: sin tests unitarios; los E2E de Playwright no corren en CI todavía.
