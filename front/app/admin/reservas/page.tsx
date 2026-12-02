@@ -21,7 +21,8 @@ import { Bone } from "@/components/ui/bone";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { reservasApi } from "@/lib/api/reservas";
+import { PlanSinReservas } from "@/components/reservas/plan-sin-reservas";
+import { esPlanSinReservas, reservasApi } from "@/lib/api/reservas";
 import { configuracionApi } from "@/lib/api/configuracion";
 import { getErrorMessage } from "@/lib/api/axios";
 import { useLocal } from "@/lib/context/LocalContext";
@@ -86,13 +87,15 @@ type FormReserva = { nombre: string; telefono: string; hora: string; personas: s
 const FORM_VACIO: FormReserva = { nombre: "", telefono: "", hora: "", personas: "2", observaciones: "" };
 
 export default function ReservasPage() {
-  const { telefonoLocal } = useLocal();
+  const { telefonoLocal, miLocal, planSuscripcion } = useLocal();
   const tel = telefonoLocal ?? undefined;
 
   const [fecha, setFecha] = useState(() => fechaISO(new Date()));
   const [reservas, setReservas] = useState<ReservaResponseDTO[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** El plan no incluye SISTEMA_RESERVAS (o está vencido): el backend respondió 402 (ADR-015). */
+  const [sinPlan, setSinPlan] = useState(false);
   const [config, setConfig] = useState<MiConfiguracion | null>(null);
 
   // Nueva reserva
@@ -116,8 +119,13 @@ export default function ReservasPage() {
     setError(null);
     try {
       setReservas(await reservasApi.getDelDia(fecha, tel));
+      setSinPlan(false);
     } catch (e) {
-      setError(getErrorMessage(e) || "No se pudieron cargar las reservas");
+      if (esPlanSinReservas(e)) {
+        setSinPlan(true);
+      } else {
+        setError(getErrorMessage(e) || "No se pudieron cargar las reservas");
+      }
     } finally {
       setCargando(false);
     }
@@ -228,6 +236,20 @@ export default function ReservasPage() {
   };
 
   const esHoy = fecha === fechaISO(new Date());
+
+  if (sinPlan) {
+    return (
+      <>
+        <SectionHeader
+          eyebrow="Local"
+          title="Reservas"
+          icon={CalendarDays}
+          description="Turnos, mesas y gasto por reserva, desde el panel o por WhatsApp."
+        />
+        <PlanSinReservas planActual={miLocal?.planNombre ?? planSuscripcion} />
+      </>
+    );
+  }
 
   return (
     <>

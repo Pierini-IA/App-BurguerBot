@@ -98,6 +98,30 @@ public class ConfiguracionLocal {
     @Builder.Default
     private Integer maxReservasPorIntervalo = 3;
 
+    /**
+     * Minutos que una reserva ocupa sus mesas: franja {@code [hora, hora + duración)} (V18,
+     * ADR-015). Entre 15 y 480 (CHECK en la base).
+     */
+    @Column(name = "duracion_reserva_minutos", nullable = false)
+    @Builder.Default
+    private Integer duracionReservaMinutos = 120;
+
+    // === Resúmenes por email (V18, ADR-015) ===
+
+    /**
+     * Si el local recibe el resumen diario por email.
+     */
+    @Column(name = "resumen_diario_activo", nullable = false)
+    @Builder.Default
+    private Boolean resumenDiarioActivo = true;
+
+    /**
+     * Si el local recibe el resumen semanal por email (además requiere REPORTES_AVANZADOS).
+     */
+    @Column(name = "resumen_semanal_activo", nullable = false)
+    @Builder.Default
+    private Boolean resumenSemanalActivo = true;
+
     // === Modalidades Permitidas ===
 
     /**

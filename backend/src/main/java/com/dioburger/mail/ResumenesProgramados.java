@@ -16,10 +16,13 @@ import java.util.Optional;
  * Resúmenes por email (ADR-014), en hora argentina:
  * <ul>
  *   <li><b>Diario</b> ({@code app.mail.resumen.diario.cron}, 08:00): el día anterior, a todos
- *       los locales con plan activo.</li>
+ *       los locales con plan activo. Si ese día no hubo pedidos no se manda (ADR-015).</li>
  *   <li><b>Semanal</b> ({@code app.mail.resumen.semanal.cron}, lunes 08:30): lunes a domingo de
- *       la semana anterior, solo a locales con {@code REPORTES_AVANZADOS} (PREMIUM).</li>
+ *       la semana anterior, solo a locales con {@code REPORTES_AVANZADOS} (PREMIUM). Se manda
+ *       aunque no haya habido pedidos.</li>
  * </ul>
+ * Cada local puede apagar cualquiera de los dos desde su configuración
+ * ({@code resumenDiarioActivo} / {@code resumenSemanalActivo}, V18).
  * {@code app.mail.resumen.habilitado=false} los apaga sin tocar los cron (los tests lo usan).
  * El dedupe por (local, tipo, fecha) evita duplicados si el cron corre dos veces.
  *
@@ -92,7 +95,8 @@ public class ResumenesProgramados {
         for (Long localId : locales) {
             // Un local con problemas no corta el resto.
             try {
-                Optional<ResumenLocal> resumen = resumenLocalService.armar(localId, desde, hasta);
+                // El diario de un día sin pedidos no se manda; el semanal sí (ADR-015).
+                Optional<ResumenLocal> resumen = resumenLocalService.armar(localId, desde, hasta, !semanal);
                 if (resumen.isEmpty()) {
                     continue;
                 }

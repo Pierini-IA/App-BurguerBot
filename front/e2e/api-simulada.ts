@@ -144,6 +144,9 @@ const CONFIGURACION = {
   intervaloMinutosReservas: 30,
   maxReservasPorIntervalo: 6,
   minutosAnticipacionCancelacion: 60,
+  duracionReservaMinutos: 120,
+  resumenDiarioActivo: true,
+  resumenSemanalActivo: true,
   permiteDelivery: true,
   permiteTakeAway: true,
   permiteReservas: true,
@@ -413,6 +416,10 @@ export async function simularApi(page: Page, opciones: OpcionesApi = {}) {
       const propia = await opciones.rutas({ path, metodo, url, route });
       if (propia === MANEJADA) return;
       if (propia !== undefined) return responderJson(route, propia);
+    }
+    // Como el backend (ADR-015): las reservas del panel exigen SISTEMA_RESERVAS → 402.
+    if (path.startsWith("/local/reserva") && !FEATURES[plan].includes("SISTEMA_RESERVAS")) {
+      return responderJson(route, { status: 402, message: "Tu plan no incluye reservas" }, 402);
     }
     const porDefecto = respuestaPorDefecto(path, metodo, plan, pedidos);
     return responderJson(route, porDefecto ?? []);

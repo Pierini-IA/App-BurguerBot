@@ -40,10 +40,6 @@ app:
     verify-signature: ${META_VERIFY_SIGNATURE:true}
     dry-run-send: ${DRY_RUN_META_SEND:false}
     graph-api-version: ${META_GRAPH_API_VERSION:v20.0}
-  reservas:
-    # Minutos que una reserva ocupa sus mesas (ADR-012). Dos reservas se solapan si sus
-    # horas de inicio distan menos que esto.
-    duracion-minutos: ${RESERVAS_DURACION_MINUTOS:120}
   memoria:
     # Cuantos turnos de texto recuerda el bot y desde hace cuanto. Cada mensaje
     # viejo que se manda al modelo cuesta tokens y suma tiempo de respuesta.

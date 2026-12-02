@@ -336,6 +336,63 @@ class EmailsP1IntegrationTest {
                 Integer.class, "resumen-semanal:" + local.getId() + ":" + lunes + ":%")).isEqualTo(2);
     }
 
+    // ==================== resúmenes: preferencias del local (ADR-015) ====================
+
+    @Test
+    @DisplayName("Resumen diario: un día sin pedidos no se envía; el semanal sí, aunque no haya pedidos")
+    void resumenDiarioSinPedidosNoSeEnvia() throws Exception {
+        LocalDate ayer = ZonaHoraria.hoy().minusDays(1);
+        resumenes.enviarDiario(ayer);
+        Thread.sleep(500);
+        assertThat(envios("resumen-diario:" + local.getId() + ":%")).isZero();
+
+        // Un pedido de otro día no cuenta para ayer.
+        pedido(cliente(), "ENTREGADO", "1000.00", ayer.minusDays(1).atTime(20, 0), Map.of(producto("Burger", "1000"), 1));
+        resumenes.enviarDiario(ayer);
+        Thread.sleep(500);
+        assertThat(envios("resumen-diario:" + local.getId() + ":%")).isZero();
+
+        // El local nuevo es PREMIUM (default del builder): el semanal sale igual con 0 pedidos.
+        LocalDate lunes = ayer.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+                .minusWeeks(1);
+        resumenes.enviarSemanal(lunes);
+        assertThat(envios("resumen-semanal:" + local.getId() + ":" + lunes + ":%")).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Resumen diario apagado en la configuración del local: no se envía aunque haya pedidos")
+    void resumenDiarioApagadoNoSeEnvia() throws Exception {
+        configuracion(false, true);
+        LocalDate ayer = ZonaHoraria.hoy().minusDays(1);
+        pedido(cliente(), "ENTREGADO", "1000.00", ayer.atTime(20, 0), Map.of(producto("Burger", "1000"), 1));
+
+        resumenes.enviarDiario(ayer);
+        Thread.sleep(500);
+        assertThat(envios("resumen-diario:" + local.getId() + ":%")).isZero();
+
+        // Prendido de nuevo, sale.
+        jdbc.update("UPDATE configuracion_local SET resumen_diario_activo = TRUE WHERE local_id = ?", local.getId());
+        resumenes.enviarDiario(ayer);
+        assertThat(envios("resumen-diario:" + local.getId() + ":" + ayer + ":%")).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Resumen semanal apagado en la configuración del local: no se envía")
+    void resumenSemanalApagadoNoSeEnvia() throws Exception {
+        configuracion(true, false);
+        LocalDate lunes = ZonaHoraria.hoy().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+                .minusWeeks(1);
+        pedido(cliente(), "ENTREGADO", "1000.00", lunes.atTime(20, 0), Map.of(producto("Burger", "1000"), 1));
+
+        resumenes.enviarSemanal(lunes);
+        Thread.sleep(500);
+        assertThat(envios("resumen-semanal:" + local.getId() + ":%")).isZero();
+
+        // El diario de ese lunes (con pedidos) sí sale: cada interruptor es independiente.
+        resumenes.enviarDiario(lunes);
+        assertThat(envios("resumen-diario:" + local.getId() + ":" + lunes + ":%")).isEqualTo(2);
+    }
+
     // ==================== contacto ====================
 
     @Test
@@ -427,6 +484,20 @@ class EmailsP1IntegrationTest {
     private String usar(String email) {
         emailsUsados.add(email);
         return email;
+    }
+
+    /** Cantidad de emails registrados cuya dedupe_key cumple el patrón LIKE. */
+    private int envios(String patron) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM email_envios WHERE dedupe_key LIKE ?", Integer.class, patron);
+    }
+
+    /** Crea la configuración del local (se borra en cascada con el local) con los resúmenes indicados. */
+    private void configuracion(boolean diario, boolean semanal) {
+        jdbc.update("""
+                        INSERT INTO configuracion_local (local_id, hora_apertura, hora_cierre, hora_apertura_reservas,
+                                                         hora_cierre_reservas, resumen_diario_activo, resumen_semanal_activo)
+                        VALUES (?, TIME '19:00', TIME '23:00', TIME '19:00', TIME '23:00', ?, ?)
+                        """, local.getId(), diario, semanal);
     }
 
     private void crearUsuario(String username, Rol rol, String email) {

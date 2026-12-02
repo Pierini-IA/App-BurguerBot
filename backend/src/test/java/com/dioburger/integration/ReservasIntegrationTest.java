@@ -50,7 +50,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>Postgres real (Testcontainers), datos del seed y JWT real. Palermo (ESTÁNDAR) toma reservas
  * de 19:00 a 23:00, turnos de 30', máximo 4 por turno, con 8 mesas (3×2, 3×4, 2×6). Recoleta es
  * el "otro local" para el aislamiento y Centro (BÁSICO) el local sin la feature de reservas.
- * Duración por defecto de una reserva: 120'. Cada test corre en una transacción que se revierte.
+ * Duración de una reserva: la del local (default 120', ADR-015). Los endpoints del panel exigen
+ * SISTEMA_RESERVAS (402 sin la feature). Cada test corre en una transacción que se revierte.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -241,6 +242,66 @@ class ReservasIntegrationTest {
         em.flush();
         em.clear();
         assertThat(reservaRepository.findById(ajena).orElseThrow().getEstado()).isEqualTo(EstadoReserva.CONFIRMADA);
+    }
+
+    // ---------- gating por plan (ADR-015) ----------
+
+    @Test
+    @DisplayName("Panel de reservas sin SISTEMA_RESERVAS (Centro, BÁSICO) → 402 en todos los endpoints")
+    void panelSinFeature402() throws Exception {
+        String admin = "admin_centro";
+        mvc.perform(como(admin, get("/api/local/reservas"))).andExpect(status().isPaymentRequired());
+        mvc.perform(como(admin, get("/api/local/reservas/rango")
+                        .param("fechaInicio", dia.toString()).param("fechaFin", dia.toString())))
+                .andExpect(status().isPaymentRequired());
+        mvc.perform(como(admin, get("/api/local/reservas/1"))).andExpect(status().isPaymentRequired());
+        mvc.perform(como(admin, patch("/api/local/reservas/1/gasto").param("gastoTotal", "100")))
+                .andExpect(status().isPaymentRequired());
+        mvc.perform(como(admin, delete("/api/local/reservas/1"))).andExpect(status().isPaymentRequired());
+
+        long antes = reservaRepository.count();
+        mvc.perform(como(admin, post("/api/local/reserva")
+                        .contentType(MediaType.APPLICATION_JSON).content(body(dia.atTime(20, 0), 2))))
+                .andExpect(status().isPaymentRequired());
+        assertThat(reservaRepository.count()).isEqualTo(antes);
+    }
+
+    @Test
+    @DisplayName("Panel de reservas con SISTEMA_RESERVAS (Palermo ESTÁNDAR, Recoleta PREMIUM) → 200; plan vencido → 402")
+    void panelConFeature200() throws Exception {
+        mvc.perform(como("admin_palermo", get("/api/local/reservas"))).andExpect(status().isOk());
+        mvc.perform(como("admin_recoleta", get("/api/local/reservas"))).andExpect(status().isOk());
+        mvc.perform(como("admin_palermo", get("/api/local/reservas/rango")
+                        .param("fechaInicio", dia.toString()).param("fechaFin", dia.plusDays(1).toString())))
+                .andExpect(status().isOk());
+
+        // Plan inactivo cuenta como sin la feature (ADR-006)
+        palermo.setPlanActivo(false);
+        mvc.perform(como("admin_palermo", get("/api/local/reservas"))).andExpect(status().isPaymentRequired());
+    }
+
+    // ---------- duración por local (ADR-015) ----------
+
+    @Test
+    @DisplayName("Duración por local: con 60' la mesa se reutiliza a la hora; con 180' ya no")
+    void duracionPorLocal() throws Exception {
+        palermo.getConfiguracion().setDuracionReservaMinutos(60);
+
+        // A 20:00 (6p) → mesa 7, termina a las 21:00
+        JsonNode a = json(reservar(dia.atTime(20, 0), 6).andExpect(status().isCreated()));
+        assertThat(mesas(a)).containsExactly(7);
+        assertThat(a.get("horaFin").asText()).startsWith(dia.atTime(21, 0).toString());
+
+        // B 21:00 (6p): con 60' no se solapa con A → reutiliza la mesa 7 (con 120' iría a la 8)
+        JsonNode b = json(reservar(dia.atTime(21, 0), 6).andExpect(status().isCreated()));
+        assertThat(mesas(b)).containsExactly(7);
+
+        // Con 180' una reserva a las 22:30 se solapa con B (21:00) en la mesa 7 → mesa 8
+        palermo.getConfiguracion().setDuracionReservaMinutos(180);
+        JsonNode c = json(reservar(dia.atTime(22, 30), 6).andExpect(status().isCreated()));
+        assertThat(mesas(c)).containsExactly(8);
+        // Solo se valida el inicio: termina después del cierre de reservas (23:00)
+        assertThat(c.get("horaFin").asText()).startsWith(dia.plusDays(1).atTime(1, 30).toString());
     }
 
     // ---------- bot ----------

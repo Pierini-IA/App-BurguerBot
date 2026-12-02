@@ -18,6 +18,7 @@ import com.dioburger.repository.LocalRepository;
 import com.dioburger.repository.PedidoRepository;
 import com.dioburger.repository.ReservaRepository;
 import com.dioburger.repository.UsuarioRepository;
+import com.dioburger.security.RequiresFeature;
 import com.dioburger.service.PedidoService;
 import com.dioburger.service.ReportesService;
 import com.dioburger.service.ReservaService;
@@ -184,6 +185,7 @@ public class LocalController extends BaseController {
      * @return Reserva creada con mesas asignadas
      */
     @PostMapping("/reserva")
+    @RequiresFeature(Feature.SISTEMA_RESERVAS)
     public ResponseEntity<ReservaResponseDTO> crearReserva(
             @RequestParam(required = false) String telefonoLocal,
             @Valid @RequestBody ReservaDTO reservaDTO) {
@@ -211,6 +213,7 @@ public class LocalController extends BaseController {
      * @return Reservas del día con mesas y fin de franja
      */
     @GetMapping("/reservas")
+    @RequiresFeature(Feature.SISTEMA_RESERVAS)
     public ResponseEntity<List<ReservaResponseDTO>> listarReservasDelDia(
             @RequestParam(required = false) String telefonoLocal,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
@@ -232,6 +235,7 @@ public class LocalController extends BaseController {
      * @return Reserva con mesas asignadas
      */
     @GetMapping("/reservas/{id}")
+    @RequiresFeature(Feature.SISTEMA_RESERVAS)
     public ResponseEntity<ReservaResponseDTO> obtenerReserva(
             @PathVariable Long id,
             @RequestParam(required = false) String telefonoLocal) {
@@ -253,6 +257,7 @@ public class LocalController extends BaseController {
      * @return Reserva actualizada con estado FINALIZADA
      */
     @PatchMapping("/reservas/{id}/gasto")
+    @RequiresFeature(Feature.SISTEMA_RESERVAS)
     public ResponseEntity<ReservaResponseDTO> registrarGasto(
             @PathVariable Long id,
             @RequestParam(required = false) String telefonoLocal,
@@ -276,6 +281,7 @@ public class LocalController extends BaseController {
      * @return Reserva cancelada
      */
     @DeleteMapping("/reservas/{id}")
+    @RequiresFeature(Feature.SISTEMA_RESERVAS)
     public ResponseEntity<ReservaResponseDTO> cancelarReserva(
             @PathVariable Long id,
             @RequestParam(required = false) String telefonoLocal) {
@@ -298,6 +304,7 @@ public class LocalController extends BaseController {
      * @return Lista de reservas en el rango
      */
     @GetMapping("/reservas/rango")
+    @RequiresFeature(Feature.SISTEMA_RESERVAS)
     public ResponseEntity<List<ReservaResponseDTO>> obtenerReservasPorRango(
             @RequestParam(required = false) String telefonoLocal,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaInicio,
@@ -510,6 +517,9 @@ public class LocalController extends BaseController {
                 .intervaloMinutosReservas(c.getIntervaloMinutosReservas())
                 .maxReservasPorIntervalo(c.getMaxReservasPorIntervalo())
                 .minutosAnticipacionCancelacion(c.getMinutosAnticipacionCancelacion())
+                .duracionReservaMinutos(c.getDuracionReservaMinutos())
+                .resumenDiarioActivo(c.getResumenDiarioActivo())
+                .resumenSemanalActivo(c.getResumenSemanalActivo())
                 .permiteDelivery(c.getPermiteDelivery())
                 .permiteTakeAway(c.getPermiteTakeAway())
                 .permiteReservas(c.getPermiteReservas())
@@ -537,6 +547,9 @@ public class LocalController extends BaseController {
         if (d.getIntervaloMinutosReservas() != null) c.setIntervaloMinutosReservas(d.getIntervaloMinutosReservas());
         if (d.getMaxReservasPorIntervalo() != null) c.setMaxReservasPorIntervalo(d.getMaxReservasPorIntervalo());
         if (d.getMinutosAnticipacionCancelacion() != null) c.setMinutosAnticipacionCancelacion(d.getMinutosAnticipacionCancelacion());
+        if (d.getDuracionReservaMinutos() != null) c.setDuracionReservaMinutos(d.getDuracionReservaMinutos());
+        if (d.getResumenDiarioActivo() != null) c.setResumenDiarioActivo(d.getResumenDiarioActivo());
+        if (d.getResumenSemanalActivo() != null) c.setResumenSemanalActivo(d.getResumenSemanalActivo());
         if (d.getPermiteDelivery() != null) c.setPermiteDelivery(d.getPermiteDelivery());
         if (d.getPermiteTakeAway() != null) c.setPermiteTakeAway(d.getPermiteTakeAway());
         if (d.getPermiteReservas() != null) c.setPermiteReservas(d.getPermiteReservas());

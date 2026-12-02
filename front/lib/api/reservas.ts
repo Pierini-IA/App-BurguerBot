@@ -3,8 +3,11 @@
  *
  * El local sale del JWT (ADR-001): `telefonoLocal` es opcional y solo lo usa el SUPERADMIN.
  * Todas las respuestas son `ReservaResponseDTO` (con mesas y `horaFin`).
+ * Requiere `SISTEMA_RESERVAS` en el plan: sin la feature o con el plan vencido, 402
+ * (ADR-015, ver `esPlanSinReservas`).
  */
 
+import axios from "axios";
 import { apiClient } from "./axios";
 import type { ReservaDTO, ReservaResponseDTO, ReservaQueryParams } from "@/types/api";
 
@@ -52,3 +55,8 @@ export const reservasApi = {
     return data;
   },
 };
+
+/** `true` si el plan no incluye reservas (o está vencido): HTTP 402. */
+export function esPlanSinReservas(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 402;
+}

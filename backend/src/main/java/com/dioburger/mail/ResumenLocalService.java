@@ -1,5 +1,6 @@
 package com.dioburger.mail;
 
+import com.dioburger.model.entity.ConfiguracionLocal;
 import com.dioburger.model.entity.Ingrediente;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.entity.Pedido;
@@ -42,28 +43,54 @@ public class ResumenLocalService {
     private final DestinatariosLocal destinatarios;
 
     /**
-     * Ids de los locales que reciben el resumen: plan activo y, para el semanal, la feature de
-     * reportes avanzados (el semanal es un reporte avanzado: mismo gating que {@code /api/reportes}).
+     * Ids de los locales que reciben el resumen: plan activo, el resumen prendido en su
+     * configuración ({@code resumenDiarioActivo} / {@code resumenSemanalActivo}, ADR-015; sin
+     * configuración cuenta como prendido) y, para el semanal, la feature de reportes avanzados (el
+     * semanal es un reporte avanzado: mismo gating que {@code /api/reportes}).
      */
     @Transactional(readOnly = true)
     public List<Long> localesHabilitados(boolean semanal) {
         return localRepository.findAll().stream()
                 .filter(planService::isPlanActivo)
+                .filter(l -> resumenActivo(l, semanal))
                 .filter(l -> !semanal || planService.tieneAccesoFeature(l, Feature.REPORTES_AVANZADOS))
                 .map(Local::getId)
                 .sorted()
                 .toList();
     }
 
+    /** Si el local tiene prendido el resumen diario o el semanal (default: prendido). */
+    static boolean resumenActivo(Local local, boolean semanal) {
+        ConfiguracionLocal config = local.getConfiguracion();
+        if (config == null) {
+            return true;
+        }
+        Boolean activo = semanal ? config.getResumenSemanalActivo() : config.getResumenDiarioActivo();
+        return !Boolean.FALSE.equals(activo);
+    }
+
     /** Resumen de un local entre dos días inclusive (hora argentina). Vacío si el local no existe. */
     @Transactional(readOnly = true)
     public Optional<ResumenLocal> armar(Long localId, LocalDate desde, LocalDate hasta) {
+        return armar(localId, desde, hasta, false);
+    }
+
+    /**
+     * Igual que {@link #armar(Long, LocalDate, LocalDate)}; con {@code omitirSinPedidos} devuelve
+     * vacío si el período no tuvo ningún pedido (en cualquier estado). El resumen diario lo usa:
+     * un día sin pedidos no se manda (ADR-015).
+     */
+    @Transactional(readOnly = true)
+    public Optional<ResumenLocal> armar(Long localId, LocalDate desde, LocalDate hasta, boolean omitirSinPedidos) {
         Optional<Local> encontrado = localRepository.findById(localId);
         if (encontrado.isEmpty()) {
             return Optional.empty();
         }
         Local local = encontrado.get();
         List<Pedido> pedidos = reportesService.pedidosDelPeriodo(local, desde, hasta);
+        if (omitirSinPedidos && pedidos.isEmpty()) {
+            return Optional.empty();
+        }
         List<Pedido> conIngreso = pedidos.stream().filter(ReportesService::cuentaComoIngreso).toList();
 
         BigDecimal ingresos = ReportesService.sumarIngresos(pedidos);

@@ -57,7 +57,11 @@ const schema = z.object({
   horaCierreReservas: horaOpcional,
   intervaloMinutosReservas: enteroOpcional(5, 240),
   maxReservasPorIntervalo: enteroOpcional(1, 1000),
+  duracionReservaMinutos: enteroOpcional(15, 480),
   minutosAnticipacionCancelacion: enteroOpcional(0, 1440),
+
+  resumenDiarioActivo: z.boolean(),
+  resumenSemanalActivo: z.boolean(),
 
   botActivo: z.boolean(),
   waPhoneId: texto(100),
@@ -91,7 +95,10 @@ function aFormulario(c: MiConfiguracion): FormValues {
     horaCierreReservas: hhmm(c.horaCierreReservas),
     intervaloMinutosReservas: num(c.intervaloMinutosReservas),
     maxReservasPorIntervalo: num(c.maxReservasPorIntervalo),
+    duracionReservaMinutos: num(c.duracionReservaMinutos),
     minutosAnticipacionCancelacion: num(c.minutosAnticipacionCancelacion),
+    resumenDiarioActivo: c.resumenDiarioActivo ?? true,
+    resumenSemanalActivo: c.resumenSemanalActivo ?? true,
     botActivo: c.botActivo ?? true,
     waPhoneId: c.waPhoneId ?? "",
     waAccessToken: "",
@@ -122,7 +129,10 @@ function aPayload(v: FormValues): Partial<MiConfiguracion> {
     horaCierreReservas: conSegundos(v.horaCierreReservas),
     intervaloMinutosReservas: entero(v.intervaloMinutosReservas),
     maxReservasPorIntervalo: entero(v.maxReservasPorIntervalo),
+    duracionReservaMinutos: entero(v.duracionReservaMinutos),
     minutosAnticipacionCancelacion: entero(v.minutosAnticipacionCancelacion),
+    resumenDiarioActivo: v.resumenDiarioActivo,
+    resumenSemanalActivo: v.resumenSemanalActivo,
     botActivo: v.botActivo,
     waPhoneId: v.waPhoneId.trim(),
     fbPageId: v.fbPageId.trim(),
@@ -142,6 +152,7 @@ export default function ConfiguracionPage() {
   const { telefonoLocal, hasFeature } = useLocal();
   const conReservas = hasFeature("SISTEMA_RESERVAS");
   const conBot = hasFeature("BOT_WHATSAPP");
+  const conReportes = hasFeature("REPORTES_AVANZADOS");
 
   const [config, setConfig] = useState<MiConfiguracion | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -200,7 +211,7 @@ export default function ConfiguracionPage() {
       eyebrow="Local"
       title="Configuración"
       icon={Settings}
-      description="Horarios, modalidades, reservas, el bot y la conexión con Meta."
+      description="Horarios, modalidades, reservas, el bot, la conexión con Meta y los emails."
     />
   );
 
@@ -335,8 +346,8 @@ export default function ConfiguracionPage() {
             </Campo>
             <Campo
               id="cfg-intervalo-reservas"
-              label="Duración de la franja (minutos)"
-              descripcion="Entre 5 y 240."
+              label="Intervalo entre turnos (minutos)"
+              descripcion="Cada cuánto empieza un turno de reserva (5 a 240)."
               error={errors.intervaloMinutosReservas?.message}
             >
               <Input
@@ -364,11 +375,25 @@ export default function ConfiguracionPage() {
               />
             </Campo>
             <Campo
+              id="cfg-duracion-reserva"
+              label="Duración de cada reserva (minutos)"
+              descripcion="Cuánto tiempo queda ocupada la mesa (15 a 480). Solo se controla que el turno empiece dentro del horario: puede terminar después."
+              error={errors.duracionReservaMinutos?.message}
+            >
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={15}
+                max={480}
+                {...ariaCampo("cfg-duracion-reserva", errors.duracionReservaMinutos?.message, true)}
+                {...form.register("duracionReservaMinutos")}
+              />
+            </Campo>
+            <Campo
               id="cfg-anticipacion"
               label="Aviso mínimo para cancelar (minutos)"
               descripcion="Hasta cuántos minutos antes el cliente puede cancelar (0 a 1440)."
               error={errors.minutosAnticipacionCancelacion?.message}
-              className="sm:col-span-2"
             >
               <Input
                 type="number"
@@ -525,6 +550,30 @@ export default function ConfiguracionPage() {
           </Campo>
         </Seccion>
 
+        <Seccion
+          titulo="Emails"
+          descripcion="Resúmenes de ventas que llegan al email del local y a los administradores, a las 8 de la mañana."
+        >
+          <Interruptor
+            control={form.control}
+            name="resumenDiarioActivo"
+            id="cfg-resumen-diario"
+            label="Resumen diario"
+            descripcion="Pedidos, ingresos, lo más vendido y el stock bajo del día anterior. Si ese día no hubo pedidos, no se manda."
+          />
+          <Interruptor
+            control={form.control}
+            name="resumenSemanalActivo"
+            id="cfg-resumen-semanal"
+            label="Resumen semanal"
+            descripcion={
+              conReportes
+                ? "Los lunes, con los números de la semana anterior."
+                : "Los lunes, con los números de la semana anterior. Llega solo con el plan Premium."
+            }
+          />
+        </Seccion>
+
         {/* Barra de guardado, pegada al pie de la hoja mientras se scrollea. */}
         <div className="sticky bottom-0 z-10 -mx-4 flex justify-end gap-2 border-t border-border bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:-mx-8 sm:px-8">
           <Button
@@ -570,7 +619,14 @@ function Seccion({
   );
 }
 
-type CampoBooleano = "permiteTakeAway" | "permiteDelivery" | "permiteReservas" | "botActivo" | "impresionActiva";
+type CampoBooleano =
+  | "permiteTakeAway"
+  | "permiteDelivery"
+  | "permiteReservas"
+  | "botActivo"
+  | "impresionActiva"
+  | "resumenDiarioActivo"
+  | "resumenSemanalActivo";
 
 /** Switch con etiqueta asociada (`getByLabel` lo encuentra y el lector anuncia el estado). */
 function Interruptor({

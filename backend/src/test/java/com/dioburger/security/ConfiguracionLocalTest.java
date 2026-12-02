@@ -76,6 +76,53 @@ class ConfiguracionLocalTest {
     }
 
     @Test
+    @DisplayName("ADR-015: duración de reserva y resúmenes viajan en el GET con sus defaults (120', prendidos)")
+    void admin_get_reservasYResumenes() throws Exception {
+        mvc.perform(comoUsuario(get(URL), "admin_palermo"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duracionReservaMinutos").value(120))
+                .andExpect(jsonPath("$.resumenDiarioActivo").value(true))
+                .andExpect(jsonPath("$.resumenSemanalActivo").value(true));
+    }
+
+    @Test
+    @DisplayName("ADR-015: ADMIN cambia la duración de reserva y apaga los resúmenes")
+    void admin_put_reservasYResumenes() throws Exception {
+        mvc.perform(comoUsuario(put(URL), "admin_palermo")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"duracionReservaMinutos\":90,\"resumenDiarioActivo\":false,\"resumenSemanalActivo\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duracionReservaMinutos").value(90))
+                .andExpect(jsonPath("$.resumenDiarioActivo").value(false))
+                .andExpect(jsonPath("$.resumenSemanalActivo").value(false));
+        mvc.perform(comoUsuario(get(URL), "admin_palermo"))
+                .andExpect(jsonPath("$.duracionReservaMinutos").value(90))
+                .andExpect(jsonPath("$.resumenDiarioActivo").value(false))
+                // un PUT parcial no toca lo que no manda
+                .andExpect(jsonPath("$.botActivo").value(true));
+    }
+
+    @Test
+    @DisplayName("ADR-015: duración de reserva fuera de [15, 480] → 400 y no cambia")
+    void put_duracionFueraDeRango_400() throws Exception {
+        for (int invalida : new int[] {0, 14, 481, 1440}) {
+            mvc.perform(comoUsuario(put(URL), "admin_palermo")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"duracionReservaMinutos\":" + invalida + "}"))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(comoUsuario(get(URL), "admin_palermo"))
+                .andExpect(jsonPath("$.duracionReservaMinutos").value(120));
+        for (int valida : new int[] {15, 480}) {
+            mvc.perform(comoUsuario(put(URL), "admin_palermo")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"duracionReservaMinutos\":" + valida + "}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.duracionReservaMinutos").value(valida));
+        }
+    }
+
+    @Test
     @DisplayName("COCINA no puede modificar la configuración")
     void cocina_put_403() throws Exception {
         mvc.perform(comoUsuario(put(URL), "cocina_palermo")
