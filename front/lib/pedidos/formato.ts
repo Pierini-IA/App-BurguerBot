@@ -30,7 +30,8 @@ export function hace(dias: number): Date {
 export function horaCorta(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "--:--";
-  return d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+  // 24 h, como se lee la hora en Argentina (sin hourCycle, Chromium da "09:30 p. m.").
+  return d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 /** "hace 12 min" / "hace 2 h" desde un ISO datetime. */

@@ -463,7 +463,12 @@ class EmailsP1IntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value(ContactoController.MENSAJE_OK));
         Thread.sleep(500);
-        assertThat(greenMail.getReceivedMessages()).isEmpty();
+        // Solo los emails de ESTE contacto: otros tests del mismo contexto pueden dejar envíos
+        // asíncronos que llegan a GreenMail justo ahora (antes esto era intermitente).
+        assertThat(Arrays.stream(greenMail.getReceivedMessages())
+                .filter(m -> destinatario(m).equalsIgnoreCase(remitente)
+                        || com.icegreen.greenmail.util.GreenMailUtil.getWholeMessage(m).contains("Compre seguidores")))
+                .isEmpty();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM email_envios WHERE destinatario = ?",
                 Integer.class, remitente)).isZero();
     }

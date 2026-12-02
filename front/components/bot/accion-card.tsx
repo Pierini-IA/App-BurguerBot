@@ -70,7 +70,7 @@ export function describirAccion(a: AccionSimulada): Descripcion {
       if (typeof hora === "string") {
         const d = new Date(hora);
         if (!Number.isNaN(d.getTime())) {
-          cuando = d.toLocaleString("es-AR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+          cuando = d.toLocaleString("es-AR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
         }
       }
       return {

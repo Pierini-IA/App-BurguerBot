@@ -82,14 +82,14 @@ export function horaRelativa(iso: string | null | undefined, ahoraMs: number = D
 export function fechaHoraCompleta(iso: string): string {
   const fecha = new Date(iso);
   if (Number.isNaN(fecha.getTime())) return iso;
-  return fecha.toLocaleString("es-AR", { dateStyle: "medium", timeStyle: "short" });
+  return fecha.toLocaleString("es-AR", { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" });
 }
 
 /** Hora `HH:mm` de un mensaje. */
 export function horaMensaje(iso: string): string {
   const fecha = new Date(iso);
   if (Number.isNaN(fecha.getTime())) return "";
-  return fecha.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+  return fecha.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 /** Orden del listado: el último mensaje más reciente primero. */
