@@ -104,6 +104,27 @@ class CocinaControllerTest {
     }
 
     @Test
+    @DisplayName("GET /api/cocina/pedidos - Incluye EN_CAMINO para que el mostrador lo pueda entregar")
+    @WithMockUser(roles = "MOSTRADOR")
+    @SuppressWarnings("unchecked")
+    void testListarPedidosActivosIncluyeEnCamino() throws Exception {
+        when(tenantGuard.resolverLocal(any())).thenReturn(local);
+        when(pedidoRepository.findByLocalAndEstadoIn(any(Local.class), anyList())).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/cocina/pedidos").param("telefonoLocal", "+5491187654321"))
+                .andExpect(status().isOk());
+
+        org.mockito.ArgumentCaptor<List<EstadoPedido>> estados = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(pedidoRepository).findByLocalAndEstadoIn(any(Local.class), estados.capture());
+        org.assertj.core.api.Assertions.assertThat(estados.getValue()).containsExactlyInAnyOrder(
+                EstadoPedido.PENDIENTE,
+                EstadoPedido.CONFIRMADO,
+                EstadoPedido.EN_PREPARACION,
+                EstadoPedido.LISTO,
+                EstadoPedido.EN_CAMINO);
+    }
+
+    @Test
     @DisplayName("GET /api/cocina/pedidos - Sin autenticación retorna 403")
     void testListarPedidosSinAuth() throws Exception {
         mockMvc.perform(get("/api/cocina/pedidos")

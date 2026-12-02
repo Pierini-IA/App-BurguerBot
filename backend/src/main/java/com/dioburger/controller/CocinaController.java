@@ -56,14 +56,16 @@ public class CocinaController extends BaseController {
 
         var local = obtenerLocal(telefonoLocal);
 
-        // Pedidos activos: PENDIENTE, CONFIRMADO, EN_PREPARACION, LISTO
+        // Pedidos activos: todo lo que no está ENTREGADO ni CANCELADO. EN_CAMINO va incluido
+        // porque el mostrador lo tiene que poder entregar después de recargar (ADR-007).
         List<Pedido> pedidosActivos = pedidoRepository.findByLocalAndEstadoIn(
                 local,
                 List.of(
                         EstadoPedido.PENDIENTE,
                         EstadoPedido.CONFIRMADO,
                         EstadoPedido.EN_PREPARACION,
-                        EstadoPedido.LISTO
+                        EstadoPedido.LISTO,
+                        EstadoPedido.EN_CAMINO
                 )
         );
 

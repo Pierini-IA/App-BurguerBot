@@ -8,9 +8,9 @@ import { ROUTE_ROLES } from "@/lib/auth/route-access";
 /**
  * Panel de Cocina.
  *
- * Pantalla operativa a pantalla completa: riel de chits de pedidos que se
- * actualiza en tiempo real (WebSocket) y un bump bar por chit para avanzar
- * el estado (Empezar → Marcar listo → Entregar).
+ * Pantalla operativa a pantalla completa (tablet-first): columnas por estado que
+ * se actualizan en tiempo real (WebSocket) y, en cada pedido, solo las acciones
+ * que el rol puede hacer (COCINA: Empezar → Marcar listo; ADR-007).
  */
 export default function CocinaPage() {
   return (

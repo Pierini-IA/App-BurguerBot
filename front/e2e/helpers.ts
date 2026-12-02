@@ -1,6 +1,6 @@
 import { Page, APIRequestContext, expect } from "@playwright/test";
 
-export const API = "http://localhost:8080/api";
+export const API = `${process.env.E2E_API_ORIGIN ?? "http://localhost:8080"}/api`;
 
 export const CUENTAS = {
   superadmin: { username: "superadmin", password: "SuperAdmin123!" },

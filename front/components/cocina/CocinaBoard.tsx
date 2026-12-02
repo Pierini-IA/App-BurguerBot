@@ -1,67 +1,64 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Box, Button, CircularProgress, IconButton } from "@mui/material";
-import { keyframes } from "@mui/system";
-import {
-  VolumeUp as VolumeUpIcon,
-  VolumeOff as VolumeOffIcon,
-  Logout as LogoutIcon,
-} from "@mui/icons-material";
-import { useRouter } from "next/navigation";
-import { cocinaApi } from "@/lib/api/cocina";
-import { getErrorMessage } from "@/lib/api/axios";
+import { useEffect, useMemo, useState } from "react";
+import { Volume2, VolumeX } from "lucide-react";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { useLocal } from "@/lib/context/LocalContext";
-import { usePedidosSocket } from "@/lib/hooks/usePedidosSocket";
-import { useSnackbar } from "@/lib/hooks/useSnackbar";
-import { FeedbackSnackbar } from "@/components/shared";
 import { EstadoPedido, type Pedido } from "@/types/api";
-import { cocinaTema as T, FUENTE_CONDENSADA } from "@/lib/cocina/tema";
 import { tiempoTranscurrido } from "@/lib/cocina/tiempo";
 import { sonarPedidoNuevo } from "@/lib/cocina/sonido";
-import { ESTADOS_ACTIVOS, ejecutarAccion, type AccionTicket } from "@/lib/cocina/acciones";
-import { TicketPedido } from "./TicketPedido";
+import { usePedidosEnVivo } from "@/lib/cocina/usePedidosEnVivo";
+import { useReloj } from "@/lib/cocina/useReloj";
+import type { AccionPedido } from "@/lib/cocina/acciones";
+import { AvisoSinConexion, BarraOperativa, CLASE_BOTON_ICONO } from "@/components/operativo/BarraOperativa";
+import { TableroOperativo, type ColumnaTablero } from "@/components/operativo/TableroOperativo";
+import { ConfirmarCancelacion } from "@/components/operativo/ConfirmarCancelacion";
 
 const CLAVE_SONIDO = "cocina_sonido";
-const EN_COLA = new Set<EstadoPedido>([
-  EstadoPedido.PENDIENTE,
-  EstadoPedido.CONFIRMADO,
-  EstadoPedido.EN_PREPARACION,
-]);
 
-const pulso = keyframes`
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0.35; }
-`;
+const COLUMNAS: ColumnaTablero[] = [
+  {
+    id: "nuevos",
+    titulo: "Nuevos",
+    estados: [EstadoPedido.PENDIENTE, EstadoPedido.CONFIRMADO],
+    vacio: "No hay pedidos nuevos.",
+    acento: "marca",
+  },
+  {
+    id: "preparacion",
+    titulo: "En preparación",
+    estados: [EstadoPedido.EN_PREPARACION],
+    vacio: "Nada en la plancha.",
+    acento: "neutro",
+  },
+  {
+    id: "listos",
+    titulo: "Listos",
+    estados: [EstadoPedido.LISTO],
+    vacio: "Ningún pedido esperando retiro.",
+    acento: "hecho",
+  },
+];
 
-function porHora(a: Pedido, b: Pedido): number {
-  return new Date(a.horaPedido).getTime() - new Date(b.horaPedido).getTime();
-}
+const EN_COLA = new Set<EstadoPedido>([EstadoPedido.PENDIENTE, EstadoPedido.CONFIRMADO, EstadoPedido.EN_PREPARACION]);
 
+/**
+ * Panel de Cocina, tablet-first: columnas Nuevos → En preparación → Listos,
+ * tiempo transcurrido grande por pedido y botones de 56 px con las acciones que
+ * el rol puede hacer (COCINA: Empezar y Marcar listo; ADR-007).
+ */
 export function CocinaBoard() {
   const { telefonoLocal, nombreLocal } = useLocal();
-  const { logout } = useAuth();
-  const router = useRouter();
-  const snackbar = useSnackbar();
-
-  const cerrarSesion = () => {
-    logout();
-    router.push("/login");
-  };
-
-  const [pedidos, setPedidos] = useState<Pedido[]>([]);
-  const [cargando, setCargando] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [procesando, setProcesando] = useState<ReadonlySet<number>>(new Set());
-  const [recien, setRecien] = useState<ReadonlySet<number>>(new Set());
-  const [ahoraMs, setAhoraMs] = useState(() => Date.now());
+  const { user } = useAuth();
+  const ahoraMs = useReloj();
   const [sonido, setSonido] = useState(true);
+  const [aCancelar, setACancelar] = useState<{ pedido: Pedido; accion: AccionPedido } | null>(null);
 
   // Preferencia de sonido (por dispositivo).
   useEffect(() => {
     try {
       const guardado = localStorage.getItem(CLAVE_SONIDO);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- se lee una vez de localStorage al montar
       if (guardado !== null) setSonido(guardado === "1");
     } catch {
       /* sin localStorage: queda en el default */
@@ -69,335 +66,81 @@ export function CocinaBoard() {
   }, []);
 
   const cambiarSonido = () => {
-    setSonido((prev) => {
-      const nuevo = !prev;
-      try {
-        localStorage.setItem(CLAVE_SONIDO, nuevo ? "1" : "0");
-      } catch {
-        /* ignora */
-      }
-      if (nuevo) sonarPedidoNuevo(); // confirma y desbloquea el audio del navegador
-      return nuevo;
-    });
+    const nuevo = !sonido;
+    setSonido(nuevo);
+    try {
+      localStorage.setItem(CLAVE_SONIDO, nuevo ? "1" : "0");
+    } catch {
+      /* ignora */
+    }
+    if (nuevo) sonarPedidoNuevo(); // confirma y desbloquea el audio del navegador
   };
 
-  // Tick del reloj (una sola vez por segundo para todos los chits).
-  useEffect(() => {
-    const id = window.setInterval(() => setAhoraMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const cargar = useCallback(async () => {
-    if (!telefonoLocal) return;
-    try {
-      setError(null);
-      const data = await cocinaApi.getPedidosActivos(telefonoLocal);
-      setPedidos([...data].sort(porHora));
-    } catch (e) {
-      setError(getErrorMessage(e) || "No se pudieron cargar los pedidos");
-    } finally {
-      setCargando(false);
-    }
-  }, [telefonoLocal]);
-
-  useEffect(() => {
-    void cargar();
-  }, [cargar]);
-
-  // Merge de un pedido que llega por socket o por respuesta de una acción.
-  const aplicarPedido = useCallback((p: Pedido) => {
-    setPedidos((prev) => {
-      if (!ESTADOS_ACTIVOS.has(p.estado)) return prev.filter((x) => x.id !== p.id);
-      const existe = prev.some((x) => x.id === p.id);
-      const lista = existe ? prev.map((x) => (x.id === p.id ? p : x)) : [...prev, p];
-      return lista.sort(porHora);
-    });
-  }, []);
-
-  const quitarPedido = useCallback((id: number) => {
-    setPedidos((prev) => prev.filter((x) => x.id !== id));
-  }, []);
-
-  const marcarRecien = useCallback((id: number) => {
-    setRecien((prev) => new Set(prev).add(id));
-    window.setTimeout(() => {
-      setRecien((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-    }, 2600);
-  }, []);
-
-  const sonidoRef = useRef(sonido);
-  sonidoRef.current = sonido;
-
-  const { conectado } = usePedidosSocket({
+  const { pedidos, cargando, error, conectado, procesando, recien, cargar, ejecutar } = usePedidosEnVivo({
     telefonoLocal,
-    onNuevoPedido: (p) => {
-      setPedidos((prev) => (prev.some((x) => x.id === p.id) ? prev : [...prev, p].sort(porHora)));
-      marcarRecien(p.id);
-      if (sonidoRef.current) sonarPedidoNuevo();
+    onNuevo: () => {
+      if (sonido) sonarPedidoNuevo();
     },
-    onActualizacion: aplicarPedido,
-    onModificado: aplicarPedido,
-    onCancelado: (p) => quitarPedido(p.id),
   });
 
-  // Al reconectar, resincronizar por si se perdió algún evento.
-  const estabaConectado = useRef(conectado);
-  useEffect(() => {
-    if (conectado && !estabaConectado.current) void cargar();
-    estabaConectado.current = conectado;
-  }, [conectado, cargar]);
+  // La cocina no sigue los pedidos que ya salieron (EN_CAMINO).
+  const deCocina = useMemo(() => pedidos.filter((p) => p.estado !== EstadoPedido.EN_CAMINO), [pedidos]);
 
-  // Fallback: si no hay socket, refrescar cada 15 s.
-  useEffect(() => {
-    if (conectado) return;
-    const id = window.setInterval(() => void cargar(), 15000);
-    return () => window.clearInterval(id);
-  }, [conectado, cargar]);
+  const enCola = deCocina.filter((p) => EN_COLA.has(p.estado));
+  const masViejo = enCola.length ? tiempoTranscurrido(enCola[0].horaPedido, ahoraMs) : "—";
 
-  const avanzar = async (pedido: Pedido, accion: AccionTicket) => {
-    setProcesando((prev) => new Set(prev).add(pedido.id));
-    try {
-      const actualizado = await ejecutarAccion(pedido.id, accion);
-      aplicarPedido(actualizado);
-    } catch (e) {
-      snackbar.showSnackbar(getErrorMessage(e) || "No se pudo actualizar el pedido", "error");
-    } finally {
-      setProcesando((prev) => {
-        const next = new Set(prev);
-        next.delete(pedido.id);
-        return next;
-      });
-    }
+  const onAccion = (pedido: Pedido, accion: AccionPedido) => {
+    if (accion.confirmar) setACancelar({ pedido, accion });
+    else void ejecutar(pedido, accion);
   };
 
-  const enCola = useMemo(() => pedidos.filter((p) => EN_COLA.has(p.estado)).length, [pedidos]);
-  const masViejo = useMemo(() => {
-    const activos = pedidos.filter((p) => EN_COLA.has(p.estado));
-    if (activos.length === 0) return "—";
-    const viejo = activos.reduce((a, b) => (porHora(a, b) <= 0 ? a : b));
-    return tiempoTranscurrido(viejo.horaPedido, ahoraMs);
-  }, [pedidos, ahoraMs]);
-
   return (
-    <Box
-      sx={{
-        height: "100dvh",
-        display: "flex",
-        flexDirection: "column",
-        bgcolor: T.fondo,
-        color: "#fff",
-        overflow: "hidden",
-      }}
-    >
-      {/* Barra de pase */}
-      <Box
-        sx={{
-          flex: "0 0 auto",
-          px: { xs: 2, sm: 3 },
-          py: 1.5,
-          bgcolor: T.fondoRelieve,
-          borderBottom: `1px solid ${T.linea}`,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 2,
-        }}
-      >
-        <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.25, minWidth: 0 }}>
-          <Box
-            component="span"
-            sx={{
-              fontFamily: FUENTE_CONDENSADA,
-              fontWeight: 700,
-              fontSize: { xs: 20, sm: 24 },
-              letterSpacing: "0.01em",
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {nombreLocal ?? "Cocina"}
-          </Box>
-          {nombreLocal && (
-            <Box component="span" sx={{ color: T.sobreFondoTenue, fontSize: 14, whiteSpace: "nowrap" }}>
-              Cocina
-            </Box>
-          )}
-        </Box>
-
-        <Box sx={{ display: "flex", alignItems: "center", gap: { xs: 2, sm: 3 } }}>
-          <Metric numero={String(enCola)} etiqueta="en cola" />
-          <Metric numero={masViejo} etiqueta="más viejo" />
-
-          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-            <Box
-              sx={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                bgcolor: conectado ? T.ember : T.sobreFondoTenue,
-                animation: conectado ? `${pulso} 2s ease-in-out infinite` : "none",
-              }}
-            />
-            <Box component="span" sx={{ fontSize: 13, color: T.sobreFondoTenue, whiteSpace: "nowrap" }}>
-              {conectado ? "en vivo" : "sin conexión"}
-            </Box>
-          </Box>
-
-          <IconButton
+    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+      <BarraOperativa
+        titulo={nombreLocal ?? "Cocina"}
+        seccion="Cocina"
+        conectado={conectado}
+        metricas={[
+          { numero: String(enCola.length), etiqueta: "en cola" },
+          { numero: masViejo, etiqueta: "más viejo" },
+        ]}
+        acciones={
+          <button
+            type="button"
             onClick={cambiarSonido}
-            size="small"
             aria-label={sonido ? "Silenciar avisos de pedidos" : "Activar avisos de pedidos"}
-            sx={{ color: sonido ? "#fff" : T.sobreFondoTenue }}
+            aria-pressed={sonido}
+            className={CLASE_BOTON_ICONO}
           >
-            {sonido ? <VolumeUpIcon fontSize="small" /> : <VolumeOffIcon fontSize="small" />}
-          </IconButton>
-
-          <IconButton
-            onClick={cerrarSesion}
-            size="small"
-            aria-label="Cerrar sesión"
-            sx={{ color: T.sobreFondoTenue }}
-          >
-            <LogoutIcon fontSize="small" />
-          </IconButton>
-        </Box>
-      </Box>
-
-      {!conectado && !cargando && (
-        <Box
-          sx={{
-            flex: "0 0 auto",
-            px: { xs: 2, sm: 3 },
-            py: 0.75,
-            bgcolor: "rgba(192,64,42,0.18)",
-            color: "#F0C088",
-            fontSize: 13,
-          }}
-        >
-          Sin conexión en vivo. Reintentando y actualizando la cola cada 15 segundos.
-        </Box>
-      )}
-
-      {/* Riel de chits */}
-      <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
-        {cargando ? (
-          <Centro>
-            <CircularProgress sx={{ color: T.ember }} />
-          </Centro>
-        ) : error ? (
-          <Centro>
-            <Box sx={{ textAlign: "center", maxWidth: 360 }}>
-              <Box sx={{ fontSize: 16, mb: 2, color: "#F0C088" }}>{error}</Box>
-              <Button
-                onClick={() => void cargar()}
-                variant="outlined"
-                sx={{ color: "#fff", borderColor: T.linea, "&:hover": { borderColor: "#fff" } }}
-              >
-                Reintentar
-              </Button>
-            </Box>
-          </Centro>
-        ) : pedidos.length === 0 ? (
-          <Centro>
-            <Box sx={{ textAlign: "center" }}>
-              <Box sx={{ fontFamily: FUENTE_CONDENSADA, fontWeight: 700, fontSize: 30, mb: 0.5 }}>
-                La cola está vacía
-              </Box>
-              <Box sx={{ color: T.sobreFondoTenue, fontSize: 15 }}>
-                Los pedidos entran acá apenas se confirman.
-              </Box>
-            </Box>
-          </Centro>
-        ) : (
-          <Box
-            sx={{
-              position: "absolute",
-              inset: 0,
-              display: "flex",
-              alignItems: "flex-start",
-              gap: 1.5,
-              px: 2,
-              pt: 2,
-              pb: 2,
-              overflowX: "auto",
-              overflowY: "hidden",
-              // Riel del que "cuelgan" los chits.
-              "&::before": {
-                content: '""',
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: 22,
-                height: "3px",
-                bgcolor: T.linea,
-                pointerEvents: "none",
-              },
-            }}
-          >
-            {pedidos.map((pedido) => (
-              <TicketPedido
-                key={pedido.id}
-                pedido={pedido}
-                ahoraMs={ahoraMs}
-                procesando={procesando.has(pedido.id)}
-                recienLlegado={recien.has(pedido.id)}
-                onAvanzar={avanzar}
-              />
-            ))}
-          </Box>
-        )}
-      </Box>
-
-      <FeedbackSnackbar
-        open={snackbar.open}
-        message={snackbar.message}
-        severity={snackbar.severity}
-        onClose={snackbar.hideSnackbar}
+            {sonido ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+          </button>
+        }
       />
-    </Box>
-  );
-}
+      {!conectado && !cargando && <AvisoSinConexion />}
 
-function Metric({ numero, etiqueta }: { numero: string; etiqueta: string }) {
-  return (
-    <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.625 }}>
-      <Box
-        component="span"
-        sx={{
-          fontFamily: FUENTE_CONDENSADA,
-          fontWeight: 700,
-          fontSize: { xs: 20, sm: 24 },
-          lineHeight: 1,
-          fontVariantNumeric: "tabular-nums",
+      <TableroOperativo
+        titulo="Pedidos de cocina"
+        columnas={COLUMNAS}
+        pedidos={deCocina}
+        variante="cocina"
+        rol={user?.rol}
+        ahoraMs={ahoraMs}
+        cargando={cargando}
+        error={error}
+        onReintentar={() => void cargar()}
+        procesando={procesando}
+        recien={recien}
+        onAccion={onAccion}
+      />
+
+      <ConfirmarCancelacion
+        pedido={aCancelar?.pedido ?? null}
+        onCerrar={() => setACancelar(null)}
+        onConfirmar={(p) => {
+          if (aCancelar) void ejecutar(p, aCancelar.accion);
+          setACancelar(null);
         }}
-      >
-        {numero}
-      </Box>
-      <Box component="span" sx={{ fontSize: 12.5, color: T.sobreFondoTenue, whiteSpace: "nowrap" }}>
-        {etiqueta}
-      </Box>
-    </Box>
-  );
-}
-
-function Centro({ children }: { children: React.ReactNode }) {
-  return (
-    <Box
-      sx={{
-        position: "absolute",
-        inset: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        p: 3,
-      }}
-    >
-      {children}
-    </Box>
+      />
+    </div>
   );
 }
