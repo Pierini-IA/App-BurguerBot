@@ -161,3 +161,12 @@ export const isConflictError = (error: unknown): boolean => {
   }
   return false;
 };
+
+/**
+ * Forma mínima de un error capturado en un `catch` (axios o `Error` común).
+ * Sirve para tipar `catch` sin `any` y leer `message` / `response.data.message`.
+ */
+export type ErrorLike = {
+  message?: string;
+  response?: { status?: number; data?: { message?: string; error?: string } };
+};

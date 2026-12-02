@@ -33,6 +33,7 @@ import { Usuario, Rol, UsuarioCreateData } from "@/types/usuario";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import type { ErrorLike } from "@/lib/api/axios";
 
 // Schema de validación con Zod
 const usuarioSchema = z.object({
@@ -156,7 +157,8 @@ export default function UsuariosPage() {
       }
       handleCloseDialog();
       fetchUsuarios();
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       setSnackbar({
         open: true,
         message: error.response?.data?.message || "Error al guardar usuario",
@@ -172,7 +174,8 @@ export default function UsuariosPage() {
         setSnackbar({ open: true, message: "Usuario eliminado exitosamente", severity: "success" });
         handleCloseDeleteDialog();
         fetchUsuarios();
-      } catch (error: any) {
+      } catch (caught) {
+        const error = caught as ErrorLike;
         setSnackbar({
           open: true,
           message: error.response?.data?.message || "Error al eliminar usuario",
@@ -188,7 +191,8 @@ export default function UsuariosPage() {
         await changePassword(selectedUsuario.id, newPassword);
         setSnackbar({ open: true, message: "Contraseña cambiada exitosamente", severity: "success" });
         handleClosePasswordDialog();
-      } catch (error: any) {
+      } catch (caught) {
+        const error = caught as ErrorLike;
         setSnackbar({
           open: true,
           message: error.response?.data?.message || "Error al cambiar contraseña",

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { Usuario, UsuarioCreateData } from "@/types/usuario";
 import { usuariosApi, UsuarioUpdateData } from "@/lib/api/usuarios";
+import type { ErrorLike } from "@/lib/api/axios";
 
 interface UsuariosState {
   // State
@@ -38,7 +39,8 @@ export const useUsuariosStore = create<UsuariosState>((set, get) => ({
     try {
       const usuarios = await usuariosApi.getAll();
       set({ usuarios, isLoading: false });
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al cargar usuarios",
         isLoading: false,
@@ -52,7 +54,8 @@ export const useUsuariosStore = create<UsuariosState>((set, get) => ({
     try {
       const usuarios = await usuariosApi.getByLocal(localId);
       set({ usuarios, isLoading: false });
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al cargar usuarios",
         isLoading: false,
@@ -66,7 +69,8 @@ export const useUsuariosStore = create<UsuariosState>((set, get) => ({
     try {
       const usuario = await usuariosApi.getById(id);
       set({ selectedUsuario: usuario, isLoading: false });
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al cargar usuario",
         isLoading: false,
@@ -84,7 +88,8 @@ export const useUsuariosStore = create<UsuariosState>((set, get) => ({
         isLoading: false,
       }));
       return newUsuario;
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       const errorMessage = error.response?.data?.message || "Error al crear usuario";
       set({ error: errorMessage, isLoading: false });
       throw new Error(errorMessage);
@@ -102,7 +107,8 @@ export const useUsuariosStore = create<UsuariosState>((set, get) => ({
         isLoading: false,
       }));
       return updatedUsuario;
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       const errorMessage = error.response?.data?.message || "Error al actualizar usuario";
       set({ error: errorMessage, isLoading: false });
       throw new Error(errorMessage);
@@ -119,7 +125,8 @@ export const useUsuariosStore = create<UsuariosState>((set, get) => ({
         selectedUsuario: state.selectedUsuario?.id === id ? null : state.selectedUsuario,
         isLoading: false,
       }));
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       const errorMessage = error.response?.data?.message || "Error al eliminar usuario";
       set({ error: errorMessage, isLoading: false });
       throw new Error(errorMessage);
@@ -135,7 +142,8 @@ export const useUsuariosStore = create<UsuariosState>((set, get) => ({
         usuarios: state.usuarios.map((u) => (u.id === id ? updatedUsuario : u)),
         isLoading: false,
       }));
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al cambiar estado del usuario",
         isLoading: false,
@@ -149,7 +157,8 @@ export const useUsuariosStore = create<UsuariosState>((set, get) => ({
     try {
       await usuariosApi.changePassword(id, newPassword);
       set({ isLoading: false });
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       const errorMessage = error.response?.data?.message || "Error al cambiar contraseña";
       set({ error: errorMessage, isLoading: false });
       throw new Error(errorMessage);

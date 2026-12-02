@@ -5,12 +5,8 @@ test.describe("Smoke", () => {
   test("landing pública carga sin errores", async ({ page }) => {
     const errores = vigilarConsola(page);
     await page.goto("/");
-    await expect(
-      page
-        .getByRole("button", { name: /iniciar sesión/i })
-        .or(page.getByRole("link", { name: /iniciar sesión/i }))
-        .first()
-    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ingresar" }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(/WhatsApp/);
     await assertSinErrores(errores);
   });
 

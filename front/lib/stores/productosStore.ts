@@ -8,6 +8,7 @@
 import { create } from "zustand";
 import { Producto, ProductoFormData } from "@/types/producto";
 import { productosApi } from "@/lib/api/productos";
+import type { ErrorLike } from "@/lib/api/axios";
 
 interface ProductosState {
   // State
@@ -41,7 +42,8 @@ export const useProductosStore = create<ProductosState>((set, get) => ({
     try {
       const productos = await productosApi.getAll();
       set({ productos, isLoading: false });
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al cargar productos",
         isLoading: false,
@@ -54,7 +56,8 @@ export const useProductosStore = create<ProductosState>((set, get) => ({
     try {
       const productos = await productosApi.getByLocal(telefonoLocal);
       set({ productos, isLoading: false });
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al cargar productos",
         isLoading: false,
@@ -83,7 +86,8 @@ export const useProductosStore = create<ProductosState>((set, get) => ({
         isLoading: false,
       }));
       return producto;
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al crear producto",
         isLoading: false,
@@ -102,7 +106,8 @@ export const useProductosStore = create<ProductosState>((set, get) => ({
         isLoading: false,
       }));
       return producto;
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al actualizar producto",
         isLoading: false,
@@ -119,7 +124,8 @@ export const useProductosStore = create<ProductosState>((set, get) => ({
         productos: state.productos.filter((p) => p.id !== id),
         isLoading: false,
       }));
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al eliminar producto",
         isLoading: false,
@@ -136,7 +142,8 @@ export const useProductosStore = create<ProductosState>((set, get) => ({
         productos: state.productos.map((p) => (p.id === id ? producto : p)),
         isLoading: false,
       }));
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al cambiar disponibilidad",
         isLoading: false,

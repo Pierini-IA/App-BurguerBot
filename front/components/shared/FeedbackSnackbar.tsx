@@ -1,6 +1,7 @@
 "use client";
 
-import { Alert, Snackbar } from "@mui/material";
+import { useEffect } from "react";
+import { toast } from "sonner";
 import { SnackbarSeverity } from "@/lib/hooks/useSnackbar";
 import { defaults } from "@/lib/config/defaults";
 
@@ -12,24 +13,19 @@ interface FeedbackSnackbarProps {
 }
 
 /**
- * Snackbar de feedback, pensado para usarse con el hook `useSnackbar`.
+ * Puente entre el hook `useSnackbar` y los toasts de Sonner: cuando `open` pasa a true,
+ * muestra el toast y cierra el estado. No renderiza nada propio.
  *
  * @example
  * const snackbar = useSnackbar();
- * // ...
  * snackbar.showSnackbar("Guardado", "success");
- * // en el JSX:
  * <FeedbackSnackbar {...snackbar} onClose={snackbar.hideSnackbar} />
  */
-export const FeedbackSnackbar: React.FC<FeedbackSnackbarProps> = ({ open, message, severity, onClose }) => (
-  <Snackbar
-    open={open}
-    autoHideDuration={defaults.snackbarAutoHideDuration}
-    onClose={onClose}
-    anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-  >
-    <Alert onClose={onClose} severity={severity} variant="filled" sx={{ width: "100%" }}>
-      {message}
-    </Alert>
-  </Snackbar>
-);
+export const FeedbackSnackbar: React.FC<FeedbackSnackbarProps> = ({ open, message, severity, onClose }) => {
+  useEffect(() => {
+    if (!open) return;
+    toast[severity](message, { duration: defaults.snackbarAutoHideDuration });
+    onClose();
+  }, [open, message, severity, onClose]);
+  return null;
+};

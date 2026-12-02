@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { Local, LocalFormData, ConfiguracionLocal, ConfiguracionLocalFormData } from "@/types/local";
 import { localesApi } from "@/lib/api/locales";
+import type { ErrorLike } from "@/lib/api/axios";
 
 interface LocalesState {
   // State
@@ -39,7 +40,8 @@ export const useLocalesStore = create<LocalesState>((set, get) => ({
     try {
       const locales = await localesApi.getAll();
       set({ locales, isLoading: false });
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al cargar locales",
         isLoading: false,
@@ -53,7 +55,8 @@ export const useLocalesStore = create<LocalesState>((set, get) => ({
     try {
       const local = await localesApi.getById(id);
       set({ selectedLocal: local, isLoading: false });
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al cargar local",
         isLoading: false,
@@ -71,7 +74,8 @@ export const useLocalesStore = create<LocalesState>((set, get) => ({
         isLoading: false,
       }));
       return newLocal;
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       const errorMessage = error.response?.data?.message || "Error al crear local";
       set({ error: errorMessage, isLoading: false });
       throw new Error(errorMessage);
@@ -89,7 +93,8 @@ export const useLocalesStore = create<LocalesState>((set, get) => ({
         isLoading: false,
       }));
       return updatedLocal;
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       const errorMessage = error.response?.data?.message || "Error al actualizar local";
       set({ error: errorMessage, isLoading: false });
       throw new Error(errorMessage);
@@ -106,7 +111,8 @@ export const useLocalesStore = create<LocalesState>((set, get) => ({
         selectedLocal: state.selectedLocal?.id === id ? null : state.selectedLocal,
         isLoading: false,
       }));
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       const errorMessage = error.response?.data?.message || "Error al eliminar local";
       set({ error: errorMessage, isLoading: false });
       throw new Error(errorMessage);
@@ -119,7 +125,8 @@ export const useLocalesStore = create<LocalesState>((set, get) => ({
     try {
       const config = await localesApi.getConfig(localId);
       set({ configuracion: config, isLoading: false });
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       set({
         error: error.response?.data?.message || "Error al cargar configuración",
         isLoading: false,
@@ -134,7 +141,8 @@ export const useLocalesStore = create<LocalesState>((set, get) => ({
       const updatedConfig = await localesApi.updateConfig(localId, data);
       set({ configuracion: updatedConfig, isLoading: false });
       return updatedConfig;
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       const errorMessage = error.response?.data?.message || "Error al actualizar configuración";
       set({ error: errorMessage, isLoading: false });
       throw new Error(errorMessage);

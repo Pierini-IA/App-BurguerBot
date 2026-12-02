@@ -4,9 +4,9 @@ import { CUENTAS, login } from "./helpers";
 test.describe("Auth y roles", () => {
   test("login inválido muestra error y no redirige", async ({ page }) => {
     await page.goto("/login");
-    await page.getByLabel("Username").fill("noexiste");
-    await page.getByLabel("Contraseña").fill("malmal123");
-    await page.getByRole("button", { name: /iniciar sesión/i }).click();
+    await page.getByLabel("Usuario", { exact: true }).fill("noexiste");
+    await page.getByLabel("Contraseña", { exact: true }).fill("malmal123");
+    await page.getByRole("button", { name: "Ingresar" }).click();
     await expect(page.getByText(/credenciales|inválid|incorrect|error/i).first()).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/login/);
   });
@@ -42,12 +42,12 @@ test.describe("Auth y roles", () => {
     await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
   });
 
-  // ítem del sidebar del admin (hay drawer mobile + desktop montados; tomamos el visible)
+  // ítem del sidebar del admin (links dentro de la navegación principal visible)
   const itemSidebar = (page: import("@playwright/test").Page, nombre: string) =>
     page
-      .locator("nav")
-      .filter({ has: page.getByRole("button", { name: "Pedidos" }) })
-      .getByRole("button", { name: nombre })
+      .getByRole("navigation", { name: "Navegación principal" })
+      // el nombre puede incluir un badge (ej. "Reportes PREMIUM"), así que se matchea el comienzo
+      .getByRole("link", { name: new RegExp(`^${nombre}(\\s|$)`) })
       .filter({ visible: true });
 
   test("plan BÁSICO: el sidebar no muestra Reportes", async ({ page }) => {

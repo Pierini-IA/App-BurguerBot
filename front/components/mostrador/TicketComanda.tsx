@@ -36,7 +36,7 @@ export function TicketComanda({ pedido, nombreLocal, reimpresion }: TicketComand
       }}
     >
       <Box sx={{ textAlign: "center", mb: 0.5 }}>
-        <Box sx={{ fontWeight: 700, fontSize: 15, textTransform: "uppercase" }}>{nombreLocal ?? "Dio Burger"}</Box>
+        <Box sx={{ fontWeight: 700, fontSize: 15, textTransform: "uppercase" }}>{nombreLocal ?? "Comanda"}</Box>
         <Box>Comanda de pedido</Box>
       </Box>
 

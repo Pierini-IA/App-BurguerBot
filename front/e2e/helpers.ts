@@ -28,9 +28,9 @@ export async function login(page: Page, cuenta: { username: string; password: st
     }
   });
   await page.goto("/login");
-  await page.getByLabel("Username").fill(cuenta.username);
-  await page.getByLabel("Contraseña").fill(cuenta.password);
-  await page.getByRole("button", { name: /iniciar sesión/i }).click();
+  await page.getByLabel("Usuario", { exact: true }).fill(cuenta.username);
+  await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.password);
+  await page.getByRole("button", { name: "Ingresar" }).click();
   await page.waitForURL(esperaUrl, { timeout: 20_000 });
 }
 
@@ -63,7 +63,8 @@ export async function seedPedido(
   );
   expect(prodsRes.ok(), `listar productos (status ${prodsRes.status()})`).toBeTruthy();
   const prods = await prodsRes.json();
-  const productoId = (prods as any[]).find((p) => !p.estaAgotado)?.id ?? (prods as any[])[0]?.id;
+  const lista = prods as Array<{ id: number; estaAgotado?: boolean }>;
+  const productoId = lista.find((p) => !p.estaAgotado)?.id ?? lista[0]?.id;
   expect(productoId, "hay al menos un producto para el pedido").toBeTruthy();
 
   const res = await request.post(`${API}/local/pedido?telefonoLocal=${encodeURIComponent(cuenta.tel)}`, {

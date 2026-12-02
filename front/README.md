@@ -1,8 +1,8 @@
-# 🍔 Dio Burger - Frontend
+# Platto - Frontend
 
 **Next.js 16** | React 19 | Material UI 7 | TypeScript
 
-Panel de administración y gestión para la plataforma Dio Burger.
+Panel de administración y gestión para la plataforma Platto.
 
 ---
 
@@ -250,8 +250,8 @@ background: '#F4F4F4'
 
 ## 📄 Licencia
 
-Proyecto privado - Uso interno de Dio Burger.
+Proyecto privado - Uso interno de Platto.
 
 ---
 
-**Dio Burger Team**
+**Equipo Platto**
