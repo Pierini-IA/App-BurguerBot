@@ -1,6 +1,6 @@
 # Testing del backend
 
-Última corrida verificada: **2026-12-02 — 945 tests, 0 fallos** (`mvn test`, semana 2 unida).
+Última corrida verificada: **2026-12-02 — 1005 tests, 0 fallos** (`mvn test`, ola A de semanas 3 y 4 unida: L7, L10, L11 y front).
 
 ## Cómo correr
 
