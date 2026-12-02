@@ -129,15 +129,19 @@ export interface Mesa {
   id: number;
   numero: number;
   capacidad: number;
-  ocupada: boolean;
-  localId: number;
+  /** Lo que devuelve el backend: si la mesa acepta reservas nuevas. */
+  disponible?: boolean;
+  /** @deprecated el backend no lo envía; usar `disponible`. */
+  ocupada?: boolean;
+  localId?: number;
   reservaActual?: Reserva;
 }
 
 export interface CreateMesaDTO {
   numero: number;
   capacidad: number;
-  ocupada: boolean;
+  /** En el PUT el backend lo pisa: mandarlo siempre. */
+  disponible?: boolean;
 }
 
 export type UpdateMesaDTO = Partial<CreateMesaDTO>;

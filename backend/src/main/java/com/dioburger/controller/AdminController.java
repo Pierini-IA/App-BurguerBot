@@ -4,6 +4,7 @@ import com.dioburger.exception.NotFoundException;
 
 import com.dioburger.model.dto.CategoriaDTO;
 import com.dioburger.model.dto.ExtraDTO;
+import com.dioburger.model.dto.ProductoExtraAsignacionDTO;
 import com.dioburger.model.dto.ProductoUpdateDTO;
 import com.dioburger.model.entity.*;
 import com.dioburger.repository.*;
@@ -14,14 +15,18 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -825,6 +830,79 @@ public class AdminController extends BaseController {
         log.info("✅ {} extras encontrados para el producto", extrasDTO.size());
 
         return ResponseEntity.ok(extrasDTO);
+    }
+
+    /**
+     * Reemplaza los extras asociados a un producto (los que el cliente puede sumarle).
+     * Body: {@code [{"extraId": 1, "esObligatorio": false}, ...]}; {@code []} quita todos.
+     *
+     * <p>Se aplica la diferencia (alta, baja y cambio de obligatoriedad) para no borrar y volver
+     * a insertar la misma fila. Extra inexistente, de otro local o repetido → 400 sin cambios.</p>
+     *
+     * @param productoId ID del producto
+     * @param asignaciones extras que quedan asociados
+     * @return extras asociados (activos e inactivos) con su obligatoriedad
+     */
+    @PutMapping("/productos/{productoId}/extras")
+    @Transactional
+    public ResponseEntity<List<ExtraDTO>> asignarExtrasAProducto(
+            @PathVariable Long productoId,
+            @RequestBody List<ProductoExtraAsignacionDTO> asignaciones) {
+
+        log.info("🍟 Admin asigna {} extras al producto ID: {}",
+                asignaciones == null ? 0 : asignaciones.size(), productoId);
+
+        Producto producto = buscarProducto(productoId);
+        if (asignaciones == null) {
+            throw new IllegalArgumentException("Falta la lista de extras");
+        }
+
+        // 1) Resolver y validar todo antes de tocar el producto.
+        Map<Long, Boolean> nuevas = new LinkedHashMap<>();
+        Map<Long, Extra> extrasPorId = new HashMap<>();
+        for (ProductoExtraAsignacionDTO a : asignaciones) {
+            if (a == null || a.getExtraId() == null) {
+                throw new IllegalArgumentException("Falta el id del extra");
+            }
+            if (nuevas.containsKey(a.getExtraId())) {
+                throw new IllegalArgumentException("El extra " + a.getExtraId() + " está repetido");
+            }
+            Extra extra = extraRepository.findById(a.getExtraId())
+                    .filter(e -> esDelLocal(e.getLocal(), producto.getLocal()))
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Extra no encontrado con ID: " + a.getExtraId()));
+            nuevas.put(extra.getId(), Boolean.TRUE.equals(a.getEsObligatorio()));
+            extrasPorId.put(extra.getId(), extra);
+        }
+
+        // 2) Bajas y cambios de obligatoriedad sobre lo existente.
+        for (ProductoExtra pe : new ArrayList<>(producto.getExtras())) {
+            Long extraId = pe.getExtra().getId();
+            if (!nuevas.containsKey(extraId)) {
+                producto.removerExtra(pe.getExtra());
+            } else {
+                pe.setEsObligatorio(nuevas.remove(extraId));
+            }
+        }
+        // 3) Altas (lo que quedó en el mapa). Solo del lado del producto: si se agrega también a
+        //    extra.productoExtras, las dos cascadas intentan persistir la misma fila.
+        nuevas.forEach((extraId, obligatorio) ->
+                producto.getExtras().add(new ProductoExtra(producto, extrasPorId.get(extraId), obligatorio)));
+
+        // El producto está gestionado dentro de la transacción: el flush persiste altas y bajas.
+        productoRepository.flush();
+
+        List<ExtraDTO> resultado = producto.getExtras().stream()
+                .map(pe -> {
+                    ExtraDTO dto = convertirExtraADTO(pe.getExtra());
+                    dto.setEsObligatorio(pe.getEsObligatorio());
+                    return dto;
+                })
+                .collect(Collectors.toList());
+
+        log.info("✅ Producto {} con {} extras asociados", productoId, resultado.size());
+
+        return ResponseEntity.ok(resultado);
     }
 
     // ==================== MÉTODOS AUXILIARES ====================

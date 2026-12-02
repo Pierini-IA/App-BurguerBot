@@ -1,40 +1,282 @@
 "use client";
 
-import { Box, Typography, Paper } from "@mui/material";
-import { TableBar as TableBarIcon } from "@mui/icons-material";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { Armchair, Plus, Users } from "lucide-react";
+import { SectionHeader } from "@/components/ui/section-layout";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { GestionTabla, frenarClick, type ColumnaGestion } from "@/components/admin/gestion/GestionTabla";
+import { FormularioDialog } from "@/components/admin/gestion/FormularioDialog";
+import { AccionesFila, Campo, ConfirmarEliminar, ariaCampo } from "@/components/admin/gestion/piezas";
+import { mesasApi } from "@/lib/api/mesas";
+import { getErrorMessage } from "@/lib/api/axios";
+import type { Mesa } from "@/types/api";
 
-/**
- * Gestión de Mesas.
- * Administración de mesas del local.
- */
+const entero = (min: number, max: number, msg: string) =>
+  z.string().refine((v) => {
+    const n = Number(v);
+    return v.trim() !== "" && Number.isInteger(n) && n >= min && n <= max;
+  }, msg);
+
+const schema = z.object({
+  numero: entero(1, 9999, "Usá un número entero de 1 a 9999"),
+  capacidad: entero(1, 50, "Usá un número entero de 1 a 50"),
+  disponible: z.boolean(),
+});
+type FormValues = z.infer<typeof schema>;
+
+const VACIO: FormValues = { numero: "", capacidad: "4", disponible: true };
+
+const disponibleDe = (m: Mesa) => m.disponible ?? !m.ocupada;
+
 export default function MesasPage() {
-  return (
-    <Box>
-      <Typography variant="h4" fontWeight={700} gutterBottom>
-        Mesas
-      </Typography>
-      <Typography variant="body1" color="text.secondary" sx={{ mb: 4 }}>
-        Administra las mesas de tu local
-      </Typography>
+  const [mesas, setMesas] = useState<Mesa[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [dialogAbierto, setDialogAbierto] = useState(false);
+  const [editando, setEditando] = useState<Mesa | null>(null);
+  const [aEliminar, setAEliminar] = useState<Mesa | null>(null);
+  const [alternando, setAlternando] = useState<number | null>(null);
 
-      <Paper
-        elevation={0}
-        sx={{
-          p: 6,
-          borderRadius: 3,
-          border: "1px solid",
-          borderColor: "divider",
-          textAlign: "center",
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: VACIO });
+  const errors = form.formState.errors;
+
+  const cargar = useCallback(async () => {
+    setCargando(true);
+    setError(null);
+    try {
+      setMesas(await mesasApi.getAll());
+    } catch (e) {
+      setError(getErrorMessage(e) || "No se pudieron cargar las mesas");
+    } finally {
+      setCargando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void cargar();
+  }, [cargar]);
+
+  const filas = useMemo(() => [...mesas].sort((a, b) => a.numero - b.numero), [mesas]);
+  const capacidadTotal = useMemo(
+    () => mesas.filter(disponibleDe).reduce((acc, m) => acc + (m.capacidad ?? 0), 0),
+    [mesas]
+  );
+
+  const siguienteNumero = () => (mesas.length ? Math.max(...mesas.map((m) => m.numero)) + 1 : 1);
+
+  const abrirNueva = () => {
+    setEditando(null);
+    form.reset({ ...VACIO, numero: String(siguienteNumero()) });
+    setDialogAbierto(true);
+  };
+
+  const abrirEdicion = (m: Mesa) => {
+    setEditando(m);
+    form.reset({ numero: String(m.numero), capacidad: String(m.capacidad), disponible: disponibleDe(m) });
+    setDialogAbierto(true);
+  };
+
+  const reemplazar = (m: Mesa) => setMesas((prev) => prev.map((x) => (x.id === m.id ? m : x)));
+
+  const guardar = form.handleSubmit(async (v) => {
+    const numero = Number(v.numero);
+    if (mesas.some((m) => m.numero === numero && m.id !== editando?.id)) {
+      form.setError("numero", { message: `Ya existe la mesa ${numero}` });
+      return;
+    }
+    // El PUT pisa los tres campos: se mandan siempre.
+    const datos = { numero, capacidad: Number(v.capacidad), disponible: v.disponible };
+    try {
+      if (editando) {
+        reemplazar(await mesasApi.update(editando.id, datos));
+        toast.success(`Mesa ${numero} actualizada`);
+      } else {
+        const creada = await mesasApi.create(datos);
+        // El alta siempre la deja disponible: si se pidió lo contrario, se ajusta.
+        const final = v.disponible ? creada : await mesasApi.update(creada.id, datos);
+        setMesas((prev) => [...prev, final]);
+        toast.success(`Mesa ${numero} creada`);
+      }
+      setDialogAbierto(false);
+    } catch (e) {
+      toast.error(getErrorMessage(e) || "No se pudo guardar la mesa");
+    }
+  });
+
+  const alternarDisponible = async (m: Mesa) => {
+    setAlternando(m.id);
+    try {
+      const nuevo = !disponibleDe(m);
+      reemplazar(await mesasApi.update(m.id, { numero: m.numero, capacidad: m.capacidad, disponible: nuevo }));
+      toast.success(nuevo ? `Mesa ${m.numero} habilitada para reservas` : `Mesa ${m.numero} fuera de servicio`);
+    } catch (e) {
+      toast.error(getErrorMessage(e) || "No se pudo cambiar la mesa");
+    } finally {
+      setAlternando(null);
+    }
+  };
+
+  const eliminar = async () => {
+    if (!aEliminar) return false;
+    try {
+      await mesasApi.delete(aEliminar.id);
+      setMesas((prev) => prev.filter((m) => m.id !== aEliminar.id));
+      toast.success(`Mesa ${aEliminar.numero} eliminada`);
+      return true;
+    } catch (e) {
+      toast.error(getErrorMessage(e) || "No se pudo eliminar la mesa. Puede tener reservas asociadas.");
+      return false;
+    }
+  };
+
+  const columnas: ColumnaGestion<Mesa>[] = [
+    {
+      key: "numero",
+      header: "Mesa",
+      render: (m) => <p className="font-medium text-foreground">Mesa {m.numero}</p>,
+    },
+    {
+      key: "capacidad",
+      header: "Capacidad",
+      render: (m) => (
+        <span className="inline-flex items-center gap-1.5">
+          <Users className="size-4 text-muted-foreground" aria-hidden="true" />
+          <span className="tabular-nums">{m.capacidad}</span>
+          <span className="text-muted-foreground">{m.capacidad === 1 ? "persona" : "personas"}</span>
+        </span>
+      ),
+    },
+    {
+      key: "disponible",
+      header: "Acepta reservas",
+      render: (m) => (
+        <div className="flex items-center gap-2" onClick={frenarClick}>
+          <Switch
+            checked={disponibleDe(m)}
+            disabled={alternando === m.id}
+            onCheckedChange={() => alternarDisponible(m)}
+            aria-label={`Mesa ${m.numero} acepta reservas`}
+          />
+          <span className="hidden text-xs text-muted-foreground sm:inline">
+            {disponibleDe(m) ? "Sí" : "Fuera de servicio"}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "acciones",
+      header: <span className="sr-only">Acciones</span>,
+      align: "right",
+      render: (m) => (
+        <AccionesFila nombre={`mesa ${m.numero}`} onEditar={() => abrirEdicion(m)} onEliminar={() => setAEliminar(m)} />
+      ),
+    },
+  ];
+
+  const botonNueva = (
+    <Button onClick={abrirNueva}>
+      <Plus aria-hidden="true" />
+      Nueva mesa
+    </Button>
+  );
+
+  return (
+    <div>
+      <SectionHeader
+        eyebrow="Salón"
+        title="Mesas"
+        icon={Armchair}
+        description="Las mesas del local y cuántas personas entran en cada una. Las reservas solo usan las mesas habilitadas."
+        actions={botonNueva}
+      />
+
+      {mesas.length > 0 ? (
+        <p className="mb-4 text-sm text-muted-foreground">
+          <span className="font-semibold text-foreground tabular-nums">{mesas.filter(disponibleDe).length}</span> de{" "}
+          <span className="tabular-nums">{mesas.length}</span> mesas habilitadas ·{" "}
+          <span className="font-semibold text-foreground tabular-nums">{capacidadTotal}</span> lugares para reservar
+        </p>
+      ) : null}
+
+      <GestionTabla
+        label="Mesas"
+        columns={columnas}
+        rows={filas}
+        getRowId={(m) => m.id}
+        loading={cargando}
+        error={error}
+        onRetry={cargar}
+        onRowClick={abrirEdicion}
+        empty={{
+          icon: Armchair,
+          title: "Todavía no hay mesas",
+          description: "Cargá las mesas del salón para poder tomar reservas.",
+          action: botonNueva,
         }}
+      />
+
+      <FormularioDialog
+        open={dialogAbierto}
+        onOpenChange={setDialogAbierto}
+        titulo={editando ? `Editar mesa ${editando.numero}` : "Nueva mesa"}
+        onSubmit={guardar}
+        guardando={form.formState.isSubmitting}
+        textoGuardar={editando ? "Guardar cambios" : "Crear mesa"}
+        ancho="sm"
       >
-        <TableBarIcon sx={{ fontSize: 80, color: "primary.main", mb: 2 }} />
-        <Typography variant="h5" gutterBottom>
-          Gestión de Mesas en Desarrollo
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Visualización de estado, edición de capacidad, gestión de disponibilidad.
-        </Typography>
-      </Paper>
-    </Box>
+        <div className="grid grid-cols-2 gap-4">
+          <Campo id="mesa-numero" label="Número" error={errors.numero?.message}>
+            <Input
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              autoFocus
+              {...ariaCampo("mesa-numero", errors.numero?.message)}
+              {...form.register("numero")}
+            />
+          </Campo>
+          <Campo id="mesa-capacidad" label="Capacidad" error={errors.capacidad?.message}>
+            <Input
+              type="number"
+              min={1}
+              max={50}
+              step={1}
+              inputMode="numeric"
+              {...ariaCampo("mesa-capacidad", errors.capacidad?.message)}
+              {...form.register("capacidad")}
+            />
+          </Campo>
+        </div>
+        <Controller
+          control={form.control}
+          name="disponible"
+          render={({ field }) => (
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
+              <div>
+                <Label htmlFor="mesa-disponible">Acepta reservas</Label>
+                <p className="mt-1 text-xs text-muted-foreground">Apagala si la mesa está fuera de servicio.</p>
+              </div>
+              <Switch id="mesa-disponible" checked={field.value} onCheckedChange={field.onChange} />
+            </div>
+          )}
+        />
+      </FormularioDialog>
+
+      <ConfirmarEliminar
+        open={!!aEliminar}
+        titulo="Eliminar mesa"
+        descripcion={aEliminar ? `¿Eliminar la mesa ${aEliminar.numero}?` : ""}
+        onCancel={() => setAEliminar(null)}
+        onConfirm={eliminar}
+      />
+    </div>
   );
 }

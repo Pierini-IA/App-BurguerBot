@@ -43,10 +43,10 @@ export interface Ingrediente {
   unidadMedida: UnidadMedida;
   local?: LocalRef;
   /**
-   * Umbral de stock bajo. El backend todavía no lo persiste;
-   * se usa solo en la UI para el indicador de "stock bajo".
+   * Umbral de stock bajo (opcional). En o por debajo de este valor el ingrediente
+   * se marca como "stock bajo". `null` = sin alerta.
    */
-  stockMinimo?: number;
+  stockMinimo?: number | null;
 }
 
 /**
@@ -56,6 +56,8 @@ export interface IngredienteFormData {
   nombre: string;
   stockActual: number;
   unidadMedida: UnidadMedida;
+  /** En el PUT, ausente o null = no tocar. */
+  stockMinimo?: number;
 }
 
 /**
@@ -83,6 +85,18 @@ export interface Producto {
   /** true = producto sin stock o "cortado" manualmente desde el panel. */
   estaAgotado: boolean;
   permiteExtras?: boolean;
+  tipoProducto?: TipoProducto;
+  esExtra?: boolean;
+  /** "HH:mm:ss" tal como lo serializa el backend. */
+  horaInicioPromo?: string | null;
+  horaFinPromo?: string | null;
+  /**
+   * Días de la promo. El backend lo guarda como texto JSON (`["MONDAY","FRIDAY"]`);
+   * `null` = todos los días. Leerlo con `parseDiasPromocion`.
+   */
+  diasPromocion?: string | string[] | null;
+  /** Extras asociados al producto (los que el cliente puede sumarle). */
+  extras?: ProductoExtraRef[];
   recetas?: RecetaItem[];
   categoria?: Categoria;
   local?: LocalRef;
@@ -90,6 +104,35 @@ export interface Producto {
   imagen?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export type TipoProducto = "SIMPLE" | "CON_RECETA";
+
+/** Asociación producto-extra tal como viene en el GET de productos. */
+export interface ProductoExtraRef {
+  id: { productoId: number; extraId: number };
+  esObligatorio: boolean;
+}
+
+/** Item del `PUT /admin/productos/{id}/extras`. */
+export interface ProductoExtraAsignacion {
+  extraId: number;
+  esObligatorio?: boolean;
+}
+
+/** Lee `diasPromocion` del backend (texto JSON o lista) como lista de días en inglés. */
+export function parseDiasPromocion(valor: Producto["diasPromocion"]): string[] {
+  if (!valor) return [];
+  if (Array.isArray(valor)) return valor;
+  try {
+    const lista: unknown = JSON.parse(valor);
+    return Array.isArray(lista) ? lista.map(String) : [];
+  } catch {
+    return valor
+      .split(",")
+      .map((d) => d.replace(/["[\]\s]/g, ""))
+      .filter(Boolean);
+  }
 }
 
 /**
@@ -106,7 +149,7 @@ export interface ProductoFormData {
   precio: number;
   categoria?: { id: number | null };
   recetas?: { ingrediente: { id: number }; cantidadRequerida: number }[];
-  tipoProducto?: "SIMPLE" | "CON_RECETA";
+  tipoProducto?: TipoProducto;
   permiteExtras?: boolean;
   esExtra?: boolean;
   tienePromocion?: boolean;
