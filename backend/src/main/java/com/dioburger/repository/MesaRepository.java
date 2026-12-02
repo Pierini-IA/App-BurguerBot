@@ -2,12 +2,13 @@ package com.dioburger.repository;
 
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.entity.Mesa;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -56,24 +57,11 @@ public interface MesaRepository extends JpaRepository<Mesa, Long> {
     Optional<Mesa> findByNumeroAndLocal(Integer numero, Local local);
     
     /**
-     * Busca mesas disponibles en un horario específico.
-     * Una mesa está disponible si no tiene reservas activas en ese horario.
-     * 
-     * @param local local de las mesas
-     * @param horaInicio hora de inicio del intervalo
-     * @param horaFin hora de fin del intervalo
-     * @return lista de mesas disponibles en el horario
+     * Mesas habilitadas ({@code disponible = true}) del local, tomando un lock de escritura
+     * ({@code SELECT ... FOR UPDATE}) en orden de id. Serializa la creación de reservas de un
+     * mismo local: dos reservas simultáneas no pueden asignar la misma mesa en la misma franja.
      */
-    @Query("SELECT m FROM Mesa m WHERE m.local = :local " +
-           "AND m.id NOT IN (" +
-           "  SELECT rm.id FROM Reserva r " +
-           "  JOIN r.mesas rm " +
-           "  WHERE r.horaReserva BETWEEN :horaInicio AND :horaFin " +
-           "  AND r.estado IN ('CONFIRMADA', 'OCUPADA')" +
-           ")")
-    List<Mesa> findMesasDisponiblesEnHorario(
-        @Param("local") Local local,
-        @Param("horaInicio") LocalDateTime horaInicio,
-        @Param("horaFin") LocalDateTime horaFin
-    );
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM Mesa m WHERE m.local = :local AND m.disponible = true ORDER BY m.id")
+    List<Mesa> findHabilitadasForUpdate(@Param("local") Local local);
 }

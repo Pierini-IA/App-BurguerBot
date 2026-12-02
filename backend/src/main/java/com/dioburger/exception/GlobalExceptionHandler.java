@@ -144,6 +144,23 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Reserva en un estado que no admite la operación (ADR-012).
+     */
+    @ExceptionHandler(EstadoReservaInvalidoException.class)
+    public ResponseEntity<ErrorResponse> handleEstadoReservaInvalido(EstadoReservaInvalidoException ex) {
+        log.warn("⚠️ Estado de reserva inválido: {}", ex.getMessage());
+
+        ErrorResponse error = ErrorResponse.builder()
+                .timestamp(LocalDateTime.now())
+                .status(HttpStatus.CONFLICT.value())
+                .error("Estado De Reserva Inválido")
+                .message(ex.getMessage())
+                .build();
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
+
+    /**
      * Transición válida pero el rol no tiene permiso para ejecutarla (ADR-007).
      */
     @ExceptionHandler(TransicionNoPermitidaException.class)

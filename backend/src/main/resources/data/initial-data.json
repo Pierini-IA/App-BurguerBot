@@ -139,10 +139,10 @@
         { "numero": 4, "capacidad": 4 }
       ],
       "extras": [
-        { "nombre": "Queso Cheddar Extra", "descripcion": "Feta adicional de queso cheddar", "precioAdicional": 800.0 },
-        { "nombre": "Bacon Extra", "descripcion": "Porción adicional de bacon", "precioAdicional": 1000.0 },
-        { "nombre": "Huevo Frito", "descripcion": "Huevo frito adicional", "precioAdicional": 600.0 },
-        { "nombre": "Cebolla Caramelizada", "descripcion": "Porción de cebolla caramelizada", "precioAdicional": 500.0 }
+        { "nombre": "Queso Cheddar Extra", "descripcion": "Feta adicional de queso cheddar", "precioAdicional": 800.0, "productos": ["Burger Clásica", "Cheese Burger", "Bacon Burger", "Egg Burger", "Simple Burger"] },
+        { "nombre": "Bacon Extra", "descripcion": "Porción adicional de bacon", "precioAdicional": 1000.0, "productos": ["Burger Clásica", "Cheese Burger", "Bacon Burger", "Egg Burger", "Simple Burger"] },
+        { "nombre": "Huevo Frito", "descripcion": "Huevo frito adicional", "precioAdicional": 600.0, "productos": ["Burger Clásica", "Cheese Burger", "Bacon Burger", "Egg Burger", "Simple Burger"] },
+        { "nombre": "Cebolla Caramelizada", "descripcion": "Porción de cebolla caramelizada", "precioAdicional": 500.0, "productos": ["Burger Clásica", "Cheese Burger", "Bacon Burger", "Egg Burger", "Simple Burger"] }
       ],
       "usuarios": [
         {
@@ -293,27 +293,27 @@
         {
           "nombre": "Queso Cheddar Extra",
           "descripcion": "Feta adicional de queso cheddar",
-          "precioAdicional": 1000.0
+          "precioAdicional": 1000.0, "productos": ["Burger Clásica", "Bacon Lovers", "Especial con Huevo", "Pizza Fugazzeta"]
         },
         {
           "nombre": "Queso Mozzarella Extra",
           "descripcion": "Porción adicional de mozzarella",
-          "precioAdicional": 900.0
+          "precioAdicional": 900.0, "productos": ["Pizza Muzzarella", "Pizza Napolitana", "Pizza Fugazzeta", "Pizza Especial"]
         },
-        { "nombre": "Bacon Extra", "descripcion": "Porción adicional de bacon crujiente", "precioAdicional": 1200.0 },
-        { "nombre": "Jamón Extra", "descripcion": "Fetas adicionales de jamón", "precioAdicional": 1000.0 },
+        { "nombre": "Bacon Extra", "descripcion": "Porción adicional de bacon crujiente", "precioAdicional": 1200.0, "productos": ["Burger Clásica", "Bacon Lovers", "Especial con Huevo"] },
+        { "nombre": "Jamón Extra", "descripcion": "Fetas adicionales de jamón", "precioAdicional": 1000.0, "productos": ["Pizza Muzzarella", "Pizza Napolitana", "Pizza Fugazzeta", "Pizza Especial"] },
         {
           "nombre": "Champignones Extra",
           "descripcion": "Porción adicional de champignones",
-          "precioAdicional": 800.0
+          "precioAdicional": 800.0, "productos": ["Pizza Muzzarella", "Pizza Napolitana", "Pizza Fugazzeta", "Pizza Especial"]
         },
-        { "nombre": "Aceitunas Extra", "descripcion": "Porción adicional de aceitunas", "precioAdicional": 600.0 },
+        { "nombre": "Aceitunas Extra", "descripcion": "Porción adicional de aceitunas", "precioAdicional": 600.0, "productos": ["Pizza Muzzarella", "Pizza Napolitana", "Pizza Fugazzeta", "Pizza Especial"] },
         {
           "nombre": "Cebolla Caramelizada",
           "descripcion": "Porción de cebolla caramelizada",
-          "precioAdicional": 700.0
+          "precioAdicional": 700.0, "productos": ["Burger Clásica", "Bacon Lovers", "Especial con Huevo"]
         },
-        { "nombre": "Huevo Frito", "descripcion": "Huevo frito adicional", "precioAdicional": 800.0 }
+        { "nombre": "Huevo Frito", "descripcion": "Huevo frito adicional", "precioAdicional": 800.0, "productos": ["Burger Clásica", "Bacon Lovers", "Especial con Huevo"] }
       ],
       "usuarios": [
         {
@@ -462,46 +462,46 @@
         {
           "nombre": "Queso Brie Premium",
           "descripcion": "Porción adicional de queso brie francés",
-          "precioAdicional": 2000.0
+          "precioAdicional": 2000.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"]
         },
         {
           "nombre": "Queso Roquefort",
           "descripcion": "Porción adicional de queso roquefort",
-          "precioAdicional": 2200.0
+          "precioAdicional": 2200.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"]
         },
         {
           "nombre": "Queso Cheddar Añejo",
           "descripcion": "Feta adicional de cheddar añejo",
-          "precioAdicional": 1500.0
+          "precioAdicional": 1500.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"]
         },
         {
           "nombre": "Bacon Artesanal Extra",
           "descripcion": "Porción adicional de bacon artesanal ahumado",
-          "precioAdicional": 1800.0
+          "precioAdicional": 1800.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"]
         },
         {
           "nombre": "Champignones Portobello",
           "descripcion": "Hongos portobello grillados",
-          "precioAdicional": 1600.0
+          "precioAdicional": 1600.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"]
         },
-        { "nombre": "Palta Fresca", "descripcion": "Media palta adicional", "precioAdicional": 1400.0 },
-        { "nombre": "Huevo de Campo", "descripcion": "Huevo de campo orgánico", "precioAdicional": 1200.0 },
-        { "nombre": "Salsa Trufada", "descripcion": "Porción extra de salsa trufada", "precioAdicional": 2500.0 },
+        { "nombre": "Palta Fresca", "descripcion": "Media palta adicional", "precioAdicional": 1400.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"] },
+        { "nombre": "Huevo de Campo", "descripcion": "Huevo de campo orgánico", "precioAdicional": 1200.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"] },
+        { "nombre": "Salsa Trufada", "descripcion": "Porción extra de salsa trufada", "precioAdicional": 2500.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"] },
         {
           "nombre": "Cebolla Caramelizada Premium",
           "descripcion": "Cebolla caramelizada con vino tinto",
-          "precioAdicional": 1000.0
+          "precioAdicional": 1000.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"]
         },
-        { "nombre": "Rúcula Fresca", "descripcion": "Porción adicional de rúcula", "precioAdicional": 800.0 },
+        { "nombre": "Rúcula Fresca", "descripcion": "Porción adicional de rúcula", "precioAdicional": 800.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"] },
         {
           "nombre": "Jalapeños en Escabeche",
           "descripcion": "Porción de jalapeños picantes",
-          "precioAdicional": 900.0
+          "precioAdicional": 900.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger"]
         },
         {
           "nombre": "Papas Rústicas Extra",
           "descripcion": "Porción adicional de papas rústicas",
-          "precioAdicional": 2000.0
+          "precioAdicional": 2000.0, "productos": ["Wagyu Deluxe", "Truffle Burger", "Bacon Premium", "Mexican Fire", "Avocado Burger", "Papas Rústicas"]
         }
       ],
       "usuarios": [

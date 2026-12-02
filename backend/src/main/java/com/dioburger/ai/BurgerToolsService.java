@@ -5,8 +5,10 @@ import com.dioburger.model.dto.*;
 import com.dioburger.model.entity.ConfiguracionLocal;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.entity.Pedido;
+import com.dioburger.model.enums.Feature;
 import com.dioburger.service.MenuService;
 import com.dioburger.service.PedidoService;
+import com.dioburger.service.PlanService;
 import com.dioburger.service.ReservaService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +48,7 @@ public class BurgerToolsService {
     private final PedidoService pedidoService;
     private final MenuService menuService;
     private final ReservaService reservaService;
+    private final PlanService planService;
     private final ObjectMapper objectMapper;
 
     // ==================== Definiciones ====================
@@ -221,6 +224,11 @@ public class BurgerToolsService {
     private String crearReserva(Map<String, Object> args, ToolExecutionContext context) {
         if (context.commentMode()) {
             return errorJson("No se pueden crear reservas desde un comentario público");
+        }
+        // Mismo gating que POST /api/bot/reserva (@RequiresFeature): plan sin reservas o vencido.
+        if (!planService.tieneAccesoFeature(context.local(), Feature.SISTEMA_RESERVAS)) {
+            return errorJson("Este local no toma reservas por este medio. "
+                    + "El cliente puede comunicarse directamente con el local para reservar.");
         }
 
         String horaReservaStr = asString(args, "hora_reserva");

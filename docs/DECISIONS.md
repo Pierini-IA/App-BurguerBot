@@ -146,8 +146,8 @@ además exige la anticipación mínima de cancelación del local (regla existent
    cocinero). ¿Se habilitan para ADMIN?
 5. **Extras obligatorios** (`producto_extras.es_obligatorio`) no se validan al crear el pedido.
 6. **Stock de extras**: los extras no tienen receta, así que no descuentan stock.
-7. El seed demo no asocia extras a productos, así que con datos demo cualquier pedido con
-   extras da 400 hasta que el ADMIN los asocie (o L3 ajuste el seed).
+7. ~~El seed demo no asocia extras a productos~~ — resuelto en L7: cada extra demo trae
+   `"productos"` en `initial-data.json` y `DataInitializer` crea las filas de `producto_extras`.
 8. La API REST del bot (`/api/bot/**`) no recibe el teléfono del cliente en modificar/cancelar;
    si vuelve a usarse desde afuera, agregarlo al DTO.
 
@@ -219,3 +219,73 @@ permitidos eran `*`.
 la sesión sigue hasta que se corte (y solo ve pedidos de su propio local). Un usuario dado de
 baja deja de recibir al reconectar. Tests en `security/WebSocketSecurityTest` (servidor real y
 cliente STOMP sobre SockJS).
+
+## ADR-012 — Reservas: local propio y disponibilidad por franja horaria
+
+**Contexto.** La reserva no guardaba el local: se derivaba de sus mesas (una reserva sin mesas
+quedaba sin dueño y las consultas por local hacían un JOIN que repetía filas). La disponibilidad
+usaba `Mesa.disponible` como un flag global: al reservar a las 21:00 la mesa quedaba "ocupada"
+para cualquier otro horario hasta que alguien registrara el gasto o cancelara. No se validaba
+el horario de reservas del local, ni el estado previo al cancelar o registrar gasto (una
+reserva FINALIZADA podía cancelarse), y la tool `crear_reserva` del bot no chequeaba el plan.
+
+**Decisión.**
+- Migración **`V15__reservas_local.sql`**: `reservas.local_id` (backfill desde las mesas,
+  NOT NULL, FK a `locales` con `ON DELETE CASCADE`, índice `(local_id, hora_reserva)`). Las
+  reservas sin mesas no tienen local derivable y nadie podía verlas: se borran. El aislamiento
+  (`LocalController.buscarReservaDelLocal`) usa `verificarPertenencia(reserva.getLocal())`.
+- **Franja.** Una reserva ocupa sus mesas en `[hora, hora + duración)`. La duración no existía
+  en el modelo: default **120 minutos**, configurable con `app.reservas.duracion-minutos`
+  (`RESERVAS_DURACION_MINUTOS`), igual para todos los locales. Una mesa está libre para una
+  franja si no tiene reservas **activas** (CONFIRMADA u OCUPADA) que se solapen; con duración
+  fija, dos reservas se solapan si sus horas de inicio distan menos que la duración (a las 2 h
+  exactas la mesa se puede reutilizar). La respuesta incluye `horaFin`.
+- **`Mesa.disponible`** deja de tocarse al reservar/cancelar/finalizar y pasa a significar
+  "mesa habilitada para reservar". V15 vuelve a `true` las que habían quedado en `false` por
+  reservas viejas.
+- **Horario.** La hora (siempre hora argentina, `ZonaHoraria`) tiene que:
+  - no estar en el pasado;
+  - caer en `[horaAperturaReservas, horaCierreReservas)`. Si el cierre es menor o igual a la
+    apertura la franja cruza la medianoche (Recoleta: 12:00–00:00); apertura = cierre es todo el
+    día. Solo se valida el **inicio**: una reserva de las 22:30 con cierre 23:00 es válida
+    aunque termine después (como los turnos que ya generaba `HorarioService`);
+  - estar alineada a un turno: apertura + k × `intervaloMinutosReservas`;
+  - tener cupo: como mucho `maxReservasPorIntervalo` reservas activas que **empiezan** en ese
+    turno.
+  Incumplir cualquiera → **400** (`HorarioNoDisponibleException`). Sin mesas libres o sin
+  capacidad suficiente en la franja → 400 (comportamiento previo). Local con
+  `permiteReservas = false` → 400 (antes 500).
+- **Asignación.** Si una mesa alcanza, la más chica que alcance; si no, se juntan mesas de mayor
+  a menor capacidad (antes juntaba de menor a mayor y usaba 2 mesas de 2 para 4 personas
+  teniendo una de 4).
+- **Concurrencia.** Crear una reserva toma `SELECT ... FOR UPDATE` sobre las mesas habilitadas
+  del local (mismo criterio que ADR-008): dos reservas simultáneas del mismo local se
+  serializan y no pueden asignar la misma mesa ni pasar el cupo del turno.
+- **Estados.** Registrar gasto (→ FINALIZADA) y cancelar (→ CANCELADA) solo desde CONFIRMADA u
+  OCUPADA; desde FINALIZADA o CANCELADA → **409** (`EstadoReservaInvalidoException`) y no cambia
+  nada. Gasto negativo → 400.
+- **Idempotencia.** El `requestId` repetido devuelve la reserva existente solo si es del mismo
+  local; si es de otro → 409 (antes devolvía la reserva ajena).
+- **Bot.** La tool `crear_reserva` exige `SISTEMA_RESERVAS` en el plan (plan vencido/inactivo
+  cuenta como sin la feature), igual que `POST /api/bot/reserva` (`@RequiresFeature`). Sin la
+  feature devuelve un error al modelo y no crea nada.
+- **Seed demo.** Cada extra de `initial-data.json` lista los productos (por nombre) a los que
+  aplica y `DataInitializer` los asocia en `producto_extras` (burgers ↔ quesos/bacon/huevo/
+  cebolla, pizzas ↔ mozzarella/jamón/champignones/aceitunas). Un nombre inexistente corta el
+  arranque. Así un pedido demo con extras deja de dar 400 (ADR-007, decisión abierta 7).
+- **Panel.** `GET /api/local/reservas?fecha=` (por defecto hoy), `/reservas/rango`, `GET/PATCH/
+  DELETE /reservas/{id}` devuelven `ReservaResponseDTO` (antes la entidad). Página
+  `/admin/reservas` en el front, visible con la feature `SISTEMA_RESERVAS`.
+
+**Decisiones abiertas.**
+1. **Duración por local**: hoy es global. Si cada local necesita la suya, pasarla a
+   `configuracion_local`.
+2. **OCUPADA**: ningún flujo la produce (no hay "sentar cliente"). Se mantiene como estado
+   activo para no romper datos viejos.
+3. **Gating del panel**: los endpoints de reservas de `/api/local` no exigen
+   `SISTEMA_RESERVAS` (no lo hacían antes); el front oculta la página sin la feature y
+   `permiteReservas` no se puede activar desde la configuración sin ella. ¿Se agrega
+   `@RequiresFeature` también en el panel?
+4. **Fin de la última reserva**: ¿debe terminar antes del cierre? Hoy solo se valida el inicio.
+5. `HorarioService.getHorariosSugeridosReservas` (sin uso) no contempla franjas que cruzan la
+   medianoche ni la ocupación; quedó como estaba.

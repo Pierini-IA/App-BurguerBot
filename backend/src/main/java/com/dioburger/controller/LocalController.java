@@ -204,28 +204,24 @@ public class LocalController extends BaseController {
     }
 
     /**
-     * Lista todas las reservas del día actual.
-     * 
+     * Lista las reservas de un día (por defecto hoy, en hora argentina), ordenadas por hora.
+     *
      * @param telefonoLocal Teléfono del local
-     * @return Lista de reservas del día
+     * @param fecha Día a listar (yyyy-MM-dd, opcional)
+     * @return Reservas del día con mesas y fin de franja
      */
     @GetMapping("/reservas")
-    public ResponseEntity<List<Reserva>> listarReservasDelDia(
-            @RequestParam(required = false) String telefonoLocal) {
-        
-        log.info("🏪 Panel web lista reservas del día - Local: {}", telefonoLocal);
+    public ResponseEntity<List<ReservaResponseDTO>> listarReservasDelDia(
+            @RequestParam(required = false) String telefonoLocal,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
 
         var local = obtenerLocal(telefonoLocal);
+        LocalDate dia = fecha != null ? fecha : ZonaHoraria.hoy();
 
-        LocalDateTime inicioDia = ZonaHoraria.hoy().atStartOfDay();
-        LocalDateTime finDia = inicioDia.plusDays(1);
+        List<ReservaResponseDTO> reservas = reservaService.listarReservas(local, dia, dia);
+        log.info("✅ {} reservas para el {} - Local: {}", reservas.size(), dia, local.getId());
 
-        List<Reserva> reservasDelDia = reservaRepository
-                .findByMesas_LocalAndHoraReservaBetween(local, inicioDia, finDia);
-
-        log.info("✅ {} reservas encontradas para hoy", reservasDelDia.size());
-
-        return ResponseEntity.ok(reservasDelDia);
+        return ResponseEntity.ok(reservas);
     }
 
     /**
@@ -239,18 +235,17 @@ public class LocalController extends BaseController {
     public ResponseEntity<ReservaResponseDTO> obtenerReserva(
             @PathVariable Long id,
             @RequestParam(required = false) String telefonoLocal) {
-        
-        log.info("🏪 Panel web obtiene reserva {} - Local: {}", id, telefonoLocal);
 
-        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono(); // ADR-001: siempre el del tenant
-        ReservaResponseDTO reserva = reservaService.obtenerReservaPorId(telefonoLocal, id);
+        var local = obtenerLocal(telefonoLocal);
+        buscarReservaDelLocal(id); // 404 si es de otro local
+        ReservaResponseDTO dto = reservaService.obtenerReservaPorId(local.getTelefono(), id);
 
-        return ResponseEntity.ok(reserva);
+        return ResponseEntity.ok(dto);
     }
 
     /**
-     * Registra el gasto final de una reserva.
-     * Libera las mesas ocupadas.
+     * Registra el gasto final de una reserva y la finaliza.
+     * Solo desde CONFIRMADA u OCUPADA (si no → 409); gasto negativo → 400.
      * 
      * @param id ID de la reserva
      * @param telefonoLocal Teléfono del local
@@ -258,34 +253,30 @@ public class LocalController extends BaseController {
      * @return Reserva actualizada con estado FINALIZADA
      */
     @PatchMapping("/reservas/{id}/gasto")
-    public ResponseEntity<Reserva> registrarGasto(
+    public ResponseEntity<ReservaResponseDTO> registrarGasto(
             @PathVariable Long id,
             @RequestParam(required = false) String telefonoLocal,
             @RequestParam BigDecimal gastoTotal) {
         
-        log.info("🏪 Panel web registra gasto - Reserva: {}, Monto: ${}", 
-                id, gastoTotal);
+        log.info("🏪 Panel web registra gasto - Reserva: {}, Monto: ${}", id, gastoTotal);
 
         obtenerLocal(telefonoLocal);
         buscarReservaDelLocal(id); // antes de modificar: 404 si es de otro local
-        reservaService.registrarGasto(id, gastoTotal);
-        Reserva reserva = buscarReservaDelLocal(id);
-
-        log.info("✅ Gasto registrado - Reserva {} finalizada", id);
+        ReservaResponseDTO reserva = reservaService.registrarGasto(id, gastoTotal);
 
         return ResponseEntity.ok(reserva);
     }
 
     /**
-     * Cancela una reserva existente.
-     * Libera las mesas asignadas.
+     * Cancela una reserva existente: sus mesas quedan libres para esa franja.
+     * Solo desde CONFIRMADA u OCUPADA (si no → 409).
      * 
      * @param id ID de la reserva
      * @param telefonoLocal Teléfono del local
      * @return Reserva cancelada
      */
     @DeleteMapping("/reservas/{id}")
-    public ResponseEntity<Reserva> cancelarReserva(
+    public ResponseEntity<ReservaResponseDTO> cancelarReserva(
             @PathVariable Long id,
             @RequestParam(required = false) String telefonoLocal) {
         
@@ -293,16 +284,13 @@ public class LocalController extends BaseController {
 
         obtenerLocal(telefonoLocal);
         buscarReservaDelLocal(id); // antes de modificar: 404 si es de otro local
-        reservaService.cancelarReserva(id);
-        Reserva reserva = buscarReservaDelLocal(id);
-
-        log.info("✅ Reserva {} cancelada", id);
+        ReservaResponseDTO reserva = reservaService.cancelarReserva(id);
 
         return ResponseEntity.ok(reserva);
     }
 
     /**
-     * Obtiene reservas filtradas por rango de fechas.
+     * Obtiene reservas filtradas por rango de fechas (ambas inclusive).
      * 
      * @param telefonoLocal Teléfono del local
      * @param fechaInicio Fecha de inicio (formato: yyyy-MM-dd)
@@ -310,26 +298,17 @@ public class LocalController extends BaseController {
      * @return Lista de reservas en el rango
      */
     @GetMapping("/reservas/rango")
-    public ResponseEntity<List<Reserva>> obtenerReservasPorRango(
+    public ResponseEntity<List<ReservaResponseDTO>> obtenerReservasPorRango(
             @RequestParam(required = false) String telefonoLocal,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaInicio,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaFin) {
-        
-        log.info("🏪 Panel web consulta reservas {} a {} - Local: {}", 
-                fechaInicio, fechaFin, telefonoLocal);
-        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono(); // ADR-001: siempre el del tenant
 
+        if (fechaFin.isBefore(fechaInicio)) {
+            throw new IllegalArgumentException("fechaFin no puede ser anterior a fechaInicio");
+        }
         var local = obtenerLocal(telefonoLocal);
 
-        LocalDateTime inicio = fechaInicio.atStartOfDay();
-        LocalDateTime fin = fechaFin.atTime(23, 59, 59);
-
-        List<Reserva> reservas = reservaRepository
-                .findByMesas_LocalAndHoraReservaBetween(local, inicio, fin);
-
-        log.info("✅ {} reservas encontradas en el rango", reservas.size());
-
-        return ResponseEntity.ok(reservas);
+        return ResponseEntity.ok(reservaService.listarReservas(local, fechaInicio, fechaFin));
     }
 
     // ========== ESTADÍSTICAS ==========
@@ -363,11 +342,7 @@ public class LocalController extends BaseController {
         List<Pedido> pedidosDelDia = reportesService.pedidosDelPeriodo(local, hoy, hoy);
 
         // Reservas del día
-        List<Reserva> reservasDelDia = reservaRepository
-                .findByMesas_LocalAndHoraReservaBetween(local, inicioDia, finDia).stream()
-                .filter(r -> r.getHoraReserva() == null || r.getHoraReserva().isBefore(finDia))
-                .distinct() // el join con mesas repite la reserva si ocupa varias
-                .toList();
+        List<Reserva> reservasDelDia = reservaRepository.findDelLocalEntre(local, inicioDia, finDia);
 
         // Ingresos: fuente única compartida con ReportesService
         BigDecimal ingresosPedidos = ReportesService.sumarIngresos(pedidosDelDia);
@@ -597,10 +572,7 @@ public class LocalController extends BaseController {
     private Reserva buscarReservaDelLocal(Long id) {
         Reserva reserva = reservaRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Reserva no encontrada"));
-        // Reserva no guarda local: se deriva de sus mesas (todas son de un mismo local).
-        // TODO(L7): agregar local_id a reservas y dejar de derivarlo.
-        var localDeLaReserva = reserva.getMesas().stream().findFirst().map(m -> m.getLocal()).orElse(null);
-        verificarPertenencia(localDeLaReserva, "Reserva " + id);
+        verificarPertenencia(reserva.getLocal(), "Reserva " + id); // local propio de la reserva (V15)
         return reserva;
     }
 }
