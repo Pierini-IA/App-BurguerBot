@@ -1,6 +1,6 @@
 # Testing del backend
 
-Última corrida verificada: **2026-12-02 — 400 tests, 0 fallos** (`mvn test`).
+Última corrida verificada: **2026-12-02 — 407 tests, 0 fallos** (`mvn test`).
 
 ## Cómo correr
 
@@ -35,7 +35,7 @@ Postgres real.
 | L5 Pedidos | `service/PedidoServiceTest` · `dto/Pedido*Test` · `mapper/PedidoMapperTest` | unitario |
 | L6 Cocina / tiempo real | `controller/CocinaControllerTest` · `service/WebSocketServiceTest` | unitario |
 | L7 Reservas | `service/ReservaServiceTest` · `mapper/ReservaMapperTest` | unitario |
-| L8 Reportes | `service/ReportesServiceTest` | unitario |
+| L8 Dashboard y reportes | `reportes/DashboardIngresosTest` (ingresos del día excluyen PENDIENTE y CANCELADO; dashboard = reportes para el mismo día con `admin_recoleta` PREMIUM; borde de medianoche 23:30 / 00:00 en hora argentina; JVM en `America/Argentina/Buenos_Aires`; dashboard sin gating en BÁSICO, reportes 402) · `service/ReportesServiceTest` (estados con ingreso, fin de período exclusivo) | integración + unitario |
 | L9 Configuración | `security/ConfiguracionLocalTest` (solo ADMIN, validación, bot on/off) · `controller/LocalControllerMiLocalTest` | integración |
 | L10 Bot y canales | `channels/MetaWebhookSecurityTest` (firma, dedupe, plan, bot pausado) · `MetaSignatureVerifierTest` · `MensajesProcesadosTest` | integración + unitario |
 | Otros | `service/HorarioServiceTest` · `LocalServiceTest` · `PrinterServiceTest` · `Webhook*Test` · `PingControllerTest` | unitario |

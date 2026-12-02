@@ -49,7 +49,7 @@ public class ReportesController extends BaseController {
     @RequiresFeature(Feature.REPORTES_AVANZADOS)
     @Operation(
         summary = "Ventas diarias",
-        description = "Obtiene el total de ventas por día en un rango de fechas. Solo cuenta pedidos entregados."
+        description = "Obtiene el total de ventas por día en un rango de fechas. Cuenta los pedidos con ingreso (todo estado salvo PENDIENTE y CANCELADO), igual que el dashboard del día."
     )
     public ResponseEntity<List<ReporteVentasDTO>> ventasDiarias(
             @Parameter(description = "Teléfono del local", example = "+5491112345678")

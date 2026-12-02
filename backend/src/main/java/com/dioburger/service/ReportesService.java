@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.temporal.WeekFields;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -32,10 +33,57 @@ public class ReportesService {
     private final PedidoRepository pedidoRepository;
     private final LocalService localService;
 
+    // ========== Fuente única de ingresos (dashboard + reportes) ==========
+
+    /**
+     * Estados cuyo total cuenta como ingreso: CONFIRMADO, EN_PREPARACION, LISTO, EN_CAMINO y
+     * ENTREGADO. Un pedido confirmado ya es venta del local aunque todavía no se haya entregado.
+     *
+     * <p>No cuentan: PENDIENTE (todavía no fue aceptado, puede no concretarse) ni CANCELADO.
+     * Cualquier estado nuevo que se agregue al enum cuenta por defecto; si no debe contar,
+     * hay que sumarlo a la lista de exclusión.</p>
+     *
+     * <p>El dashboard del día ({@code /api/local/estadisticas/dia}) y todos los reportes usan
+     * esta misma definición, así que para un mismo día dan el mismo número.</p>
+     */
+    public static final Set<EstadoPedido> ESTADOS_CON_INGRESO = Collections.unmodifiableSet(
+            EnumSet.complementOf(EnumSet.of(EstadoPedido.PENDIENTE, EstadoPedido.CANCELADO)));
+
+    /** {@code true} si el total del pedido cuenta como ingreso (ver {@link #ESTADOS_CON_INGRESO}). */
+    public static boolean cuentaComoIngreso(Pedido pedido) {
+        return pedido.getEstado() != null && ESTADOS_CON_INGRESO.contains(pedido.getEstado());
+    }
+
+    /** Suma los totales de los pedidos que cuentan como ingreso (ignora el resto). */
+    public static BigDecimal sumarIngresos(Collection<Pedido> pedidos) {
+        return pedidos.stream()
+                .filter(ReportesService::cuentaComoIngreso)
+                .map(Pedido::getTotal)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /**
+     * Todos los pedidos (cualquier estado) de un local entre dos fechas inclusive.
+     *
+     * <p>Las fechas son días de Argentina ({@code ZonaHoraria}): las horas de pedido se guardan en
+     * hora argentina, así que el día D va de D 00:00 a D+1 00:00 (excluido; el {@code Between}
+     * del repositorio es inclusivo en ambos extremos y un pedido de las 00:00:00 exactas
+     * contaría en dos días).</p>
+     */
+    @Transactional(readOnly = true)
+    public List<Pedido> pedidosDelPeriodo(Local local, LocalDate desde, LocalDate hasta) {
+        LocalDateTime inicio = desde.atStartOfDay();
+        LocalDateTime fin = hasta.plusDays(1).atStartOfDay();
+        return pedidoRepository.findByLocalAndHoraPedidoBetween(local, inicio, fin).stream()
+                .filter(p -> p.getHoraPedido() == null || p.getHoraPedido().isBefore(fin))
+                .toList();
+    }
+
     /**
      * Obtiene ventas diarias en un rango de fechas.
-     * Solo cuenta pedidos en estado ENTREGADO.
-     * 
+     * Solo cuenta pedidos con ingreso (ver {@link #ESTADOS_CON_INGRESO}).
+     *
      * @param telefonoLocal Teléfono del local
      * @param fechaInicio Fecha de inicio
      * @param fechaFin Fecha de fin
@@ -52,15 +100,11 @@ public class ReportesService {
 
         Local local = localService.buscarPorTelefono(telefonoLocal);
 
-        List<Pedido> pedidos = pedidoRepository.findByLocalAndHoraPedidoBetween(
-                local, 
-                fechaInicio.atStartOfDay(), 
-                fechaFin.plusDays(1).atStartOfDay()
-        );
+        List<Pedido> pedidos = pedidosDelPeriodo(local, fechaInicio, fechaFin);
 
         // Agrupar por fecha
         Map<LocalDate, List<Pedido>> pedidosPorFecha = pedidos.stream()
-                .filter(p -> p.getEstado() == EstadoPedido.ENTREGADO)
+                .filter(ReportesService::cuentaComoIngreso)
                 .collect(Collectors.groupingBy(p -> p.getHoraPedido().toLocalDate()));
 
         // Crear reportes
@@ -115,16 +159,12 @@ public class ReportesService {
 
         Local local = localService.buscarPorTelefono(telefonoLocal);
 
-        List<Pedido> pedidos = pedidoRepository.findByLocalAndHoraPedidoBetween(
-                local,
-                inicioMes.atStartOfDay(),
-                finMes.plusDays(1).atStartOfDay()
-        );
+        List<Pedido> pedidos = pedidosDelPeriodo(local, inicioMes, finMes);
 
         // Agrupar por semana del mes
         WeekFields weekFields = WeekFields.of(Locale.getDefault());
         Map<Integer, List<Pedido>> pedidosPorSemana = pedidos.stream()
-                .filter(p -> p.getEstado() == EstadoPedido.ENTREGADO)
+                .filter(ReportesService::cuentaComoIngreso)
                 .collect(Collectors.groupingBy(p -> 
                     p.getHoraPedido().toLocalDate().get(weekFields.weekOfMonth())
                 ));
@@ -175,15 +215,11 @@ public class ReportesService {
 
         Local local = localService.buscarPorTelefono(telefonoLocal);
 
-        List<Pedido> pedidos = pedidoRepository.findByLocalAndHoraPedidoBetween(
-                local,
-                inicioAño.atStartOfDay(),
-                finAño.plusDays(1).atStartOfDay()
-        );
+        List<Pedido> pedidos = pedidosDelPeriodo(local, inicioAño, finAño);
 
         // Agrupar por mes
         Map<Integer, List<Pedido>> pedidosPorMes = pedidos.stream()
-                .filter(p -> p.getEstado() == EstadoPedido.ENTREGADO)
+                .filter(ReportesService::cuentaComoIngreso)
                 .collect(Collectors.groupingBy(p -> p.getHoraPedido().getMonthValue()));
 
         List<ReporteVentasDTO> reportes = pedidosPorMes.entrySet().stream()
@@ -235,18 +271,14 @@ public class ReportesService {
 
         Local local = localService.buscarPorTelefono(telefonoLocal);
 
-        List<Pedido> pedidos = pedidoRepository.findByLocalAndHoraPedidoBetween(
-                local,
-                fechaInicio.atStartOfDay(),
-                fechaFin.plusDays(1).atStartOfDay()
-        );
+        List<Pedido> pedidos = pedidosDelPeriodo(local, fechaInicio, fechaFin);
 
         // Contar productos
         Map<String, Long> conteoProductos = new HashMap<>();
         Map<String, BigDecimal> totalPorProducto = new HashMap<>();
 
         pedidos.stream()
-                .filter(p -> p.getEstado() == EstadoPedido.ENTREGADO)
+                .filter(ReportesService::cuentaComoIngreso)
                 .flatMap(p -> p.getItems().stream())
                 .forEach(item -> {
                     String nombreProducto = item.getProducto().getNombre();
@@ -290,20 +322,12 @@ public class ReportesService {
 
         Local local = localService.buscarPorTelefono(telefonoLocal);
 
-        List<Pedido> pedidos = pedidoRepository.findByLocalAndHoraPedidoBetween(
-                local,
-                fechaInicio.atStartOfDay(),
-                fechaFin.plusDays(1).atStartOfDay()
-        );
+        List<Pedido> pedidos = pedidosDelPeriodo(local, fechaInicio, fechaFin);
 
-        List<Pedido> pedidosEntregados = pedidos.stream()
-                .filter(p -> p.getEstado() == EstadoPedido.ENTREGADO)
-                .toList();
-
-        long totalPedidos = pedidosEntregados.size();
-        BigDecimal totalVentas = pedidosEntregados.stream()
-                .map(Pedido::getTotal)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        long totalPedidos = pedidos.stream()
+                .filter(ReportesService::cuentaComoIngreso)
+                .count();
+        BigDecimal totalVentas = sumarIngresos(pedidos);
         
         BigDecimal promedioTicket = totalPedidos > 0 
                 ? totalVentas.divide(BigDecimal.valueOf(totalPedidos), 2, RoundingMode.HALF_UP)

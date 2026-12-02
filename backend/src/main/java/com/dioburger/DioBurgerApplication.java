@@ -20,6 +20,8 @@ public class DioBurgerApplication {
      * @param args argumentos de línea de comandos
      */
     public static void main(String[] args) {
+        // Antes de cualquier LocalDateTime.now(): el negocio opera en hora argentina.
+        com.dioburger.config.ZonaHoraria.aplicarComoDefault();
         SpringApplication.run(DioBurgerApplication.class, args);
     }
 }
