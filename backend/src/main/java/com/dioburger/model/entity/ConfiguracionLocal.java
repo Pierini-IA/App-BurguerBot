@@ -3,6 +3,8 @@ package com.dioburger.model.entity;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalTime;
 
@@ -165,6 +167,17 @@ public class ConfiguracionLocal {
      */
     @Column(name = "url_webhook_asignacion_delivery", length = 500)
     private String urlWebhookAsignacionDelivery;
+
+    /**
+     * Personalización del bot (voz, mensajes y datos del negocio) como JSON tipado
+     * ({@code PersonalizacionBotDTO}). Se guarda como texto JSON y la (de)serializa
+     * {@code PersonalizacionBotService}; {@code "{}"} = todo en default. Ver ADR-010.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "personalizacion", columnDefinition = "jsonb", nullable = false)
+    @JsonIgnore
+    @Builder.Default
+    private String personalizacion = "{}";
 
     // === Credenciales Meta (WhatsApp / Instagram / Facebook) ===
     // Cada local tiene sus propias credenciales de Meta Business API.

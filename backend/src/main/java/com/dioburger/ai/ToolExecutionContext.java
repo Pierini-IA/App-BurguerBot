@@ -1,5 +1,6 @@
 package com.dioburger.ai;
 
+import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
 import com.dioburger.model.entity.Local;
 
 /**
@@ -8,10 +9,21 @@ import com.dioburger.model.entity.Local;
  * el LLM: vienen del canal (WhatsApp) o de la sesión, para que el modelo no
  * pueda "inventar" a nombre de quién se hace un pedido.
  *
- * @param requestSeed id único del mensaje/evento entrante (ej. wamid de WhatsApp),
- *                    usado para derivar requestIds idempotentes en las tools que
- *                    crean/modifican pedidos y reservas
+ * @param requestSeed     id único del mensaje/evento entrante (ej. wamid de WhatsApp),
+ *                        usado para derivar requestIds idempotentes en las tools que
+ *                        crean/modifican pedidos y reservas
+ * @param simulacion      true en el simulador del panel (ADR-010): las tools que escriben
+ *                        no persisten nada y devuelven una respuesta simulada
+ * @param personalizacion personalización con la que corre el bot (en el simulador, el
+ *                        borrador sin guardar); null = la guardada del local
  */
 public record ToolExecutionContext(Local local, String telefonoCliente, String nombreCliente,
-                                    boolean commentMode, String requestSeed) {
+                                    boolean commentMode, String requestSeed,
+                                    boolean simulacion, PersonalizacionBotDTO personalizacion) {
+
+    /** Contexto real (no simulación) con la personalización guardada del local. */
+    public ToolExecutionContext(Local local, String telefonoCliente, String nombreCliente,
+                                boolean commentMode, String requestSeed) {
+        this(local, telefonoCliente, nombreCliente, commentMode, requestSeed, false, null);
+    }
 }

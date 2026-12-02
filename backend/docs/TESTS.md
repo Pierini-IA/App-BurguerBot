@@ -37,7 +37,7 @@ Postgres real.
 | L7 Reservas | `service/ReservaServiceTest` · `mapper/ReservaMapperTest` | unitario |
 | L8 Dashboard y reportes | `reportes/DashboardIngresosTest` (ingresos del día excluyen PENDIENTE y CANCELADO; dashboard = reportes para el mismo día con `admin_recoleta` PREMIUM; borde de medianoche 23:30 / 00:00 en hora argentina; JVM en `America/Argentina/Buenos_Aires`; dashboard sin gating en BÁSICO, reportes 402) · `service/ReportesServiceTest` (estados con ingreso, fin de período exclusivo) | integración + unitario |
 | L9 Configuración | `security/ConfiguracionLocalTest` (solo ADMIN, validación, bot on/off) · `controller/LocalControllerMiLocalTest` | integración |
-| L10 Bot y canales | `channels/MetaWebhookSecurityTest` (firma, dedupe, plan, bot pausado) · `MetaSignatureVerifierTest` · `MensajesProcesadosTest` | integración + unitario |
+| L10 Bot y canales | `ai/BotPersonalizacionTest` (personalización y simulador con JWT real y OpenAI mockeado: COCINA 403; otro local 403 y aislado; superadmin por teléfono; validación de largos/enums → 400 sin guardar; plantillas; simulación donde el modelo pide `crear_pedido` + `crear_reserva` → 0 pedidos, 0 reservas, 0 memoria y 0 envíos a Meta, borrador sin guardar; 15 mensajes OK / 16 → 400; BÁSICO → 402) · `ai/PromptManagerServiceTest` (snapshots del prompt por capas en `test/resources/prompts/`: default sin bloque de personalización, un campo = una línea, orden de capas, sin "Dio Burger") · `channels/MetaWebhookSecurityTest` (firma, dedupe, plan, bot pausado) · `MetaSignatureVerifierTest` · `MensajesProcesadosTest` | integración + unitario |
 | Otros | `service/HorarioServiceTest` · `LocalServiceTest` · `PrinterServiceTest` · `Webhook*Test` · `PingControllerTest` | unitario |
 
 ## Convenciones
@@ -51,5 +51,5 @@ Postgres real.
 
 ## Huecos conocidos (pendientes del plan)
 
-- Sin tests: `ai/` (agente, prompt, tools), parseo de los adapters de Meta con payloads reales,
+- Sin tests: `ai/` fuera de prompt y simulador (loop real del agente con memoria, tools en modo real), parseo de los adapters de Meta con payloads reales,
 - Front: sin tests unitarios; los E2E de Playwright no corren en CI todavía.
