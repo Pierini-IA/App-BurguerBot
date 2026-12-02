@@ -1,6 +1,6 @@
 # Testing del backend
 
-Última corrida verificada: **2026-12-02 — 400 tests, 0 fallos** (`mvn test`).
+Última corrida verificada: **2026-12-02 — 429 tests, 0 fallos** (`mvn test`).
 
 ## Cómo correr
 
@@ -30,7 +30,7 @@ Postgres real.
 |---|---|---|
 | L1 Auth, roles y tenancy | `security/TenantIsolationTest` (cross-tenant: 403 por teléfono ajeno, 404 por id ajeno, el recurso no cambia; roles COCINA/MOSTRADOR; superadmin; sin exposición de password) · `security/LoginAttemptServiceTest` · `controller/AuthControllerTest` | integración + unitario |
 | L2 Planes y features | `security/PlanGatingTest` (gating sobre controllers reales: 402 por plan o vencimiento, API key del bot) · `aspect/PlanValidationAspectTest` · `integration/PlanValidationIntegrationTest` · `service/PlanServiceTest` | unitario + integración |
-| L3 Menú | `controller/AdminControllerTest` · `service/MenuServiceTest` · `service/CatalogoServiceTest` · `service/PromocionServiceTest` · `mapper/ProductoMapperTest` | unitario (repos mockeados) |
+| L3 Menú | `controller/ProductoActualizacionTest` (PUT parcial de producto con JWT real: un campo no toca los demás ni la receta, `recetas: []` vacía, promos y flags se guardan, validación 400 sin cambios, categoría/ingrediente de otro local rechazado) · `controller/AdminControllerTest` · `service/MenuServiceTest` · `service/CatalogoServiceTest` · `service/PromocionServiceTest` · `mapper/ProductoMapperTest` | integración + unitario |
 | L4 Stock | `service/StockServiceTest` | unitario |
 | L5 Pedidos | `service/PedidoServiceTest` · `dto/Pedido*Test` · `mapper/PedidoMapperTest` | unitario |
 | L6 Cocina / tiempo real | `controller/CocinaControllerTest` · `service/WebSocketServiceTest` | unitario |

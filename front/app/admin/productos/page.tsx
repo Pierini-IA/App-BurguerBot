@@ -84,16 +84,32 @@ export default function ProductosPage() {
       snackbar.showSnackbar("Ingresá un precio válido", "warning");
       return;
     }
+    const recetas = form.receta
+      .filter((r) => r.ingredienteId !== "")
+      .map((r) => ({ ingrediente: { id: Number(r.ingredienteId) }, cantidadRequerida: Number(r.cantidad) || 0 }));
+    if (recetas.some((r) => r.cantidadRequerida <= 0)) {
+      snackbar.showSnackbar("Cada ingrediente de la receta necesita una cantidad mayor a 0", "warning");
+      return;
+    }
+    if (new Set(recetas.map((r) => r.ingrediente.id)).size !== recetas.length) {
+      snackbar.showSnackbar("Hay ingredientes repetidos en la receta", "warning");
+      return;
+    }
     setGuardando(true);
     try {
+      const descripcion = form.descripcion.trim();
+      // El PUT es parcial (lo ausente no se toca): al editar, "" borra la descripción
+      // y { id: null } quita la categoría.
       const datos = {
         nombre: form.nombre.trim(),
-        descripcion: form.descripcion.trim() || undefined,
+        descripcion: editando ? descripcion : descripcion || undefined,
         precio,
-        categoria: form.categoriaId ? { id: Number(form.categoriaId) } : undefined,
-        recetas: form.receta
-          .filter((r) => r.ingredienteId !== "")
-          .map((r) => ({ ingrediente: { id: Number(r.ingredienteId) }, cantidadRequerida: Number(r.cantidad) || 0 })),
+        categoria: form.categoriaId
+          ? { id: Number(form.categoriaId) }
+          : editando
+            ? { id: null }
+            : undefined,
+        recetas,
       };
       if (editando) {
         await updateProducto(editando.id, datos);

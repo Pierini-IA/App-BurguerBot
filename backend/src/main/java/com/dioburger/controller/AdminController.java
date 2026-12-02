@@ -4,6 +4,7 @@ import com.dioburger.exception.NotFoundException;
 
 import com.dioburger.model.dto.CategoriaDTO;
 import com.dioburger.model.dto.ExtraDTO;
+import com.dioburger.model.dto.ProductoUpdateDTO;
 import com.dioburger.model.entity.*;
 import com.dioburger.repository.*;
 import com.dioburger.service.StockService;
@@ -16,8 +17,13 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -92,6 +98,8 @@ public class AdminController extends BaseController {
 
         producto.setLocal(local);
         producto.setEstaAgotado(false);
+        // precio = precio base (PromocionService lee precioBase cuando la promo no está activa).
+        producto.setPrecioBase(producto.getPrecio());
         resolverCategoria(producto, producto.getCategoria());
         reemplazarReceta(producto, producto.getRecetas() != null
                 ? new ArrayList<>(producto.getRecetas())
@@ -108,31 +116,83 @@ public class AdminController extends BaseController {
     }
 
     /**
-     * Actualiza un producto existente.
-     * 
+     * Actualiza un producto existente con semántica parcial: lo que no viene (null) no se toca.
+     * Ver {@link ProductoUpdateDTO} para el detalle de categoría, receta y promoción.
+     *
+     * <p>Primero se resuelven y validan todas las referencias (categoría, ingredientes) y la
+     * promoción resultante; recién después se modifica el producto. Así, ante cualquier 400
+     * el producto queda intacto.</p>
+     *
      * @param id ID del producto
-     * @param producto Datos actualizados
+     * @param cambios Campos a modificar
      * @return Producto actualizado
      */
     @PutMapping("/productos/{id}")
     public ResponseEntity<Producto> actualizarProducto(
             @PathVariable Long id,
-            @RequestBody @Valid Producto producto) {
-        
+            @RequestBody @Valid ProductoUpdateDTO cambios) {
+
         log.info("👨‍💼 Admin actualiza producto ID: {}", id);
 
         Producto productoExistente = buscarProducto(id);
+        Local local = productoExistente.getLocal();
 
-        productoExistente.setNombre(producto.getNombre());
-        productoExistente.setDescripcion(producto.getDescripcion());
-        productoExistente.setPrecio(producto.getPrecio());
+        // 1) Resolver y validar sin mutar nada.
+        boolean cambiaCategoria = cambios.getCategoria() != null;
+        Categoria nuevaCategoria = cambiaCategoria && cambios.getCategoria().getId() != null
+                ? categoriaDelLocal(cambios.getCategoria().getId(), local)
+                : null;
+        List<Receta> nuevaReceta = cambios.getRecetas() != null
+                ? construirReceta(productoExistente, cambios.getRecetas())
+                : null;
+        validarPromocion(productoExistente, cambios);
 
-        // Categoría y receta se actualizan solo si vienen en el body.
-        if (producto.getCategoria() != null) {
-            resolverCategoria(productoExistente, producto.getCategoria());
+        // 2) Aplicar solo lo que vino.
+        if (cambios.getNombre() != null) {
+            productoExistente.setNombre(cambios.getNombre().trim());
         }
-        if (producto.getRecetas() != null) {
-            reemplazarReceta(productoExistente, new ArrayList<>(producto.getRecetas()));
+        if (cambios.getDescripcion() != null) {
+            String descripcion = cambios.getDescripcion().trim();
+            productoExistente.setDescripcion(descripcion.isEmpty() ? null : descripcion);
+        }
+        if (cambios.getPrecio() != null) {
+            productoExistente.setPrecio(cambios.getPrecio());
+            productoExistente.setPrecioBase(cambios.getPrecio());
+        }
+        if (cambiaCategoria) {
+            productoExistente.setCategoria(nuevaCategoria);
+        }
+        if (cambios.getTipoProducto() != null) {
+            productoExistente.setTipoProducto(cambios.getTipoProducto());
+        }
+        if (cambios.getPermiteExtras() != null) {
+            productoExistente.setPermiteExtras(cambios.getPermiteExtras());
+        }
+        if (cambios.getEsExtra() != null) {
+            productoExistente.setEsExtra(cambios.getEsExtra());
+        }
+        if (cambios.getTienePromocion() != null) {
+            productoExistente.setTienePromocion(cambios.getTienePromocion());
+        }
+        if (cambios.getPrecioPromocion() != null) {
+            productoExistente.setPrecioPromocion(cambios.getPrecioPromocion());
+        }
+        if (cambios.getHoraInicioPromo() != null) {
+            productoExistente.setHoraInicioPromo(cambios.getHoraInicioPromo());
+        }
+        if (cambios.getHoraFinPromo() != null) {
+            productoExistente.setHoraFinPromo(cambios.getHoraFinPromo());
+        }
+        if (cambios.getDiasPromocion() != null) {
+            productoExistente.setDiasPromocion(serializarDias(cambios.getDiasPromocion()));
+        }
+        if (productoExistente.getPrecioBase() == null) {
+            productoExistente.setPrecioBase(productoExistente.getPrecio());
+        }
+        if (nuevaReceta != null) {
+            // Mutar la colección existente (no reemplazarla) mantiene el orphanRemoval.
+            productoExistente.getRecetas().clear();
+            productoExistente.getRecetas().addAll(nuevaReceta);
         }
 
         Producto productoActualizado = productoRepository.save(productoExistente);
@@ -774,11 +834,101 @@ public class AdminController extends BaseController {
             producto.setCategoria(null);
             return;
         }
-        Categoria categoria = categoriaRepository.findById(categoriaEntrada.getId())
-                .filter(c -> esDelLocal(c.getLocal(), producto.getLocal()))
+        producto.setCategoria(categoriaDelLocal(categoriaEntrada.getId(), producto.getLocal()));
+    }
+
+    /**
+     * Busca una categoría referenciada desde el body de otro recurso.
+     * Si no existe o es de otro local → 400 con el mismo mensaje (no revela que existe).
+     */
+    private Categoria categoriaDelLocal(Long categoriaId, Local local) {
+        return categoriaRepository.findById(categoriaId)
+                .filter(c -> esDelLocal(c.getLocal(), local))
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "Categoría no encontrada con ID: " + categoriaEntrada.getId()));
-        producto.setCategoria(categoria);
+                        "Categoría no encontrada con ID: " + categoriaId));
+    }
+
+    /**
+     * Busca un ingrediente referenciado desde una receta.
+     * Si no existe o es de otro local → 400 con el mismo mensaje (no revela que existe).
+     */
+    private Ingrediente ingredienteDelLocal(Long ingredienteId, Local local) {
+        return ingredienteRepository.findById(ingredienteId)
+                .filter(i -> esDelLocal(i.getLocal(), local))
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Ingrediente no encontrado con ID: " + ingredienteId));
+    }
+
+    /**
+     * Arma la nueva receta de un producto a partir del body del PUT, sin tocar el producto.
+     * Rechaza ingredientes repetidos o de otro local.
+     */
+    private List<Receta> construirReceta(Producto producto, List<ProductoUpdateDTO.RecetaItem> items) {
+        List<Receta> receta = new ArrayList<>();
+        Set<Long> vistos = new HashSet<>();
+        for (ProductoUpdateDTO.RecetaItem item : items) {
+            Long ingredienteId = item.getIngrediente().getId();
+            if (!vistos.add(ingredienteId)) {
+                throw new IllegalArgumentException(
+                        "El ingrediente " + ingredienteId + " está repetido en la receta");
+            }
+            receta.add(Receta.builder()
+                    .producto(producto)
+                    .ingrediente(ingredienteDelLocal(ingredienteId, producto.getLocal()))
+                    .cantidadRequerida(item.getCantidadRequerida())
+                    .build());
+        }
+        return receta;
+    }
+
+    /**
+     * Valida la promoción tal como quedaría después de aplicar los cambios.
+     * Si la promo queda activa: precio de promo obligatorio y menor al precio;
+     * horario con inicio y fin, o ninguno, e inicio anterior al fin.
+     */
+    private void validarPromocion(Producto actual, ProductoUpdateDTO cambios) {
+        boolean tienePromo = Boolean.TRUE.equals(
+                cambios.getTienePromocion() != null ? cambios.getTienePromocion() : actual.getTienePromocion());
+        if (!tienePromo) {
+            return;
+        }
+        BigDecimal precio = cambios.getPrecio() != null ? cambios.getPrecio() : actual.getPrecio();
+        BigDecimal precioPromo = cambios.getPrecioPromocion() != null
+                ? cambios.getPrecioPromocion() : actual.getPrecioPromocion();
+        if (precioPromo == null) {
+            throw new IllegalArgumentException("La promoción necesita un precio de promoción");
+        }
+        if (precio != null && precioPromo.compareTo(precio) >= 0) {
+            throw new IllegalArgumentException("El precio de promoción debe ser menor al precio del producto");
+        }
+        LocalTime inicio = cambios.getHoraInicioPromo() != null
+                ? cambios.getHoraInicioPromo() : actual.getHoraInicioPromo();
+        LocalTime fin = cambios.getHoraFinPromo() != null
+                ? cambios.getHoraFinPromo() : actual.getHoraFinPromo();
+        if ((inicio == null) != (fin == null)) {
+            throw new IllegalArgumentException("El horario de la promoción necesita inicio y fin");
+        }
+        if (inicio != null && !inicio.isBefore(fin)) {
+            throw new IllegalArgumentException("La hora de inicio de la promoción debe ser anterior a la de fin");
+        }
+    }
+
+    /**
+     * Serializa los días de promoción al formato que lee {@code PromocionService}
+     * ({@code ["MONDAY","FRIDAY"]}). Lista vacía = todos los días (se guarda null).
+     */
+    private static String serializarDias(List<DayOfWeek> dias) {
+        List<DayOfWeek> limpios = dias.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .toList();
+        if (limpios.isEmpty()) {
+            return null;
+        }
+        return limpios.stream()
+                .map(d -> "\"" + d.name() + "\"")
+                .collect(Collectors.joining(",", "[", "]"));
     }
 
     /**
@@ -804,10 +954,7 @@ public class AdminController extends BaseController {
             if (item == null || item.getIngrediente() == null || item.getIngrediente().getId() == null) {
                 continue;
             }
-            Ingrediente ingrediente = ingredienteRepository.findById(item.getIngrediente().getId())
-                    .filter(i -> esDelLocal(i.getLocal(), producto.getLocal()))
-                    .orElseThrow(() -> new IllegalArgumentException(
-                            "Ingrediente no encontrado con ID: " + item.getIngrediente().getId()));
+            Ingrediente ingrediente = ingredienteDelLocal(item.getIngrediente().getId(), producto.getLocal());
 
             Receta receta = Receta.builder()
                     .producto(producto)
