@@ -827,3 +827,34 @@ es una decisión del local, no un descuido.
 
 **Alternativa descartada.** Hacer obligatoria la categoría: obliga a migrar datos y a cambiar el
 alta en el panel y por API, y un local chico (un café con cinco productos) no la necesita.
+
+## ADR-017 — Platto multi-rubro: alcance para la entrega y estados editables
+
+**Contexto.** Las pruebas en Chrome con locales de heladería, café, restaurante y pizzería y el
+análisis de `docs/RUBROS-Y-ESTADOS.md` muestran que el modelo asume una hamburguesería: el bot
+no ve los extras, no hay unidades de peso ni volumen, la hora programada se pierde, los estados
+son fijos y el cliente no recibe avisos por el canal en el que pidió. El dueño cerró estas
+decisiones el 2 de diciembre de 2026.
+
+**Decisión.**
+- **Antes de la entrega:** arreglos chicos (el bot ve los extras de cada producto, se guarda la
+  hora programada, textos sin "hamburguesería", unidades g/kg/ml en ingredientes) **más estados
+  editables v1**. Los grupos de modificadores (tamaños, sabores con máximo, mitad y mitad)
+  quedan para después de la entrega.
+- **Estados editables v1:** sobre **fases fijas del sistema** (Nuevo, En preparación, Listo,
+  Despacho, Cerrado, Cancelado), el admin de cada local edita el **nombre visible, el color, el
+  aviso al cliente y qué pasos opcionales se saltean**. `pedidos.estado` sigue siendo el enum
+  actual: reportes (L8), stock (ADR-008) y la máquina de estados (ADR-007/015) no cambian. La
+  plantilla "Clásico" reproduce el flujo actual. Crear estados y transiciones propias queda
+  para v2.
+- **Avisos al cliente:** cuando cambia el estado, el cliente recibe un mensaje por el canal en
+  el que pidió (WhatsApp, Instagram o Messenger), **solo dentro de la ventana de 24 h**, con
+  texto editable y on/off por estado. Reemplaza el webhook viejo a n8n. Las plantillas pagas de
+  WhatsApp para avisar fuera de la ventana quedan para después.
+- **Rubro = plantilla al dar de alta:** el superadmin elige el rubro al crear el local y eso
+  precarga estados, preguntas del bot y textos. Todo es editable después; no hay código
+  distinto por rubro.
+
+**Pendientes de confirmar** (con la recomendación de `docs/RUBROS-Y-ESTADOS.md`, sección 8):
+qué fases puede cancelar el bot (configurable, por defecto Nuevo y En preparación), retroceso de
+un paso solo para gestión, y pedidos programados solo para el día (después hasta 7 días).
