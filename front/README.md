@@ -1,6 +1,6 @@
 # Platto - Frontend
 
-**Next.js 16** | React 19 | Material UI 7 | TypeScript
+**Next.js 16** | React 19 | Tailwind CSS v4 + shadcn/ui | TypeScript
 
 Panel de administración y gestión para la plataforma Platto.
 
@@ -56,12 +56,12 @@ La aplicación estará disponible en: **http://localhost:3000**
 |-----------|------------|
 | **Framework** | Next.js 16 (App Router) |
 | **UI Library** | React 19 |
-| **Componentes** | Material UI 7 |
+| **Componentes** | Tailwind CSS v4 + shadcn/ui (Radix) + lucide-react |
 | **Lenguaje** | TypeScript 5 |
 | **State Management** | Zustand |
 | **HTTP Client** | Axios |
 | **Formularios** | React Hook Form + Zod |
-| **WebSocket** | Socket.io-client |
+| **WebSocket** | STOMP sobre SockJS |
 | **Date Utils** | date-fns |
 
 ---
@@ -98,7 +98,6 @@ front/
 │   ├── stores/             # Zustand stores
 │   ├── hooks/              # Custom hooks
 │   ├── context/            # React contexts
-│   ├── theme/              # Tema Material UI
 │   └── utils/              # Utilidades
 │
 ├── types/                  # TypeScript interfaces
@@ -170,17 +169,19 @@ npm run lint
 // components/shared/MiComponente.tsx
 'use client';
 
-import { Box, Typography } from '@mui/material';
+import { cn } from '@/lib/utils';
 
 interface MiComponenteProps {
   titulo: string;
+  className?: string;
 }
 
-export default function MiComponente({ titulo }: MiComponenteProps) {
+// Tailwind + tokens de `app/globals.css`; los primitivos viven en `components/ui/` (shadcn).
+export default function MiComponente({ titulo, className }: MiComponenteProps) {
   return (
-    <Box>
-      <Typography variant="h6">{titulo}</Typography>
-    </Box>
+    <div className={cn('rounded-xl border border-border p-4', className)}>
+      <h2 className="text-lg font-semibold text-foreground">{titulo}</h2>
+    </div>
   );
 }
 ```

@@ -31,7 +31,8 @@
         {
           "username": "superadmin",
           "password": "SuperAdmin123!",
-          "rol": "ROLE_SUPERADMIN"
+          "rol": "ROLE_SUPERADMIN",
+          "email": "superadmin@example.com"
         }
       ]
     },
@@ -148,7 +149,14 @@
         {
           "username": "admin_centro",
           "password": "Admin123!",
-          "rol": "ROLE_ADMIN"
+          "rol": "ROLE_ADMIN",
+          "email": "admin.centro@example.com"
+        },
+        {
+          "username": "mostrador_centro",
+          "password": "Mostrador123!",
+          "rol": "ROLE_MOSTRADOR",
+          "email": "mostrador.centro@example.com"
         }
       ]
     },
@@ -319,12 +327,20 @@
         {
           "username": "admin_palermo",
           "password": "Admin123!",
-          "rol": "ROLE_ADMIN"
+          "rol": "ROLE_ADMIN",
+          "email": "admin.palermo@example.com"
         },
         {
           "username": "cocina_palermo",
           "password": "Cocina123!",
-          "rol": "ROLE_COCINA"
+          "rol": "ROLE_COCINA",
+          "email": "cocina.palermo@example.com"
+        },
+        {
+          "username": "mostrador_palermo",
+          "password": "Mostrador123!",
+          "rol": "ROLE_MOSTRADOR",
+          "email": "mostrador.palermo@example.com"
         }
       ]
     },
@@ -508,12 +524,20 @@
         {
           "username": "admin_recoleta",
           "password": "Admin123!",
-          "rol": "ROLE_ADMIN"
+          "rol": "ROLE_ADMIN",
+          "email": "admin.recoleta@example.com"
         },
         {
           "username": "cocina_recoleta",
           "password": "Cocina123!",
-          "rol": "ROLE_COCINA"
+          "rol": "ROLE_COCINA",
+          "email": "cocina.recoleta@example.com"
+        },
+        {
+          "username": "mostrador_recoleta",
+          "password": "Mostrador123!",
+          "rol": "ROLE_MOSTRADOR",
+          "email": "mostrador.recoleta@example.com"
         }
       ]
     }

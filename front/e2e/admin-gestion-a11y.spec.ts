@@ -1,22 +1,15 @@
-import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { test, expect } from "@playwright/test";
+import { auditar as auditarAxe } from "./axe";
 import { CUENTAS, login } from "./helpers";
+import type { Page } from "@playwright/test";
+
+/** Se audita el contenido de la sección y los diálogos; el shell entero lo cubre `a11y-completo.spec.ts`. */
+const auditar = (page: Page, contexto: string) => auditarAxe(page, { contexto, exclude: "aside" });
 
 /**
  * Accesibilidad (WCAG 2.1 AA) de las pantallas de gestión del admin, en claro y oscuro:
  * la lista y el formulario abierto. Requiere el backend (datos reales del local demo).
  */
-
-const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
-
-async function auditar(page: Page, contexto: string) {
-  // Se audita el contenido de la sección y los diálogos; el shell (sidebar) tiene su propio control.
-  const resultado = await new AxeBuilder({ page }).withTags(WCAG_AA).exclude("aside").analyze();
-  const resumen = resultado.violations.map(
-    (v) => `${v.id} (${v.impact}): ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`
-  );
-  expect(resumen, `violaciones de axe en ${contexto}:\n${resumen.join("\n")}`).toEqual([]);
-}
 
 const PANTALLAS = [
   { ruta: "/admin/productos", titulo: "Productos", nuevo: /nuevo producto/i },

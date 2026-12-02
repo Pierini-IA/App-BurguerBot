@@ -1,6 +1,6 @@
-import { test, expect, type Page, type Route } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
-import { fakeJwt } from "./jwt";
+import { test, expect, type Page } from "@playwright/test";
+import { auditar } from "./axe";
+import { MANEJADA, responderJson, sesionSimulada, simularApi, TEL_DEMO } from "./api-simulada";
 
 /**
  * Dashboard y Pedidos (ADMIN) con la API simulada: no necesitan el backend.
@@ -9,8 +9,7 @@ import { fakeJwt } from "./jwt";
  * El recorrido contra el backend real está en `dashboard.spec.ts` y `admin-pedidos.spec.ts`.
  */
 
-const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
-const TEL = "+5491198765432";
+const TEL = TEL_DEMO;
 
 type Estado = "PENDIENTE" | "CONFIRMADO" | "EN_PREPARACION" | "LISTO" | "EN_CAMINO" | "ENTREGADO" | "CANCELADO";
 
@@ -72,89 +71,45 @@ interface Escenario {
 }
 
 async function prepararSesion(page: Page) {
-  const token = fakeJwt("ROLE_ADMIN");
-  await page.context().addCookies([{ name: "platto_session", value: token, url: test.info().project.use.baseURL ?? "http://localhost:3000" }]);
-  await page.addInitScript(
-    ({ token, tel }) => {
-      localStorage.setItem("dio_burger_token", token);
-      localStorage.setItem(
-        "auth-storage",
-        JSON.stringify({
-          state: { token, user: { username: "admin_e2e", rol: "ADMIN", telefonoLocal: tel }, isAuthenticated: true },
-          version: 0,
-        })
-      );
-    },
-    { token, tel: TEL }
-  );
+  await sesionSimulada(page, "ROLE_ADMIN", { username: "admin_e2e", telefonoLocal: TEL });
 }
 
+/** API simulada común (`api-simulada.ts`) con los datos y errores propios de este escenario. */
 async function mockApi(page: Page, esc: Escenario) {
-  const cors = {
-    "access-control-allow-origin": "*",
-    "access-control-allow-headers": "*",
-    "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  };
-  const json = (route: Route, body: unknown, status = 200) =>
-    route.fulfill({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) });
-
-  await page.route(/localhost:8080\/(api|ws)/, async (route) => {
-    const url = new URL(route.request().url());
-    const path = url.pathname.replace(/^\/api/, "");
-    const metodo = route.request().method();
-    if (metodo === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-
-    if (path === "/local/mi-local") {
-      return json(route, {
-        localId: 1,
-        nombre: "Platto Test",
-        direccion: "Calle 1",
-        telefono: TEL,
-        planSuscripcion: "PREMIUM",
-        planNombre: "Premium",
-        planActivo: true,
-        features: ["SISTEMA_RESERVAS", "REPORTES_AVANZADOS", "BOT_WHATSAPP"],
-      });
-    }
-    if (path === "/local/estadisticas/dia") {
-      if (esc.demoraStats) await new Promise((r) => setTimeout(r, esc.demoraStats));
-      return json(
-        route,
-        esc.stats ?? { totalPedidos: 23, totalReservas: 3, ingresosPedidos: 50000, ingresosReservas: 12000, ingresosTotal: 62000 }
-      );
-    }
-    if (path === "/local/pedidos" || path === "/local/pedidos/rango") return json(route, esc.pedidos);
-    const porId = path.match(/^\/local\/pedidos\/(\d+)$/);
-    if (porId) return json(route, esc.pedidos.find((p) => p.id === Number(porId[1])) ?? {}, 200);
-    if (path === "/admin/ingredientes") {
-      return json(route, [
-        { id: 1, nombre: "Pan", stockActual: 0, unidadMedida: "UNIDAD" },
-        { id: 2, nombre: "Cheddar", stockActual: 12, unidadMedida: "FETA" },
-      ]);
-    }
-    const estado = path.match(/^\/cocina\/pedidos\/(\d+)\/estado$/);
-    if (estado && metodo === "PATCH") {
-      if (esc.errorEstado) {
-        const { status, message } = esc.errorEstado;
-        esc.errorEstado = undefined;
-        return json(route, { status, message }, status);
+  await simularApi(page, {
+    plan: "PREMIUM",
+    rutas: async ({ path, metodo, url, route }) => {
+      if (path === "/local/estadisticas/dia") {
+        if (esc.demoraStats) await new Promise((r) => setTimeout(r, esc.demoraStats));
+        return (
+          esc.stats ?? { totalPedidos: 23, totalReservas: 3, ingresosPedidos: 50000, ingresosReservas: 12000, ingresosTotal: 62000 }
+        );
       }
-      const p = esc.pedidos.find((x) => x.id === Number(estado[1]))!;
-      p.estado = url.searchParams.get("nuevoEstado") as Estado;
-      return json(route, p);
-    }
-    // WebSocket (SockJS) y cualquier otra cosa: sin datos.
-    if (path.startsWith("/ws")) return route.abort();
-    return json(route, []);
+      if (path === "/local/pedidos" || path === "/local/pedidos/rango") return esc.pedidos;
+      const porId = path.match(/^\/local\/pedidos\/(\d+)$/);
+      if (porId) return esc.pedidos.find((p) => p.id === Number(porId[1])) ?? {};
+      if (path === "/admin/ingredientes") {
+        return [
+          { id: 1, nombre: "Pan", stockActual: 0, unidadMedida: "UNIDAD" },
+          { id: 2, nombre: "Cheddar", stockActual: 12, unidadMedida: "FETA" },
+        ];
+      }
+      const estado = path.match(/^\/cocina\/pedidos\/(\d+)\/estado$/);
+      if (estado && metodo === "PATCH") {
+        if (esc.errorEstado) {
+          const { status, message } = esc.errorEstado;
+          esc.errorEstado = undefined;
+          await responderJson(route, { status, message }, status);
+          return MANEJADA;
+        }
+        const p = esc.pedidos.find((x) => x.id === Number(estado[1]))!;
+        p.estado = url.searchParams.get("nuevoEstado") as Estado;
+        return p;
+      }
+      // el resto (mi-local, reservas, etc.): datos por defecto de la API simulada
+      return undefined;
+    },
   });
-}
-
-async function auditar(page: Page) {
-  const resultado = await new AxeBuilder({ page }).withTags(WCAG_AA).analyze();
-  const resumen = resultado.violations.map(
-    (v) => `${v.id} (${v.impact}): ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`
-  );
-  expect(resumen, `violaciones de axe:\n${resumen.join("\n")}`).toEqual([]);
 }
 
 test.describe("Admin — Dashboard (API simulada)", () => {

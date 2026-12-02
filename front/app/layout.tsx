@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { Poppins, Barlow_Condensed } from "next/font/google";
-import { AppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter";
 import "./globals.css";
-import { ThemeRegistry } from "@/components/ThemeRegistry";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
@@ -36,16 +34,12 @@ export default function RootLayout({
   return (
     <html lang="es" suppressHydrationWarning className={`${poppins.variable} ${barlowCondensed.variable}`}>
       <body className="font-sans">
-        <AppRouterCacheProvider options={{ key: "mui", enableCssLayer: true }}>
-          <ThemeProvider>
-            <ThemeRegistry>
-              <TooltipProvider delayDuration={200}>
-                {children}
-                <Toaster position="bottom-center" richColors closeButton />
-              </TooltipProvider>
-            </ThemeRegistry>
-          </ThemeProvider>
-        </AppRouterCacheProvider>
+        <ThemeProvider>
+          <TooltipProvider delayDuration={200}>
+            {children}
+            <Toaster position="bottom-center" richColors closeButton />
+          </TooltipProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { auditar as auditarAxe } from "./axe";
 import { API, CUENTAS, login, seedPedido, tokenApi, vigilarConsola, assertSinErrores } from "./helpers";
 
 /**
@@ -8,16 +8,8 @@ import { API, CUENTAS, login, seedPedido, tokenApi, vigilarConsola, assertSinErr
  * - admin_palermo: plan ESTÁNDAR (el backend responde 402 → estado «plan Premium»)
  */
 
-const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
-
 /** Audita el contenido de la sección (el shell del panel tiene su propia cobertura). */
-async function auditar(page: Page) {
-  const resultado = await new AxeBuilder({ page }).include("main").withTags(WCAG_AA).analyze();
-  const resumen = resultado.violations.map(
-    (v) => `${v.id} (${v.impact}): ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`
-  );
-  expect(resumen, `violaciones de axe:\n${resumen.join("\n")}`).toEqual([]);
-}
+const auditar = (page: Page) => auditarAxe(page, { include: "main" });
 
 async function esperarReportes(page: Page) {
   await expect(page.getByRole("heading", { level: 1, name: "Reportes" })).toBeVisible({ timeout: 15_000 });
