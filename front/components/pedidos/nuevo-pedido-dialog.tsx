@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Bike, Minus, Plus, Search, Store, Trash2 } from "lucide-react";
+import { Bike, ChevronDown, Minus, Plus, Search, Store, Trash2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -71,6 +71,8 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
   const [telefono, setTelefono] = useState("");
   const [errorForm, setErrorForm] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  /** Línea con la lista de extras desplegada (una a la vez, así el formulario entra en pantalla). */
+  const [extrasAbiertos, setExtrasAbiertos] = useState<string | null>(null);
 
   // Menú (y envío, si el rol lo puede leer) cada vez que se abre: refleja agotados recientes.
   useEffect(() => {
@@ -125,6 +127,7 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
     setMedioPago("EFECTIVO");
     setNombre("");
     setTelefono("");
+    setExtrasAbiertos(null);
     setBusqueda("");
     setErrorForm(null);
   };
@@ -133,15 +136,21 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
     const obligatorios = extrasActivos(producto)
       .filter((e) => e.esObligatorio)
       .map((e) => e.id);
-    setLineas((ls) => {
-      // Sin extras elegidos todavía: si ya hay una línea igual, se suma una unidad.
-      const igual = ls.find(
-        (l) => l.producto.id === producto.id && l.extrasIds.length === obligatorios.length &&
-          l.extrasIds.every((id) => obligatorios.includes(id))
-      );
-      if (igual) return ls.map((l) => (l === igual ? { ...l, cantidad: l.cantidad + 1 } : l));
-      return [...ls, { clave: nuevoRequestId(), producto, cantidad: 1, extrasIds: obligatorios }];
-    });
+    // Sin extras elegidos todavía: si ya hay una línea igual, se suma una unidad.
+    const igual = lineas.find(
+      (l) =>
+        l.producto.id === producto.id &&
+        l.extrasIds.length === obligatorios.length &&
+        l.extrasIds.every((id) => obligatorios.includes(id))
+    );
+    if (igual) {
+      setLineas((ls) => ls.map((l) => (l.clave === igual.clave ? { ...l, cantidad: l.cantidad + 1 } : l)));
+    } else {
+      const clave = nuevoRequestId();
+      setLineas((ls) => [...ls, { clave, producto, cantidad: 1, extrasIds: obligatorios }]);
+      // Recién agregado: queda a mano para elegir extras.
+      if (extrasActivos(producto).length > 0) setExtrasAbiertos(clave);
+    }
     setErrorForm(null);
   };
 
@@ -172,6 +181,7 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
     const falta = validarNuevoPedido(datos);
     if (falta) {
       setErrorForm(falta);
+      if (modalidad === "DELIVERY" && !direccion.trim()) document.getElementById("np-direccion")?.focus();
       return;
     }
     setEnviando(true);
@@ -194,18 +204,18 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
 
   return (
     <Dialog open={open} onOpenChange={(o) => !enviando && onOpenChange(o)}>
-      <DialogContent className="max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-5xl">
-        <form onSubmit={confirmar} className="flex flex-col">
-          <DialogHeader className="border-b border-border px-6 pt-6 pb-4">
+      <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+        <form onSubmit={confirmar} className="flex min-h-0 flex-1 flex-col">
+          <DialogHeader className="flex-none border-b border-border px-6 pt-5 pb-3">
             <DialogTitle className="font-condensed text-2xl tracking-wide">Nuevo pedido</DialogTitle>
             <DialogDescription>
               Cargalo a mano: entra a cocina y al mostrador apenas lo confirmás.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:overflow-hidden">
             {/* Menú */}
-            <section aria-labelledby="np-menu" className="border-b border-border px-6 py-4 lg:border-r lg:border-b-0">
+            <section aria-labelledby="np-menu" className="border-b border-border px-6 py-4 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-b-0">
               <h3 id="np-menu" className="mb-3 font-mono text-xs tracking-widest text-muted-foreground uppercase">
                 Menú
               </h3>
@@ -235,7 +245,7 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
                   {busqueda ? "Ningún producto coincide con la búsqueda." : "No hay productos disponibles."}
                 </p>
               ) : (
-                <div className="flex flex-col gap-4 lg:max-h-[56dvh] lg:overflow-y-auto lg:pr-1">
+                <div className="flex flex-col gap-4">
                   {categorias.map((c) => (
                     <div key={`${c.id ?? "otros"}-${c.nombre}`}>
                       <p className="mb-1.5 text-sm font-semibold">{c.nombre}</p>
@@ -251,7 +261,7 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
                                     <>
                                       <span className="text-foreground">{precioAR.format(precioVigente(p))}</span>{" "}
                                       <s>{precioAR.format(Number(p.precio))}</s>{" "}
-                                      <span className="text-primary">promo</span>
+                                      <span className="font-medium text-brand-ink">promo</span>
                                     </>
                                   ) : (
                                     precioAR.format(Number(p.precio))
@@ -278,7 +288,7 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
             </section>
 
             {/* Pedido */}
-            <section aria-labelledby="np-pedido" className="flex flex-col gap-5 px-6 py-4">
+            <section aria-labelledby="np-pedido" className="flex flex-col gap-5 px-6 py-4 lg:min-h-0 lg:overflow-y-auto">
               <div>
                 <h3 id="np-pedido" className="mb-3 font-mono text-xs tracking-widest text-muted-foreground uppercase">
                   Pedido
@@ -326,21 +336,46 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
                             </p>
                           </div>
                           {extras.length > 0 && (
-                            <fieldset className="mt-2 border-t border-border pt-2">
+                            <button
+                              type="button"
+                              aria-expanded={extrasAbiertos === l.clave}
+                              aria-controls={`np-extras-${l.clave}`}
+                              onClick={() => setExtrasAbiertos((a) => (a === l.clave ? null : l.clave))}
+                              className="mt-1 flex w-full items-center gap-1.5 rounded-sm py-1 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                            >
+                              <ChevronDown
+                                aria-hidden="true"
+                                className={cn("size-3.5 shrink-0 transition-transform", extrasAbiertos === l.clave && "rotate-180")}
+                              />
+                              <span className="shrink-0 font-medium text-foreground">
+                                Extras{l.extrasIds.length > 0 ? ` (${l.extrasIds.length})` : ""}
+                              </span>
+                              <span className="truncate">
+                                {l.extrasIds.length > 0
+                                  ? extras
+                                      .filter((e) => l.extrasIds.includes(e.id))
+                                      .map((e) => e.nombre)
+                                      .join(", ")
+                                  : "sin extras"}
+                              </span>
+                            </button>
+                          )}
+                          {extras.length > 0 && extrasAbiertos === l.clave && (
+                            <fieldset id={`np-extras-${l.clave}`} className="mt-1 border-t border-border pt-2">
                               <legend className="sr-only">Extras de {l.producto.nombre}</legend>
-                              <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                              <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
                                 {extras.map((ex) => {
                                   const id = `np-${l.clave}-${ex.id}`;
                                   return (
-                                    <label key={ex.id} htmlFor={id} className="flex items-center gap-1.5 text-xs">
+                                    <label key={ex.id} htmlFor={id} className="flex min-h-7 items-center gap-2 text-xs">
                                       <Checkbox
                                         id={id}
                                         checked={l.extrasIds.includes(ex.id)}
                                         disabled={!!ex.esObligatorio}
                                         onCheckedChange={(v) => alternarExtra(l.clave, ex.id, v === true)}
                                       />
-                                      {ex.nombre}
-                                      <span className="text-muted-foreground tabular-nums">
+                                      <span className="min-w-0 leading-tight">{ex.nombre}</span>
+                                      <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
                                         +{precioAR.format(Number(ex.precioAdicional ?? 0))}
                                       </span>
                                       {ex.esObligatorio ? <span className="text-muted-foreground">(va siempre)</span> : null}
@@ -380,7 +415,10 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
                           role="radio"
                           aria-checked={activa}
                           disabled={!habilitada}
-                          onClick={() => setModalidad(valor)}
+                          onClick={() => {
+                            setModalidad(valor);
+                            setErrorForm(null);
+                          }}
                           className={cn(
                             "flex h-11 items-center justify-center gap-2 rounded-md border text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-40",
                             activa
@@ -403,7 +441,10 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
                   <Input
                     id="np-direccion"
                     value={direccion}
-                    onChange={(e) => setDireccion(e.target.value)}
+                    onChange={(e) => {
+                      setDireccion(e.target.value);
+                      setErrorForm(null);
+                    }}
                     placeholder="Calle, número, piso"
                     autoComplete="off"
                     maxLength={250}
@@ -448,42 +489,46 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
                 </Field>
               </div>
 
-              {/* Total estimado */}
-              <dl className="flex flex-col gap-1 border-t border-border pt-4 text-sm">
-                <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Productos</dt>
-                  <dd className="font-mono tabular-nums">{precioAR.format(subtotal)}</dd>
-                </div>
-                {modalidad === "DELIVERY" && (
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Envío</dt>
-                    <dd className="font-mono tabular-nums">
-                      {envio == null ? "lo suma el servidor" : envio > 0 ? precioAR.format(envio) : "sin costo"}
-                    </dd>
-                  </div>
-                )}
-                <div className="flex items-baseline justify-between pt-1">
-                  <dt className="font-medium">Total estimado</dt>
-                  <dd className="font-condensed text-2xl font-bold tabular-nums" data-testid="np-total">
-                    {precioAR.format(total)}
-                  </dd>
-                </div>
-                <FieldDescription className="text-xs">
-                  Con la promo vigente ahora. El total final lo calcula el servidor al guardar.
-                </FieldDescription>
-              </dl>
-
-              {errorForm ? <FieldError role="alert">{errorForm}</FieldError> : null}
             </section>
           </div>
 
-          <DialogFooter className="border-t border-border px-6 py-4">
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={enviando}>
-              Cancelar
-            </Button>
-            <Button type="submit" size="lg" disabled={enviando || !menu || permitidas.length === 0}>
-              {enviando ? "Cargando…" : "Confirmar pedido"}
-            </Button>
+          {/* Pie fijo: total estimado y confirmar siempre a la vista, aunque la lista sea larga. */}
+          <DialogFooter className="flex-none items-center gap-3 border-t border-border px-6 py-3 sm:justify-between">
+            <dl className="flex min-w-0 flex-col text-xs sm:mr-auto">
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                <dt className="sr-only">Total estimado</dt>
+                <dd className="font-condensed text-2xl font-bold tabular-nums" data-testid="np-total">
+                  {precioAR.format(total)}
+                </dd>
+                <dd className="text-muted-foreground tabular-nums">
+                  {precioAR.format(subtotal)} en productos
+                  {modalidad === "DELIVERY"
+                    ? envio == null
+                      ? " + envío (lo suma el servidor)"
+                      : envio > 0
+                        ? ` + ${precioAR.format(envio)} de envío`
+                        : " · envío sin costo"
+                    : ""}
+                </dd>
+              </div>
+              {errorForm ? (
+                <FieldError role="alert" className="text-sm">
+                  {errorForm}
+                </FieldError>
+              ) : (
+                <FieldDescription className="text-xs">
+                  Total estimado con la promo vigente. El final lo calcula el servidor al guardar.
+                </FieldDescription>
+              )}
+            </dl>
+            <div className="flex flex-none gap-2">
+              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={enviando}>
+                Cancelar
+              </Button>
+              <Button type="submit" size="lg" disabled={enviando || !menu || permitidas.length === 0}>
+                {enviando ? "Cargando…" : "Confirmar pedido"}
+              </Button>
+            </div>
           </DialogFooter>
         </form>
       </DialogContent>

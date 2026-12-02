@@ -60,6 +60,7 @@ El `webServer` de Playwright levanta el `next dev` en :3000 con el env correcto.
 | `admin-pedidos.spec.ts` | Lista + tabs + filtro por modalidad + búsqueda + drawer de detalle + stepper + avance de estado; filtro "Ayer" no muestra el pedido de hoy. |
 | `cocina-mostrador.spec.ts` | Cocina: el pedido aparece y se avanza Empezar→Listo→Entregar (y desaparece); **tiempo real** (pedido creado por API aparece sin recargar); preferencia de sonido persiste. Mostrador: el pedido aparece y la **comanda se arma al imprimir** (con `window.print` interceptado). |
 | `dashboard.spec.ts` | KPIs, últimos pedidos, stock bajo; botón de actualizar; "Ver todo" navega. |
+| `nuevo-pedido.spec.ts` | **Alta manual de pedidos**: el mostrador carga un pedido desde "Nuevo pedido" (dos unidades; delivery sin dirección no deja confirmar) y la cocina, abierta en otro navegador, lo ve entrar sin recargar; COCINA no ve el botón; ADMIN lo abre desde Pedidos. |
 
 El pedido de prueba se siembra por API (`seedPedido` en `helpers.ts`) porque el bot real necesita Meta.
 
@@ -124,3 +125,30 @@ sesiones a la vez (el token vive en `localStorage`, que es por origen). Sin clav
 | H-A6 | Baja | `GET/PUT /api/local/mi-local/bot` responden 200 en plan Básico (la simulación sí da 402). El bot no corre igual, pero se puede guardar una personalización sin tener la feature | `BotPersonalizacionController` |
 | H-A7 | Baja | El mensaje del 402 dice "Actualiza al plan…" (sin voseo) | Mensaje de `FeatureNotAvailableException` |
 | — | Nota | El login tarda unos 6 s en este entorno (stack local con poca RAM) | — |
+
+## Pruebas manuales en Chrome — 2 de diciembre de 2026 (parte C: "Nuevo pedido" desde el panel)
+
+Rama `claude/agitated-cannon-a0dba3`. Backend `dioburger_e2e` reconstruido con el arreglo de
+"Otros". Front de la rama con `next dev --webpack -p 3198`; como el backend solo acepta CORS desde
+3197 y 3000, las llamadas pasan por un proxy local (:8090 → :8080) que reescribe el `Origin`.
+Mostrador y admin en `localhost:3198`, cocina en `127.0.0.1:3198` (otra sesión). Local: Dio
+Gourmet Recoleta (Bacon Premium con promo todo el día: $15.000 en vez de $17.000).
+
+| # | Qué | Resultado |
+|---|---|---|
+| C1 | `/mostrador` como `mostrador_recoleta`: Bacon Premium (promo) + Avocado Burger con Queso Cheddar Añejo y Huevo de Campo, para retirar, efectivo, con nombre y sin teléfono | ✅ Total estimado $36.700, igual al que calculó el servidor (aviso "Pedido #3 cargado · $ 36.700"). Entra solo en cocina ("Nuevos") y en el mostrador ("En cocina"), con los extras. Comanda: precio de promo, extras con precio unitario, total y pago; sin línea de teléfono (el de relleno no se imprime) |
+| C2 | Editor del bot como `admin_recoleta`: costo de envío $2.500 | ✅ Se guarda ("Personalización guardada") |
+| C3 | `/admin/pedidos` → "Nuevo pedido": 2× Bacon Premium + Truffle Burger con Salsa Trufada, delivery, transferencia, con nombre y teléfono | ✅ Sin dirección no deja confirmar. El estimado muestra $53.500 en productos + $2.500 de envío = $56.000, igual al del servidor. Aparece en la tabla de Pedidos y en cocina sin recargar; la comanda trae teléfono, dirección, envío $2.500 y pago por transferencia |
+| C4 | Modo claro y oscuro; ventana de 1568×772 | ✅ Después de los arreglos de abajo, el diálogo entra en la ventana con el total y "Confirmar pedido" siempre a la vista. No pude probar ancho de celular (la ventana de Chrome no se achicó) |
+
+### Hallazgos (todos corregidos en la rama salvo que diga otra cosa)
+
+| # | Severidad | Qué pasa | Dónde |
+|---|---|---|---|
+| H-C1 | Media — corregido | Con 12 extras por hamburguesa la lista de cada línea estiraba el formulario y el botón "Confirmar pedido" quedaba fuera de la ventana. **Fix:** pie fijo con total y botones; los extras de cada línea se pliegan (se abre solo el del producto recién agregado y, cerrado, muestra cuáles van) | `nuevo-pedido-dialog.tsx` |
+| H-C2 | Media — corregido | El error "Cargá la dirección de entrega" quedaba abajo del área con scroll, sin verse, y seguía mostrándose después de escribir la dirección. **Fix:** el error va en el pie, el foco salta a la dirección y el error se borra al editar | `nuevo-pedido-dialog.tsx` |
+| H-C3 | Media — corregido | En modo oscuro un checkbox marcado casi no se distinguía de uno sin marcar: `dark:bg-input/30` le ganaba a `data-[state=checked]:bg-primary`. Afectaba a todos los checkbox del panel (también a los medios de pago del editor del bot y a extras por producto) | `components/ui/checkbox.tsx` |
+| H-C4 | Baja — corregido | La etiqueta "promo" en dorado (`text-primary`) sobre fondo claro tenía poco contraste. Ahora usa `text-brand-ink` | `nuevo-pedido-dialog.tsx` |
+| H-C5 | Baja | Confirma H-A5: con costo de envío, la comanda tiene dos renglones "Envío" (la dirección y el monto) | `TicketComanda` |
+| H-C6 | Baja (pendiente) | MOSTRADOR no puede leer el costo de envío (`/api/local/mi-local/bot` es solo ADMIN), así que su estimado dice "+ envío (lo suma el servidor)". Para mostrarlo habría que sumar `costoEnvio` al menú público | `MenuCompletoDTO` |
+| — | Nota | En `next dev` el diálogo se cerró una vez solo: fue una recarga completa de HMR al compilar `/cocina` en otra pestaña. No pasa con `next start` | — |
