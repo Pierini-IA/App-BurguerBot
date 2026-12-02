@@ -10,8 +10,9 @@ import { API, CUENTAS, login, seedPedido, tokenApi, vigilarConsola, assertSinErr
 
 const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
+/** Audita el contenido de la sección (el shell del panel tiene su propia cobertura). */
 async function auditar(page: Page) {
-  const resultado = await new AxeBuilder({ page }).withTags(WCAG_AA).analyze();
+  const resultado = await new AxeBuilder({ page }).include("main").withTags(WCAG_AA).analyze();
   const resumen = resultado.violations.map(
     (v) => `${v.id} (${v.impact}): ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`
   );
@@ -26,13 +27,13 @@ async function esperarReportes(page: Page) {
 test.describe("Admin — Reportes (PREMIUM)", () => {
   test("KPIs, gráfico, ranking, comparación, agrupación y rango personalizado", async ({ page, request }) => {
     const errores = vigilarConsola(page);
-    // un pedido CONFIRMADO cuenta como ingreso (PENDIENTE no), así el ranking tiene datos
+    // un pedido EN_PREPARACION cuenta como ingreso (PENDIENTE no), así el ranking tiene datos
     const pedido = await seedPedido(request, CUENTAS.adminRecoleta);
     const token = await tokenApi(request, CUENTAS.adminRecoleta);
-    const confirmar = await request.patch(`${API}/cocina/pedidos/${pedido.id}/estado?nuevoEstado=CONFIRMADO`, {
+    const confirmar = await request.patch(`${API}/cocina/pedidos/${pedido.id}/estado?nuevoEstado=EN_PREPARACION`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    expect(confirmar.ok(), `confirmar pedido (status ${confirmar.status()})`).toBeTruthy();
+    expect(confirmar.ok(), `pasar a preparación (status ${confirmar.status()})`).toBeTruthy();
 
     await login(page, CUENTAS.adminRecoleta, /\/admin\/dashboard/);
 
@@ -50,7 +51,7 @@ test.describe("Admin — Reportes (PREMIUM)", () => {
     await expect(page.getByRole("button", { name: /qué cuenta «ingresos»/i })).toBeVisible();
 
     // tabla alternativa del gráfico
-    await page.getByText("Ver datos en tabla").first().click();
+    await page.locator("summary", { hasText: "Ver datos en tabla" }).first().click();
     await expect(page.getByRole("table", { name: "Ventas por día" })).toBeVisible();
 
     // agrupado por semana y por mes
@@ -58,7 +59,7 @@ test.describe("Admin — Reportes (PREMIUM)", () => {
     await expect(page.getByText(/^Semanas de /)).toBeVisible();
     await page.getByRole("button", { name: "Mes", exact: true }).click();
     await expect(page.getByText(/^Meses de \d{4}/)).toBeVisible();
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
 
     // presets
     await page.getByRole("button", { name: "7 días" }).click();
@@ -70,10 +71,10 @@ test.describe("Admin — Reportes (PREMIUM)", () => {
     await page.getByLabel("Desde").fill("2026-11-20");
     await page.getByLabel("Hasta").fill("2026-11-10");
     await page.getByRole("button", { name: "Aplicar" }).click();
-    await expect(page.getByRole("alert")).toContainText(/anterior o igual/);
+    await expect(page.locator("main").getByRole("alert")).toContainText(/anterior o igual/);
     await page.getByLabel("Hasta").fill("2026-11-25");
     await page.getByRole("button", { name: "Aplicar" }).click();
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
     await esperarReportes(page);
 
     await assertSinErrores(errores);

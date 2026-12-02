@@ -36,7 +36,7 @@ export function TopProductos({ productos }: { productos: ProductoTop[] }) {
             const pct = Math.round((p.cantidadVendida / max) * 100);
             const share = totalUnidades ? Math.round((p.cantidadVendida / totalUnidades) * 100) : 0;
             return (
-              <li key={p.producto}>
+              <li key={p.producto} className="relative">
                 <div className="flex items-baseline justify-between gap-3 text-sm">
                   <span className="flex min-w-0 items-baseline gap-2.5">
                     <span

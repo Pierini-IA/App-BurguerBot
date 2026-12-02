@@ -49,8 +49,8 @@ export function ComparacionPeriodos({
         {actualLabel} contra {anteriorLabel}.
       </p>
 
-      <div className="mt-5 overflow-x-auto">
-        <table className="w-full min-w-[22rem] text-sm">
+      <div className="relative mt-5 overflow-x-auto">
+        <table className="relative w-full min-w-[22rem] text-sm">
           <caption className="sr-only">
             Comparación del período {actualLabel} con el período {anteriorLabel}
           </caption>

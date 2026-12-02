@@ -53,7 +53,7 @@ function fallo(clave: string, e: unknown): Resultado<never> {
 }
 
 export function ReportesView() {
-  const { planSuscripcion } = useLocal();
+  const { planSuscripcion, miLocal } = useLocal();
 
   const [preset, setPreset] = useState<PresetRango>("30d");
   const [rango, setRango] = useState<RangoFechas>(() => rangoDePreset("30d"));
@@ -153,7 +153,7 @@ export function ReportesView() {
     return (
       <>
         {header}
-        <PlanPremium planActual={planSuscripcion} />
+        <PlanPremium planActual={miLocal?.planNombre ?? planSuscripcion} />
       </>
     );
   }
@@ -363,7 +363,7 @@ function Contenido({
           {vista === "dia" ? (
             <GraficoDiario serie={serie} actualLabel={actualLabel} />
           ) : agrupado === null ? (
-            <div role="status" aria-busy="true" className="h-72 animate-pulse rounded-xl bg-muted-foreground/10 motion-reduce:animate-none sm:h-80">
+            <div role="status" aria-busy="true" className="relative h-72 animate-pulse rounded-xl bg-muted-foreground/10 motion-reduce:animate-none sm:h-80">
               <span className="sr-only">Cargando ventas…</span>
             </div>
           ) : !agrupado.ok ? (
@@ -394,7 +394,7 @@ function GraficoDiario({ serie, actualLabel }: { serie: PuntoDiario[]; actualLab
       : `Ventas por día entre ${actualLabel}: ${precioAR.format(total)} en total, contra ${precioAR.format(totalAnterior)} del período anterior. El mejor día fue el ${mejor?.etiquetaLarga} con ${precioAR.format(mejor?.ventas ?? 0)}.`;
 
   return (
-    <figure>
+    <figure className="relative">
       <figcaption className="sr-only">{resumen} El detalle día por día está en «Ver datos en tabla».</figcaption>
       {total === 0 && totalAnterior === 0 ? (
         <SinVentas />
@@ -434,7 +434,7 @@ function GraficoAgrupado({ puntos, titulo }: { puntos: PuntoAgrupado[]; titulo: 
   const total = puntos.reduce((s, p) => s + p.ventas, 0);
   const mejor = puntos.reduce<PuntoAgrupado | null>((m, p) => (p.ventas > (m?.ventas ?? 0) ? p : m), null);
   return (
-    <figure>
+    <figure className="relative">
       <figcaption className="sr-only">
         {total === 0
           ? `${titulo}: sin ventas.`
@@ -486,7 +486,7 @@ function TablaDatos({ titulo, children }: { titulo: string; children: ReactNode 
         <span className="group-open:hidden">Ver datos en tabla</span>
         <span className="hidden group-open:inline">Ocultar tabla</span>
       </summary>
-      <div className="mt-3 max-h-80 overflow-auto">
+      <div className="relative mt-3 max-h-80 overflow-auto">
         <table className="w-full text-sm [&_td]:py-1.5 [&_td]:text-right [&_td]:tabular-nums [&_th]:py-1.5 [&_th]:pr-3 [&_th]:text-left [&_th]:font-medium [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:bg-card [&_thead_th]:text-xs [&_thead_th]:text-muted-foreground [&_thead_th:not(:first-child)]:text-right [&_tr]:border-b [&_tr]:border-border/60">
           <caption className="sr-only">{titulo}</caption>
           {children}

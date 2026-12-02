@@ -4,7 +4,7 @@ import { REPORT_CARD } from "./kpi-card";
 /** Huesos de KPIs, gráfico, ranking y comparación mientras cargan los reportes. */
 export function ReportesSkeleton() {
   return (
-    <div role="status" aria-busy="true" aria-live="polite">
+    <div role="status" aria-busy="true" aria-live="polite" className="relative">
       <span className="sr-only">Cargando reportes…</span>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
