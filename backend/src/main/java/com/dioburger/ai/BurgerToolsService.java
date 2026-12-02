@@ -1,10 +1,15 @@
 package com.dioburger.ai;
 
+import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
+import com.dioburger.ai.personalizacion.PersonalizacionBotService;
 import com.dioburger.channels.support.JsonNav;
 import com.dioburger.model.dto.*;
 import com.dioburger.model.entity.ConfiguracionLocal;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.entity.Pedido;
+import com.dioburger.model.entity.Producto;
+import com.dioburger.model.enums.MedioPago;
+import com.dioburger.repository.ProductoRepository;
 import com.dioburger.service.MenuService;
 import com.dioburger.service.PedidoService;
 import com.dioburger.service.ReservaService;
@@ -13,11 +18,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Define las tools del "vertical" hamburguesería y las ejecuta llamando a los
@@ -47,17 +56,32 @@ public class BurgerToolsService {
     private final MenuService menuService;
     private final ReservaService reservaService;
     private final ObjectMapper objectMapper;
+    private final PersonalizacionBotService personalizacionBotService;
+    private final ProductoRepository productoRepository;
+
+    /** Tools que escriben en la base: en simulación (ADR-010) no persisten. */
+    public static final Set<String> TOOLS_DE_ESCRITURA =
+            Set.of("crear_pedido", "modificar_pedido", "cancelar_pedido", "crear_reserva");
 
     // ==================== Definiciones ====================
 
     public List<ToolDefinition> getDefinitions(boolean commentMode) {
+        return getDefinitions(commentMode, List.of(MedioPago.values()));
+    }
+
+    /**
+     * @param mediosPago medios de pago que acepta el local (personalización, ADR-010): son el
+     *                   enum del parámetro {@code medio_pago} de {@code crear_pedido}
+     */
+    public List<ToolDefinition> getDefinitions(boolean commentMode, List<MedioPago> mediosPago) {
         if (commentMode) {
             return List.of(definicionConsultarDisponibilidad(), definicionConsultarHorariosYUbicacion());
         }
         return List.of(
                 definicionConsultarDisponibilidad(),
                 definicionConsultarHorariosYUbicacion(),
-                definicionCrearPedido(),
+                definicionCrearPedido(mediosPago == null || mediosPago.isEmpty()
+                        ? List.of(MedioPago.values()) : mediosPago),
                 definicionModificarPedido(),
                 definicionCancelarPedido(),
                 definicionConsultarEstadoPedido(),
@@ -72,6 +96,10 @@ public class BurgerToolsService {
             Map<String, Object> args = argumentsJson == null || argumentsJson.isBlank()
                     ? Map.of()
                     : objectMapper.readValue(argumentsJson, Map.class);
+
+            if (context.simulacion() && TOOLS_DE_ESCRITURA.contains(toolName)) {
+                return simular(toolName, args, context);
+            }
 
             return switch (toolName) {
                 case "consultar_disponibilidad" -> consultarDisponibilidad(context);
@@ -120,6 +148,10 @@ public class BurgerToolsService {
         List<PedidoItemDTO> items = parseItems(args.get("items"));
         if (items.isEmpty()) {
             return errorJson("El pedido debe tener al menos un producto");
+        }
+        String errorMedio = validarMedioPago(asString(args, "medio_pago"), context);
+        if (errorMedio != null) {
+            return errorJson(errorMedio);
         }
 
         PedidoDTO dto = PedidoDTO.builder()
@@ -252,6 +284,166 @@ public class BurgerToolsService {
         ));
     }
 
+    // ==================== Simulación (ADR-010) ====================
+
+    /**
+     * Respuesta creíble para una tool de escritura sin tocar la base: valida lo que el flujo
+     * real validaría y se puede chequear sin escribir (productos del local, medio de pago,
+     * modalidad) y devuelve un resultado con la misma forma que el real.
+     */
+    private String simular(String toolName, Map<String, Object> args, ToolExecutionContext context) {
+        log.info("🧪 Simulación: la tool '{}' no persiste (local {})", toolName, context.local().getId());
+        return switch (toolName) {
+            case "crear_pedido" -> simularCrearPedido(args, context);
+            case "modificar_pedido" -> simularModificarPedido(args, context);
+            case "cancelar_pedido" -> simularCancelarPedido(args);
+            case "crear_reserva" -> simularCrearReserva(args, context);
+            default -> errorJson("Tool desconocida: " + toolName);
+        };
+    }
+
+    private String simularCrearPedido(Map<String, Object> args, ToolExecutionContext context) {
+        List<PedidoItemDTO> items = parseItems(args.get("items"));
+        if (items.isEmpty()) {
+            return errorJson("El pedido debe tener al menos un producto");
+        }
+        String errorMedio = validarMedioPago(asString(args, "medio_pago"), context);
+        if (errorMedio != null) {
+            return errorJson(errorMedio);
+        }
+        String modalidad = asString(args, "modalidad");
+        modalidad = modalidad != null ? modalidad.trim().toUpperCase(Locale.ROOT) : null;
+        if (!"DELIVERY".equals(modalidad) && !"RETIRAR".equals(modalidad)) {
+            return errorJson("Modalidad inválida: usá DELIVERY o RETIRAR");
+        }
+        ConfiguracionLocal config = context.local().getConfiguracion();
+        if ("DELIVERY".equals(modalidad)) {
+            if (config != null && !Boolean.TRUE.equals(config.getPermiteDelivery())) {
+                return errorJson("El local no hace delivery");
+            }
+            String direccion = asString(args, "direccion_envio");
+            if (direccion == null || direccion.isBlank()) {
+                return errorJson("Falta la dirección de envío para un pedido DELIVERY");
+            }
+        }
+
+        BigDecimal total = calcularTotalSimulado(items, context);
+        if (total == null) {
+            return errorJson("Algún producto no existe en el menú del local o está agotado");
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pedidoId", idSimulado(context, "pedido"));
+        out.put("estado", "PENDIENTE");
+        out.put("total", total);
+        out.put("modalidad", modalidad);
+        BigDecimal costoEnvio = personalizacion(context).getNegocio().getCostoEnvio();
+        if ("DELIVERY".equals(modalidad) && costoEnvio != null) {
+            out.put("costoEnvio", costoEnvio);
+        }
+        return toJson(out);
+    }
+
+    private String simularModificarPedido(Map<String, Object> args, ToolExecutionContext context) {
+        Long pedidoId = asLong(args, "pedido_id");
+        if (pedidoId == null) {
+            return errorJson("Falta pedido_id");
+        }
+        List<PedidoItemDTO> items = parseItems(args.get("items"));
+        if (items.isEmpty()) {
+            return errorJson("El pedido debe tener al menos un producto");
+        }
+        BigDecimal total = calcularTotalSimulado(items, context);
+        if (total == null) {
+            return errorJson("Algún producto no existe en el menú del local o está agotado");
+        }
+        return toJson(Map.of("pedidoId", pedidoId, "estado", "PENDIENTE", "total", total));
+    }
+
+    private String simularCancelarPedido(Map<String, Object> args) {
+        Long pedidoId = asLong(args, "pedido_id");
+        if (pedidoId == null) {
+            return errorJson("Falta pedido_id");
+        }
+        return toJson(Map.of("pedidoId", pedidoId, "estado", "CANCELADO"));
+    }
+
+    private String simularCrearReserva(Map<String, Object> args, ToolExecutionContext context) {
+        ConfiguracionLocal config = context.local().getConfiguracion();
+        if (config != null && !Boolean.TRUE.equals(config.getPermiteReservas())) {
+            return errorJson("El local no toma reservas");
+        }
+        String horaReservaStr = asString(args, "hora_reserva");
+        if (horaReservaStr == null) {
+            return errorJson("Falta hora_reserva (formato yyyy-MM-dd'T'HH:mm:ss)");
+        }
+        LocalDateTime hora;
+        try {
+            hora = LocalDateTime.parse(horaReservaStr, ISO_DATETIME);
+        } catch (Exception e) {
+            return errorJson("hora_reserva inválida (formato yyyy-MM-dd'T'HH:mm:ss)");
+        }
+        Integer numeroPersonas = asInteger(args, "numero_personas");
+        if (numeroPersonas == null || numeroPersonas <= 0) {
+            return errorJson("Falta numero_personas (debe ser mayor a 0)");
+        }
+        return toJson(Map.of(
+                "reservaId", idSimulado(context, "reserva"),
+                "estado", "CONFIRMADA",
+                "numeroPersonas", numeroPersonas,
+                "horaReserva", hora.format(ISO_DATETIME)
+        ));
+    }
+
+    /** Suma precio × cantidad con los productos reales del local; null si alguno no vale. */
+    private BigDecimal calcularTotalSimulado(List<PedidoItemDTO> items, ToolExecutionContext context) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (PedidoItemDTO item : items) {
+            if (item.getProductoId() == null || item.getCantidad() == null || item.getCantidad() <= 0) {
+                return null;
+            }
+            Producto producto = productoRepository.findByIdAndLocal(item.getProductoId(), context.local()).orElse(null);
+            if (producto == null || Boolean.TRUE.equals(producto.getEstaAgotado()) || producto.getPrecio() == null) {
+                return null;
+            }
+            total = total.add(producto.getPrecio().multiply(BigDecimal.valueOf(item.getCantidad())));
+        }
+        return total;
+    }
+
+    /** Id numérico estable por mensaje (el modelo puede usarlo para modificar o cancelar después). */
+    private long idSimulado(ToolExecutionContext context, String tipo) {
+        String seed = (context.requestSeed() != null ? context.requestSeed() : "sim") + ":" + tipo;
+        return 90_000L + Math.floorMod(seed.hashCode(), 10_000);
+    }
+
+    // ==================== Medios de pago configurables (ADR-010) ====================
+
+    private PersonalizacionBotDTO personalizacion(ToolExecutionContext context) {
+        return context.personalizacion() != null
+                ? context.personalizacion().conDefaults()
+                : personalizacionBotService.obtener(context.local());
+    }
+
+    /** null si el medio es válido y el local lo acepta; si no, el error para el modelo. */
+    private String validarMedioPago(String medio, ToolExecutionContext context) {
+        if (medio == null || medio.isBlank()) {
+            return "Falta medio_pago";
+        }
+        MedioPago medioPago;
+        try {
+            medioPago = MedioPago.valueOf(medio.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            return "Medio de pago inválido: " + medio;
+        }
+        List<MedioPago> aceptados = personalizacion(context).getNegocio().getMediosPago();
+        if (!aceptados.contains(medioPago)) {
+            return "El local no acepta " + medioPago.name() + ". Medios aceptados: "
+                    + aceptados.stream().map(Enum::name).toList();
+        }
+        return null;
+    }
+
     // ==================== Helpers de parseo ====================
 
     private List<PedidoItemDTO> parseItems(Object rawItems) {
@@ -311,7 +503,7 @@ public class BurgerToolsService {
     private ToolDefinition definicionConsultarDisponibilidad() {
         return new ToolDefinition(
                 "consultar_disponibilidad",
-                "Consulta qué hamburguesas están disponibles ahora mismo según el stock de ingredientes.",
+                "Consulta qué productos del menú están disponibles ahora mismo según el stock de ingredientes.",
                 Map.of("type", "object", "properties", Map.of(), "required", List.of())
         );
     }
@@ -324,7 +516,7 @@ public class BurgerToolsService {
         );
     }
 
-    private ToolDefinition definicionCrearPedido() {
+    private ToolDefinition definicionCrearPedido(List<MedioPago> mediosPago) {
         Map<String, Object> itemSchema = Map.of(
                 "type", "object",
                 "properties", Map.of(
@@ -340,7 +532,7 @@ public class BurgerToolsService {
                 "modalidad", Map.of("type", "string", "enum", List.of("DELIVERY", "RETIRAR")),
                 "direccion_envio", Map.of("type", "string", "description", "Obligatoria si modalidad es DELIVERY"),
                 "medio_pago", Map.of("type", "string", "enum",
-                        List.of("EFECTIVO", "TRANSFERENCIA", "TARJETA_DEBITO", "TARJETA_CREDITO", "QR")),
+                        mediosPago.stream().map(Enum::name).toList()),
                 "items", Map.of("type", "array", "items", itemSchema),
                 "hora_pedido", Map.of("type", "string", "description", "Hora deseada, formato HH:mm (opcional)")
         );

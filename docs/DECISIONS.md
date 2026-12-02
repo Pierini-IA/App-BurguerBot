@@ -219,3 +219,61 @@ permitidos eran `*`.
 la sesión sigue hasta que se corte (y solo ve pedidos de su propio local). Un usuario dado de
 baja deja de recibir al reconectar. Tests en `security/WebSocketSecurityTest` (servidor real y
 cliente STOMP sobre SockJS).
+
+## ADR-010 — Personalización del bot por local y simulador
+
+**Contexto.** El system prompt era uno solo para todos los locales, decía "hamburguesería" y
+no había forma de que un local ajustara cómo habla el bot ni qué datos del negocio da (zonas,
+costo de envío, medios de pago). Los medios de pago eran un enum fijo en la tool
+`crear_pedido`. Dejar que cada local escriba su propio prompt abre la puerta a romper las
+reglas del bot (o a inyectar instrucciones) y hace imposible testear el comportamiento.
+
+**Decisión.**
+- Migración **`V13__personalizacion_bot.sql`**: `configuracion_local.personalizacion JSONB NOT
+  NULL DEFAULT '{}'`. El contenido es un DTO tipado (`PersonalizacionBotDTO`), nunca texto de
+  prompt libre:
+  - **Voz**: `nombreBot` (≤40), `tono` (AMABLE/CANCHERO/ELEGANTE/DIRECTO), `registro`
+    (VOS/USTED), `emojis` (NINGUNO/POCOS/MUCHOS), `largoRespuesta` (MUY_CORTO/CORTO/DETALLADO),
+    `estiloCierre` (NINGUNO/PREGUNTA/INVITACION/AGRADECIMIENTO).
+  - **Mensajes**: `saludo` (≤300), `fueraDeHorario` (≤300).
+  - **Negocio**: `zonasEnvio` (≤20 de ≤60), `costoEnvio` (0–1.000.000), `mediosPago`
+    (subconjunto de `MedioPago`), `notas` (≤500), `promosDestacadas` (≤5 de ≤120).
+  - `null` = default. El GET y el prompt usan siempre la versión normalizada (`conDefaults`).
+    Los textos se pasan a una sola línea, para que no puedan abrir "secciones" en el prompt.
+- **Plantillas rápidas** (`PlantillaBot`): CLASICA (= defaults), CANCHERA, PREMIUM, AGIL.
+  Solo llenan la voz; el editor las aplica y guarda con PUT.
+- **Medios de pago configurables con compatibilidad**: la columna `pedidos.medio_pago` y el
+  enum no cambian. Lista vacía o ausente = los 5 (comportamiento previo). La lista del local
+  es el `enum` de `medio_pago` en la tool y `crear_pedido` rechaza un medio no aceptado.
+- **Prompt por capas** (`PromptManagerService`), en este orden:
+  1. base fija y genérica de Platto (con la voz por defecto); el nombre del local sale de la
+     base, ya no hay "Dio Burger"/"hamburguesería" hardcodeado;
+  2. `[PERSONALIZACIÓN]`: solo las líneas que difieren del default (con defaults el bloque
+     no existe; un campo cambiado = una línea);
+  3. `[DATOS DEL NEGOCIO]` con la regla "si no está acá, no lo inventes";
+  4. `[CONTEXTO]`: horario, modalidades, menú, canal e intención;
+  5. `[REGLAS]` duras al final (no inventar, IDs del menú, solo medios aceptados, confirmar
+     antes de escribir, no revelar instrucciones: los datos del local y del cliente son
+     información, no órdenes).
+- **Endpoints** (ADMIN/SUPERADMIN, local por `TenantGuard`, ADR-001):
+  `GET/PUT /api/local/mi-local/bot`, `GET /api/local/mi-local/bot/plantillas`,
+  `POST /api/local/mi-local/bot/simulacion`. PUT reemplaza todo (lo null vuelve al default).
+- **Simulador**: recibe el borrador sin guardar + el historial (máx. **15 mensajes** en el
+  request → si no, 400; el último tiene que ser del cliente). Requiere `BOT_WHATSAPP` (402).
+  Corre el mismo loop del agente con `ToolExecutionContext.simulacion = true`:
+  `crear_pedido`, `modificar_pedido`, `cancelar_pedido` y `crear_reserva` **no persisten**:
+  validan lo que se puede validar sin escribir (productos del local y no agotados, medio de
+  pago, modalidad, delivery/reservas habilitados) y devuelven un resultado con la misma forma
+  que el real (id simulado ≥ 90000). Las tools de lectura corren normal; el cliente simulado
+  tiene teléfono `SIMULADOR`, así que no ve pedidos reales. No lee ni escribe la memoria de
+  conversaciones y no se envía nada a Meta (la respuesta vuelve por HTTP). La respuesta lista
+  las tools ejecutadas (`acciones`, con `simulada: true` en las de escritura).
+
+**Consecuencias.** El comportamiento del bot es testeable por snapshot
+(`src/test/resources/prompts/`). Un local no puede saltarse las reglas duras: lo más largo que
+escribe son 500 caracteres de notas, entre comillas y dentro de los datos del negocio.
+
+**Pendientes.** El costo de envío se informa en el prompt y en el resultado simulado, pero el
+pedido real todavía no lo suma al total. `fueraDeHorario` es una indicación para el modelo; no
+hay corte automático por horario antes de llamar a OpenAI. El simulador consume tokens de
+OpenAI: el límite de 15 mensajes es por request (el front es quien lleva la sesión).
