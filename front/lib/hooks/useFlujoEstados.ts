@@ -9,7 +9,7 @@
  * evento `/topic/pedidos/{tel}/estados` por WebSocket (`invalidarFlujoEstados`).
  */
 
-import { useEffect, useReducer } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { estadosApi } from "@/lib/api/estados";
 import { FLUJO_CLASICO } from "@/lib/pedidos/flujo";
 import { useLocalOpcional } from "@/lib/context/LocalContext";
@@ -67,15 +67,20 @@ export function useFlujoEstados(telefonoLocal?: string | null): FlujoEstados {
   const local = useLocalOpcional();
   const telefono = telefonoLocal ?? local?.telefonoLocal ?? null;
   const key = clave(telefono);
-  const [, forzar] = useReducer((x: number) => x + 1, 0);
 
   useEffect(() => {
-    oyentes.add(forzar);
     if (!cache.has(key)) cargar(telefono);
-    return () => {
-      oyentes.delete(forzar);
-    };
   }, [key, telefono]);
 
-  return cache.get(key) ?? FLUJO_CLASICO;
+  // useSyncExternalStore y no "leer la caché + forzar un render": con React Compiler activado
+  // (next.config.ts) el `cache.get(key)` del render se memoizaba por `key` y la pantalla se
+  // quedaba con Clásico aunque el flujo del local ya hubiera llegado.
+  const suscribir = useCallback((avisarCambio: () => void) => {
+    oyentes.add(avisarCambio);
+    return () => {
+      oyentes.delete(avisarCambio);
+    };
+  }, []);
+  const leer = useCallback(() => cache.get(key) ?? FLUJO_CLASICO, [key]);
+  return useSyncExternalStore(suscribir, leer, () => FLUJO_CLASICO);
 }
