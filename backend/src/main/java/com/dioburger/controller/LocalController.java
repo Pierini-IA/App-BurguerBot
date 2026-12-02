@@ -463,6 +463,7 @@ public class LocalController extends BaseController {
      * @return configuración del local
      */
     @GetMapping("/mi-local/configuracion")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPERADMIN')")
     public ResponseEntity<ConfiguracionLocalDTO> obtenerMiConfiguracion(Authentication authentication) {
         ConfiguracionLocal config = configuracionDelUsuario(authentication.getName());
         return ResponseEntity.ok(aDTO(config));
@@ -481,7 +482,7 @@ public class LocalController extends BaseController {
     @PreAuthorize("hasRole('ADMIN') or hasRole('SUPERADMIN')")
     public ResponseEntity<ConfiguracionLocalDTO> actualizarMiConfiguracion(
             Authentication authentication,
-            @RequestBody ConfiguracionLocalDTO dto) {
+            @Valid @RequestBody ConfiguracionLocalDTO dto) {
 
         String username = authentication.getName();
         Usuario usuario = usuarioRepository.findByUsername(username)
@@ -528,6 +529,7 @@ public class LocalController extends BaseController {
                 .permiteTakeAway(c.getPermiteTakeAway())
                 .permiteReservas(c.getPermiteReservas())
                 .impresionActiva(c.getImpresionActiva())
+                .botActivo(c.getBotActivo())
                 .urlWebhookImpresora(c.getUrlWebhookImpresora())
                 .urlWebhookNotificaciones(c.getUrlWebhookNotificaciones())
                 .urlWebhookAsignacionDelivery(c.getUrlWebhookAsignacionDelivery())
@@ -554,6 +556,7 @@ public class LocalController extends BaseController {
         if (d.getPermiteTakeAway() != null) c.setPermiteTakeAway(d.getPermiteTakeAway());
         if (d.getPermiteReservas() != null) c.setPermiteReservas(d.getPermiteReservas());
         if (d.getImpresionActiva() != null) c.setImpresionActiva(d.getImpresionActiva());
+        if (d.getBotActivo() != null) c.setBotActivo(d.getBotActivo());
         if (d.getUrlWebhookImpresora() != null) c.setUrlWebhookImpresora(emptyToNull(d.getUrlWebhookImpresora()));
         if (d.getUrlWebhookNotificaciones() != null) c.setUrlWebhookNotificaciones(emptyToNull(d.getUrlWebhookNotificaciones()));
         if (d.getUrlWebhookAsignacionDelivery() != null) c.setUrlWebhookAsignacionDelivery(emptyToNull(d.getUrlWebhookAsignacionDelivery()));

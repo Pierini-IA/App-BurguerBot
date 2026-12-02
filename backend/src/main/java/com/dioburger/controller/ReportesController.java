@@ -1,7 +1,6 @@
 package com.dioburger.controller;
 
 import com.dioburger.model.dto.ReporteVentasDTO;
-import com.dioburger.model.entity.Local;
 import com.dioburger.model.enums.Feature;
 import com.dioburger.security.RequiresFeature;
 import com.dioburger.service.ReportesService;
@@ -65,9 +64,8 @@ public class ReportesController extends BaseController {
         log.info("📊 GET /api/reportes/ventas/diarias - Local: {}, Rango: {} a {}", 
                 telefonoLocal, fechaInicio, fechaFin);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = obtenerLocal(telefonoLocal);
+        // El plan ya lo validó @RequiresFeature; acá se fija el local del tenant (ADR-001).
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono();
 
         List<ReporteVentasDTO> reporte = reportesService.obtenerVentasDiarias(
                 telefonoLocal, fechaInicio, fechaFin
@@ -103,9 +101,8 @@ public class ReportesController extends BaseController {
         log.info("📊 GET /api/reportes/ventas/semanales - Local: {}, Mes: {}/{}", 
                 telefonoLocal, mes, año);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = obtenerLocal(telefonoLocal);
+        // El plan ya lo validó @RequiresFeature; acá se fija el local del tenant (ADR-001).
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono();
 
         List<ReporteVentasDTO> reporte = reportesService.obtenerVentasSemanales(
                 telefonoLocal, año, mes
@@ -137,9 +134,8 @@ public class ReportesController extends BaseController {
         log.info("📊 GET /api/reportes/ventas/mensuales - Local: {}, Año: {}", 
                 telefonoLocal, año);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = obtenerLocal(telefonoLocal);
+        // El plan ya lo validó @RequiresFeature; acá se fija el local del tenant (ADR-001).
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono();
 
         List<ReporteVentasDTO> reporte = reportesService.obtenerVentasMensuales(
                 telefonoLocal, año
@@ -179,9 +175,8 @@ public class ReportesController extends BaseController {
         log.info("📊 GET /api/reportes/productos/top - Local: {}, Top: {}", 
                 telefonoLocal, limit);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = obtenerLocal(telefonoLocal);
+        // El plan ya lo validó @RequiresFeature; acá se fija el local del tenant (ADR-001).
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono();
 
         List<Map<String, Object>> reporte = reportesService.obtenerProductosTopVentas(
                 telefonoLocal, fechaInicio, fechaFin, limit
@@ -216,9 +211,8 @@ public class ReportesController extends BaseController {
     ) {
         log.info("📊 GET /api/reportes/dashboard - Local: {}", telefonoLocal);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = obtenerLocal(telefonoLocal);
+        // El plan ya lo validó @RequiresFeature; acá se fija el local del tenant (ADR-001).
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono();
 
         Map<String, Object> dashboard = reportesService.obtenerDashboard(
                 telefonoLocal, fechaInicio, fechaFin
@@ -261,9 +255,8 @@ public class ReportesController extends BaseController {
     ) {
         log.info("📊 GET /api/reportes/ventas/comparacion - Local: {}", telefonoLocal);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = obtenerLocal(telefonoLocal);
+        // El plan ya lo validó @RequiresFeature; acá se fija el local del tenant (ADR-001).
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono();
 
         Map<String, Object> comparacion = reportesService.compararPeriodos(
                 telefonoLocal, 

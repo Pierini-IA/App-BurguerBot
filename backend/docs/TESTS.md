@@ -1,6 +1,6 @@
 # Testing del backend
 
-Última corrida verificada: **2026-12-01 — 370 tests, 0 fallos** (`mvn test`).
+Última corrida verificada: **2026-12-02 — 400 tests, 0 fallos** (`mvn test`).
 
 ## Cómo correr
 
@@ -29,14 +29,15 @@ Postgres real.
 | Capa | Tests | Tipo |
 |---|---|---|
 | L1 Auth, roles y tenancy | `security/TenantIsolationTest` (cross-tenant: 403 por teléfono ajeno, 404 por id ajeno, el recurso no cambia; roles COCINA/MOSTRADOR; superadmin; sin exposición de password) · `security/LoginAttemptServiceTest` · `controller/AuthControllerTest` | integración + unitario |
-| L2 Planes y features | `aspect/PlanValidationAspectTest` · `integration/PlanValidationIntegrationTest` · `service/PlanServiceTest` | unitario + integración |
+| L2 Planes y features | `security/PlanGatingTest` (gating sobre controllers reales: 402 por plan o vencimiento, API key del bot) · `aspect/PlanValidationAspectTest` · `integration/PlanValidationIntegrationTest` · `service/PlanServiceTest` | unitario + integración |
 | L3 Menú | `controller/AdminControllerTest` · `service/MenuServiceTest` · `service/CatalogoServiceTest` · `service/PromocionServiceTest` · `mapper/ProductoMapperTest` | unitario (repos mockeados) |
 | L4 Stock | `service/StockServiceTest` | unitario |
 | L5 Pedidos | `service/PedidoServiceTest` · `dto/Pedido*Test` · `mapper/PedidoMapperTest` | unitario |
 | L6 Cocina / tiempo real | `controller/CocinaControllerTest` · `service/WebSocketServiceTest` | unitario |
 | L7 Reservas | `service/ReservaServiceTest` · `mapper/ReservaMapperTest` | unitario |
 | L8 Reportes | `service/ReportesServiceTest` | unitario |
-| L9 Configuración | `controller/LocalControllerMiLocalTest` | integración (repos mockeados) |
+| L9 Configuración | `security/ConfiguracionLocalTest` (solo ADMIN, validación, bot on/off) · `controller/LocalControllerMiLocalTest` | integración |
+| L10 Bot y canales | `channels/MetaWebhookSecurityTest` (firma, dedupe, plan, bot pausado) · `MetaSignatureVerifierTest` · `MensajesProcesadosTest` | integración + unitario |
 | Otros | `service/HorarioServiceTest` · `LocalServiceTest` · `PrinterServiceTest` · `Webhook*Test` · `PingControllerTest` | unitario |
 
 ## Convenciones
@@ -50,7 +51,7 @@ Postgres real.
 
 ## Huecos conocidos (pendientes del plan)
 
-- Sin tests: `ai/` (agente, prompt, tools), `channels/` (adapters de Meta), `MetaWebhookController`,
-  `BotController`, `SuperAdminController`, `ReportesController`, auth del WebSocket.
+- Sin tests: `ai/` (agente, prompt, tools), parseo de los adapters de Meta con payloads reales,
+  endpoints funcionales de `BotController`, `SuperAdminController`, auth del WebSocket.
 - Sin tests de concurrencia de stock (L4) ni de la máquina de estados de pedidos (L5).
 - Front: sin tests unitarios; los E2E de Playwright no corren en CI todavía.

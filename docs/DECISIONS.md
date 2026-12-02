@@ -59,3 +59,32 @@ constraint, no requiere migración). Permisos:
 - MOSTRADOR: ve pedidos activos; imprime; pasa a EN_CAMINO y ENTREGADO.
 - ADMIN: todo lo anterior más gestión.
 La tabla completa de transiciones por rol se fija en la capa L5 (máquina de estados).
+
+## ADR-005 — Entradas del bot autenticadas
+
+**Contexto.** `/api/bot/**` era público (crear o cancelar pedidos de cualquier local) y el
+webhook de Meta aceptaba cualquier POST. Meta además reintenta eventos, así que el bot podía
+responder dos veces o duplicar un pedido.
+
+**Decisión.**
+- `/api/bot/**` exige el header `X-Bot-Api-Key` = `BOT_API_KEY`. Sin key configurada, la API
+  queda cerrada (nunca abierta por defecto). El front no la usa.
+- El webhook de Meta valida `X-Hub-Signature-256` (HMAC-SHA256 del body crudo con
+  `META_APP_SECRET`) antes de parsear o tocar la base. Sin secret se rechaza todo;
+  `META_VERIFY_SIGNATURE=false` solo para desarrollo local.
+- Dedupe en memoria por `(canal, id de mensaje)` durante 24 h. Una sola instancia; con varias,
+  pasar a Redis o a una tabla con índice único.
+- Si el local no existe, no tiene el bot en su plan o lo tiene pausado, el webhook responde
+  200 igual (si no, Meta reintenta durante horas) y no procesa.
+- `DRY_RUN_META_SEND` se evalúa antes que las credenciales, para que la demo funcione sin
+  cargar tokens.
+
+## ADR-006 — Gating por plan resuelto desde el tenant
+
+**Contexto.** `@RequiresFeature` buscaba un argumento `Local` que ningún controller recibía:
+todos esos endpoints daban 500. Un plan vencido también daba 500.
+
+**Decisión.** El aspecto resuelve el local igual que el controller: argumento `Local`, o el
+parámetro `telefonoLocal` (con usuario autenticado vía `TenantGuard`; sin usuario, por
+teléfono). Feature fuera del plan o plan vencido/inactivo → **402**. Los locales demo ya no
+traen fecha de vencimiento fija en el seed (se vencían solas con el calendario).

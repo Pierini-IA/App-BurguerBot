@@ -140,6 +140,13 @@ public class ConfiguracionLocal {
     private Boolean impresionActiva = false;
 
     /**
+     * Interruptor del bot: si está en {@code false} el bot no responde mensajes ni comentarios.
+     */
+    @Column(name = "bot_activo", nullable = false)
+    @Builder.Default
+    private Boolean botActivo = true;
+
+    /**
      * URL del webhook de la impresora para envío de tickets.
      */
     @Column(length = 500)

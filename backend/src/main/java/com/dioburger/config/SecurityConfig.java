@@ -1,5 +1,6 @@
 package com.dioburger.config;
 
+import com.dioburger.security.BotApiKeyFilter;
 import com.dioburger.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpMethod;
@@ -30,7 +31,7 @@ import java.util.Arrays;
  * 
  * Seguridad por endpoint:
  * - /api/auth/** - Público (login)
- * - /api/bot/** - Público (API genérica de bot, uso interno/testing)
+ * - /api/bot/** - Requiere header X-Bot-Api-Key (BOT_API_KEY), ver BotApiKeyFilter
  * - /api/webhooks/meta/** - Público (webhooks de Meta: WhatsApp, comentarios IG/FB)
  * - /api/admin/** - Solo ROLE_ADMIN
  * - /api/cocina/** - ROLE_ADMIN, ROLE_COCINA, ROLE_MOSTRADOR o ROLE_SUPERADMIN
@@ -56,6 +57,10 @@ public class SecurityConfig {
     @org.springframework.beans.factory.annotation.Value(
             "${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}")
     private String corsAllowedOrigins;
+
+    /** API key de /api/bot/** (vacía = API del bot cerrada). */
+    @org.springframework.beans.factory.annotation.Value("${app.bot.api-key:}")
+    private String botApiKey;
 
     /**
      * Configura la cadena de filtros de seguridad.
@@ -114,7 +119,9 @@ public class SecurityConfig {
                 
                 // Agregar el filtro JWT antes del filtro de autenticación estándar
                 .authenticationProvider(authenticationProvider())
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                // /api/bot/** queda permitAll para el JWT, pero exige X-Bot-Api-Key
+                .addFilterBefore(new BotApiKeyFilter(botApiKey), JwtAuthenticationFilter.class);
 
         return http.build();
     }

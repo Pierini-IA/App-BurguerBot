@@ -107,13 +107,14 @@ public class WhatsAppAdapter implements ChannelAdapter {
 
     @Override
     public void send(String to, String responseText, ConfiguracionLocal config) {
-        if (config == null || config.getWaPhoneId() == null || config.getWaAccessToken() == null) {
-            log.error("❌ Local sin credenciales de WhatsApp configuradas (waPhoneId/waAccessToken)");
+        // Dry-run primero: la demo funciona aunque el local no tenga credenciales cargadas.
+        if (dryRunSend) {
+            log.info("[DRY_RUN] WhatsApp -> {}: {}", to, responseText);
             return;
         }
 
-        if (dryRunSend) {
-            log.info("[DRY_RUN] WhatsApp -> {}: {}", to, responseText);
+        if (config == null || config.getWaPhoneId() == null || config.getWaAccessToken() == null) {
+            log.error("❌ Local sin credenciales de WhatsApp configuradas (waPhoneId/waAccessToken)");
             return;
         }
 

@@ -187,6 +187,49 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Errores del cliente que Spring lanza antes de llegar al controller: body ilegible,
+     * Content-Type no soportado, parámetro faltante o de tipo incorrecto. Son 4xx, no 500.
+     */
+    @ExceptionHandler({
+            org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class
+    })
+    public ResponseEntity<ErrorResponse> handleRequestMalformado(Exception ex) {
+        log.warn("Request mal formado: {}", ex.getMessage());
+        return error(HttpStatus.BAD_REQUEST, "Bad Request", "El request es inválido o le faltan datos");
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMediaType(org.springframework.web.HttpMediaTypeNotSupportedException ex) {
+        return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", ex.getMessage());
+    }
+
+    private static ResponseEntity<ErrorResponse> error(HttpStatus status, String error, String mensaje) {
+        return ResponseEntity.status(status).body(ErrorResponse.builder()
+                .timestamp(LocalDateTime.now())
+                .status(status.value())
+                .error(error)
+                .message(mensaje)
+                .build());
+    }
+
+    /**
+     * Plan inactivo o vencido: mismo 402 que una feature fuera del plan.
+     */
+    @ExceptionHandler(PlanInactivoException.class)
+    public ResponseEntity<ErrorResponse> handlePlanInactivo(PlanInactivoException ex) {
+        log.warn("🔒 Plan inactivo: {}", ex.getMessage());
+        ErrorResponse error = ErrorResponse.builder()
+                .timestamp(LocalDateTime.now())
+                .status(HttpStatus.PAYMENT_REQUIRED.value())
+                .error("Plan Inactive")
+                .message(ex.getMessage())
+                .build();
+        return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(error);
+    }
+
+    /**
      * Maneja excepciones de feature no disponible en el plan.
      */
     @ExceptionHandler(FeatureNotAvailableException.class)

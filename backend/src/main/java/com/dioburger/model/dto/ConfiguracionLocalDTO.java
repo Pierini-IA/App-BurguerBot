@@ -1,5 +1,8 @@
 package com.dioburger.model.dto;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -32,12 +35,17 @@ public class ConfiguracionLocalDTO {
     // === Horarios e intervalos ===
     private LocalTime horaApertura;
     private LocalTime horaCierre;
+    @Min(5) @Max(240)
     private Integer intervaloMinutosPedidos;
+    @Min(1) @Max(1000)
     private Integer maxPedidosPorIntervalo;
     private LocalTime horaAperturaReservas;
     private LocalTime horaCierreReservas;
+    @Min(5) @Max(240)
     private Integer intervaloMinutosReservas;
+    @Min(1) @Max(1000)
     private Integer maxReservasPorIntervalo;
+    @Min(0) @Max(1440)
     private Integer minutosAnticipacionCancelacion;
 
     // === Modalidades ===
@@ -47,17 +55,28 @@ public class ConfiguracionLocalDTO {
 
     // === Impresión y webhooks ===
     private Boolean impresionActiva;
+
+    /** Interruptor del bot (pausado = no responde). */
+    private Boolean botActivo;
+    @Size(max = 500)
     private String urlWebhookImpresora;
+    @Size(max = 500)
     private String urlWebhookNotificaciones;
+    @Size(max = 500)
     private String urlWebhookAsignacionDelivery;
 
     // === Meta: datos no secretos ===
+    @Size(max = 100)
     private String waPhoneId;
+    @Size(max = 100)
     private String fbPageId;
 
     // === Meta: secretos (solo escritura; vacío = no cambiar) ===
+    @Size(max = 500)
     private String waAccessToken;
+    @Size(max = 500)
     private String igToken;
+    @Size(max = 500)
     private String fbPageAccessToken;
 
     // === Meta: flags de solo lectura (se ignoran en el PUT) ===

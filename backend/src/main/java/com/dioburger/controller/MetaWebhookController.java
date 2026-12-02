@@ -6,13 +6,20 @@ import com.dioburger.ai.MessageBufferService;
 import com.dioburger.channels.ChannelAdapter;
 import com.dioburger.channels.ChannelName;
 import com.dioburger.channels.ChannelRegistryService;
+import com.dioburger.channels.MensajesProcesados;
+import com.dioburger.channels.MetaSignatureVerifier;
 import com.dioburger.channels.NormalizedMessage;
 import com.dioburger.channels.PostContext;
+import com.dioburger.exception.FeatureNotAvailableException;
+import com.dioburger.exception.NotFoundException;
+import com.dioburger.exception.PlanInactivoException;
 import com.dioburger.model.entity.ConfiguracionLocal;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.enums.Feature;
 import com.dioburger.service.LocalService;
 import com.dioburger.service.PlanService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,6 +38,9 @@ import java.util.concurrent.Executor;
  * Endpoint: /api/webhooks/meta/{canal}/{telefonoLocal}
  * canal = "whatsapp" | "instagram-comment" | "facebook-comment"
  *
+ * Seguridad: cada POST debe traer {@code X-Hub-Signature-256} válido (App Secret de Meta,
+ * {@code META_APP_SECRET}); los eventos repetidos se descartan por id de mensaje.
+ *
  * @author Dio Burger Team
  * @version 1.0.0
  */
@@ -46,6 +56,9 @@ public class MetaWebhookController {
     private final PlanService planService;
     private final GeminiImageAnalysisService geminiImageAnalysisService;
     private final Executor metaTaskExecutor;
+    private final MetaSignatureVerifier signatureVerifier;
+    private final MensajesProcesados mensajesProcesados;
+    private final ObjectMapper objectMapper;
 
     @Value("${app.meta.webhook-verify-token:}")
     private String verifyToken;
@@ -60,7 +73,10 @@ public class MetaWebhookController {
             MessageBufferService messageBufferService,
             PlanService planService,
             GeminiImageAnalysisService geminiImageAnalysisService,
-            @Qualifier("metaTaskExecutor") Executor metaTaskExecutor) {
+            @Qualifier("metaTaskExecutor") Executor metaTaskExecutor,
+            MetaSignatureVerifier signatureVerifier,
+            MensajesProcesados mensajesProcesados,
+            ObjectMapper objectMapper) {
         this.localService = localService;
         this.channelRegistry = channelRegistry;
         this.agentEngineService = agentEngineService;
@@ -68,6 +84,9 @@ public class MetaWebhookController {
         this.planService = planService;
         this.geminiImageAnalysisService = geminiImageAnalysisService;
         this.metaTaskExecutor = metaTaskExecutor;
+        this.signatureVerifier = signatureVerifier;
+        this.mensajesProcesados = mensajesProcesados;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -98,8 +117,16 @@ public class MetaWebhookController {
     public ResponseEntity<Void> recibir(
             @PathVariable String canal,
             @PathVariable String telefonoLocal,
-            @RequestBody(required = false) Map<String, Object> payload) {
+            @RequestHeader(value = "X-Hub-Signature-256", required = false) String firma,
+            @RequestBody(required = false) byte[] body) {
 
+        // La firma se valida sobre el body crudo, antes de parsear o tocar la base.
+        if (!signatureVerifier.esValida(body, firma)) {
+            log.warn("❌ Webhook de Meta con firma inválida o ausente (canal={}, local={})", canal, telefonoLocal);
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        Map<String, Object> payload = parsear(body);
         if (payload == null) {
             return ResponseEntity.ok().build();
         }
@@ -112,18 +139,34 @@ public class MetaWebhookController {
             return ResponseEntity.ok().build();
         }
 
-        // Fetch join de la configuración: el procesamiento sigue en un hilo en segundo plano
-        // (buffer de WhatsApp o executor de comentarios) donde ya no hay sesión de Hibernate.
-        Local local = localService.buscarPorTelefonoConConfiguracion(telefonoLocal);
-
         boolean isComment = channelName != ChannelName.WHATSAPP;
-        planService.validarAccesoFeature(local, isComment ? Feature.BOT_COMMENTS_META : Feature.BOT_WHATSAPP);
+        Local local;
+        try {
+            // Fetch join de la configuración: el procesamiento sigue en un hilo en segundo plano
+            // (buffer de WhatsApp o executor de comentarios) donde ya no hay sesión de Hibernate.
+            local = localService.buscarPorTelefonoConConfiguracion(telefonoLocal);
+            planService.validarAccesoFeature(local, isComment ? Feature.BOT_COMMENTS_META : Feature.BOT_WHATSAPP);
+        } catch (NotFoundException | FeatureNotAvailableException | PlanInactivoException e) {
+            // 200 igual: si devolvemos error, Meta reintenta el mismo evento durante horas.
+            log.warn("⚠️ Webhook de Meta ignorado para local {}: {}", telefonoLocal, e.getMessage());
+            return ResponseEntity.ok().build();
+        }
+
+        if (local.getConfiguracion() != null && Boolean.FALSE.equals(local.getConfiguracion().getBotActivo())) {
+            log.info("⏸️ Bot pausado en local {}: evento de {} recibido sin responder", telefonoLocal, channelName);
+            return ResponseEntity.ok().build();
+        }
 
         ChannelAdapter adapter = channelRegistry.getAdapter(channelName);
         NormalizedMessage normalized = adapter.parse(payload);
 
         if (normalized == null || (!normalized.hasText() && !normalized.hasImages())) {
             // Eventos sin contenido útil (statuses, reactions, etc.) - se descartan sin procesar.
+            return ResponseEntity.ok().build();
+        }
+
+        if (!mensajesProcesados.primeraVez(channelName.name(), normalized.externalMessageId())) {
+            log.info("↩️ Evento de Meta repetido, se ignora (canal={}, id={})", channelName, normalized.externalMessageId());
             return ResponseEntity.ok().build();
         }
 
@@ -182,6 +225,18 @@ public class MetaWebhookController {
 
         String textoFinal = message.hasText() ? message.text() + "\n" + descripciones : descripciones.toString();
         return message.withText(textoFinal);
+    }
+
+    private Map<String, Object> parsear(byte[] body) {
+        if (body == null || body.length == 0) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(body, new TypeReference<Map<String, Object>>() {});
+        } catch (Exception e) {
+            log.warn("⚠️ Body de webhook de Meta no es JSON válido: {}", e.getMessage());
+            return null;
+        }
     }
 
     private void procesarEnSegundoPlano(Runnable task) {

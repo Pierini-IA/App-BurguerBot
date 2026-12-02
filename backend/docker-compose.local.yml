@@ -39,6 +39,7 @@ services:
       JWT_EXPIRATION: "86400000"
       BOT_API_KEY: local-bot-key
       META_WEBHOOK_VERIFY_TOKEN: local-verify-token
+      META_VERIFY_SIGNATURE: "false"
       DRY_RUN_META_SEND: "true"
       OPENAI_API_KEY: ""
       GOOGLE_AI_API_KEY: ""

@@ -210,7 +210,7 @@ class PlanValidationAspectTest {
             () -> aspect.validateFeatureAccess(joinPoint)
         );
 
-        assertTrue(thrown.getMessage().contains("deben recibir un parámetro de tipo Local"));
+        assertTrue(thrown.getMessage().contains("deben recibir un Local"));
         assertTrue(thrown.getMessage().contains("metodoSinLocal"));
         verify(planService, never()).validarAccesoFeature(any(), any());
         verify(joinPoint, never()).proceed();
@@ -233,7 +233,7 @@ class PlanValidationAspectTest {
             () -> aspect.validateFeatureAccess(joinPoint)
         );
 
-        assertTrue(thrown.getMessage().contains("deben recibir un parámetro de tipo Local"));
+        assertTrue(thrown.getMessage().contains("deben recibir un Local"));
         verify(planService, never()).validarAccesoFeature(any(), any());
         verify(joinPoint, never()).proceed();
     }

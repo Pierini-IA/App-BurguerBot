@@ -126,10 +126,10 @@ class AuthControllerTest {
     @Test
     @DisplayName("POST /api/auth/login - Request sin body")
     void testLoginSinBody() throws Exception {
-        // Act & Assert - Spring devuelve 500 cuando no puede parsear el body
+        // Act & Assert - body ilegible es error del cliente
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().isBadRequest());
 
         verify(authService, never()).login(any(LoginDTO.class));
     }
@@ -137,11 +137,11 @@ class AuthControllerTest {
     @Test
     @DisplayName("POST /api/auth/login - Request con JSON inválido")
     void testLoginJsonInvalido() throws Exception {
-        // Act & Assert - Spring devuelve 500 cuando el JSON es inválido
+        // Act & Assert - JSON inválido es error del cliente
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{invalid json}"))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().isBadRequest());
 
         verify(authService, never()).login(any(LoginDTO.class));
     }
@@ -180,11 +180,11 @@ class AuthControllerTest {
     @Test
     @DisplayName("POST /api/auth/login - Content-Type incorrecto")
     void testLoginContentTypeIncorrecto() throws Exception {
-        // Act & Assert - Spring devuelve 500 cuando Content-Type no es JSON
+        // Act & Assert - Content-Type no soportado
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content(objectMapper.writeValueAsString(loginDTO)))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().isUnsupportedMediaType());
 
         verify(authService, never()).login(any(LoginDTO.class));
     }

@@ -102,6 +102,10 @@ services:
         value: "true"
       - key: META_WEBHOOK_VERIFY_TOKEN
         generateValue: true
+      # App Secret de la app de Meta (Configuración > Básica). Sin esto el backend
+      # rechaza todos los webhooks (firma X-Hub-Signature-256, ver ADR-005).
+      - key: META_APP_SECRET
+        sync: false
       - key: OPENAI_API_KEY
         sync: false
       - key: GOOGLE_AI_API_KEY

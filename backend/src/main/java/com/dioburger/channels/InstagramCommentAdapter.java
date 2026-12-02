@@ -77,13 +77,14 @@ public class InstagramCommentAdapter implements ChannelAdapter {
 
     @Override
     public void send(String to, String responseText, ConfiguracionLocal config) {
-        if (config == null || config.getIgToken() == null) {
-            log.error("❌ Local sin credenciales de Instagram configuradas (igToken)");
+        // Dry-run primero: la demo funciona aunque el local no tenga credenciales cargadas.
+        if (dryRunSend) {
+            log.info("[DRY_RUN] IG reply -> comment {}: {}", to, responseText);
             return;
         }
 
-        if (dryRunSend) {
-            log.info("[DRY_RUN] IG reply -> comment {}: {}", to, responseText);
+        if (config == null || config.getIgToken() == null) {
+            log.error("❌ Local sin credenciales de Instagram configuradas (igToken)");
             return;
         }
 

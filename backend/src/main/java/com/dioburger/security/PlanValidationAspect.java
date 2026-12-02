@@ -2,6 +2,7 @@ package com.dioburger.security;
 
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.enums.Feature;
+import com.dioburger.service.LocalService;
 import com.dioburger.service.PlanService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -9,6 +10,8 @@ import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Method;
@@ -34,6 +37,8 @@ import java.lang.reflect.Method;
 public class PlanValidationAspect {
 
     private final PlanService planService;
+    private final TenantGuard tenantGuard;
+    private final LocalService localService;
 
     /**
      * Intercepta la ejecución de métodos anotados con @RequiresFeature.
@@ -41,7 +46,7 @@ public class PlanValidationAspect {
      * 
      * Flujo de validación:
      * 1. Extrae la anotación @RequiresFeature del método
-     * 2. Busca el parámetro 'Local' en los argumentos del método
+     * 2. Resuelve el local (argumento Local o telefonoLocal, ver resolverLocal)
      * 3. Valida con PlanService que el local tenga acceso
      * 4. Si no tiene acceso, lanza FeatureNotAvailableException (HTTP 402)
      * 5. Si tiene acceso, ejecuta el método normalmente
@@ -65,18 +70,7 @@ public class PlanValidationAspect {
             method.getName()
         );
 
-        // Buscar el parámetro Local en los argumentos del método
-        Local local = findLocalParameter(joinPoint);
-        
-        if (local == null) {
-            log.error("No se encontró parámetro 'Local' en método anotado con @RequiresFeature: {}", 
-                method.getName()
-            );
-            throw new IllegalStateException(
-                "Los métodos anotados con @RequiresFeature deben recibir un parámetro de tipo Local. " +
-                "Método: " + method.getName()
-            );
-        }
+            Local local = resolverLocal(joinPoint, signature);
 
         // Validar acceso a la feature
         if (customMessage != null && !customMessage.isEmpty()) {
@@ -96,21 +90,46 @@ public class PlanValidationAspect {
     }
 
     /**
-     * Busca el parámetro de tipo Local en los argumentos del método.
-     * Recorre todos los parámetros y retorna el primero que sea instancia de Local.
-     * 
-     * @param joinPoint Punto de unión del método
-     * @return El objeto Local encontrado, o null si no existe
+     * Resuelve el local sobre el que se valida el plan:
+     * <ol>
+     *   <li>un argumento de tipo {@link Local}, si el método lo recibe;</li>
+     *   <li>si no, el argumento {@code telefonoLocal}: con usuario autenticado se resuelve con
+     *       {@link TenantGuard} (mismas reglas que el controller, ADR-001); sin usuario (API del
+     *       bot, protegida por API key) se busca el local por teléfono.</li>
+     * </ol>
+     * Si el método no tiene ninguno de los dos es un error de programación.
      */
-    private Local findLocalParameter(ProceedingJoinPoint joinPoint) {
+    private Local resolverLocal(ProceedingJoinPoint joinPoint, MethodSignature signature) {
         Object[] args = joinPoint.getArgs();
-        
         for (Object arg : args) {
-            if (arg instanceof Local) {
-                return (Local) arg;
+            if (arg instanceof Local local) {
+                return local;
             }
         }
-        
-        return null;
+
+        String[] nombres = signature.getParameterNames();
+        if (nombres != null) {
+            for (int i = 0; i < nombres.length; i++) {
+                if ("telefonoLocal".equals(nombres[i])) {
+                    String telefono = (String) args[i];
+                    if (hayUsuarioAutenticado()) {
+                        return tenantGuard.resolverLocal(telefono);
+                    }
+                    if (telefono == null || telefono.isBlank()) {
+                        throw new IllegalArgumentException("Falta telefonoLocal");
+                    }
+                    return localService.buscarPorTelefono(telefono);
+                }
+            }
+        }
+
+        throw new IllegalStateException(
+                "Los métodos con @RequiresFeature deben recibir un Local o un parámetro 'telefonoLocal'. Método: "
+                        + signature.getMethod().getName());
+    }
+
+    private static boolean hayUsuarioAutenticado() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getPrincipal() instanceof UsuarioPrincipal;
     }
 }

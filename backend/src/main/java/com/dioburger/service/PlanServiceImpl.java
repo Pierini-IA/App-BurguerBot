@@ -161,7 +161,7 @@ public class PlanServiceImpl implements PlanService {
             }
             
             log.warn("⛔ Plan inactivo para local {}: {}", local.getId(), mensaje);
-            throw new IllegalStateException(mensaje);
+            throw new com.dioburger.exception.PlanInactivoException(mensaje);
         }
     }
 }

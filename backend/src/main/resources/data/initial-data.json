@@ -42,7 +42,7 @@
       "planSuscripcion": "BASICO",
       "planActivo": true,
       "fechaInicioPlan": "2025-01-15",
-      "fechaFinPlan": "2026-01-15",
+      "fechaFinPlan": null,
       "configuracion": {
         "horaApertura": "11:00",
         "horaCierre": "23:00",
@@ -159,7 +159,7 @@
       "planSuscripcion": "ESTANDAR",
       "planActivo": true,
       "fechaInicioPlan": "2025-02-01",
-      "fechaFinPlan": "2026-02-01",
+      "fechaFinPlan": null,
       "configuracion": {
         "horaApertura": "18:00",
         "horaCierre": "00:00",

@@ -3,15 +3,12 @@ package com.dioburger.controller;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.mapper.PedidoMapper;
 import com.dioburger.model.dto.*;
-import com.dioburger.model.entity.Local;
 import com.dioburger.model.entity.Pedido;
 import com.dioburger.model.enums.Feature;
 import com.dioburger.model.enums.Modalidad;
-import com.dioburger.repository.LocalRepository;
 import com.dioburger.repository.PedidoRepository;
 import com.dioburger.security.RequiresFeature;
 import com.dioburger.service.CatalogoService;
-import com.dioburger.service.LocalService;
 import com.dioburger.service.MenuService;
 import com.dioburger.service.PedidoService;
 import com.dioburger.service.ReservaService;
@@ -48,9 +45,6 @@ public class BotController {
     private final ReservaService reservaService;
     private final PedidoRepository pedidoRepository;
     private final WebSocketService webSocketService;
-    private final LocalService localService;
-    @SuppressWarnings("unused")
-    private final LocalRepository localRepository;  // Mantener para compatibilidad con AOP
 
     /**
      * Obtiene el menú completo del local agrupado por categorías.
@@ -107,9 +101,6 @@ public class BotController {
 
         log.info("🤖 Bot solicita menú para local: {}", telefonoLocal);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
 
         MenuCompletoDTO menu = catalogoService.obtenerCatalogoCompleto(telefonoLocal);
 
@@ -173,9 +164,6 @@ public class BotController {
         log.info("🤖 Bot crea pedido para local {}: requestId={}",
                 telefonoLocal, dto.getRequestId());
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
 
         Pedido pedido = pedidoService.crearPedido(dto, telefonoLocal);
         PedidoResponseDTO response = pedidoMapper.toResponseDTO(pedido);
@@ -236,9 +224,6 @@ public class BotController {
 
         log.info("🤖 Bot crea reserva para local {}", telefonoLocal);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
 
         ReservaResponseDTO response = reservaService.crearReserva(telefonoLocal, dto);
 
@@ -300,9 +285,6 @@ public class BotController {
 
         log.info("🤖 Bot modifica pedido {} del local {}", pedidoId, telefonoLocal);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
 
         Pedido pedido = pedidoService.modificarPedido(pedidoId, dto, telefonoLocal);
         PedidoResponseDTO response = pedidoMapper.toResponseDTO(pedido);
@@ -361,9 +343,6 @@ public class BotController {
         log.info("🤖 Bot cancela pedido {} del local {}: motivo={}",
                 pedidoId, telefonoLocal, dto.getMotivo());
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
 
         Pedido pedido = pedidoService.cancelarPedido(pedidoId, dto, telefonoLocal);
         PedidoResponseDTO response = pedidoMapper.toResponseDTO(pedido);
@@ -411,9 +390,6 @@ public class BotController {
 
         log.info("🤖 Bot consulta reserva {} para local {}", reservaId, telefonoLocal);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
 
         ReservaResponseDTO response = reservaService.obtenerReservaPorId(telefonoLocal, reservaId);
 
@@ -469,9 +445,6 @@ public class BotController {
 
         log.info("🍔 Bot consulta hamburguesas disponibles para local: {}", telefonoLocal);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
 
         var response = menuService.obtenerHamburguesasConStock(telefonoLocal);
 
@@ -520,9 +493,6 @@ public class BotController {
 
         log.info("🚚 n8n asigna repartidor {} al pedido {}", dto.getRepartidorNombre(), pedidoId);
 
-        // Obtener local para validación de plan (requerido por @RequiresFeature)
-        @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
 
         Pedido pedido = pedidoRepository.findById(pedidoId)
                 .orElseThrow(() -> new NotFoundException("Pedido no encontrado con ID: " + pedidoId));

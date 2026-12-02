@@ -34,6 +34,10 @@ app:
     api-key: ${BOT_API_KEY}
   meta:
     webhook-verify-token: ${META_WEBHOOK_VERIFY_TOKEN:}
+    # App Secret de la app de Meta: firma X-Hub-Signature-256 de cada webhook.
+    # Sin secret se rechazan todos los webhooks; META_VERIFY_SIGNATURE=false solo en dev.
+    app-secret: ${META_APP_SECRET:}
+    verify-signature: ${META_VERIFY_SIGNATURE:true}
     dry-run-send: ${DRY_RUN_META_SEND:false}
     graph-api-version: ${META_GRAPH_API_VERSION:v20.0}
   memoria:
