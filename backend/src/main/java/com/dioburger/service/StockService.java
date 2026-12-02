@@ -1,25 +1,37 @@
 package com.dioburger.service;
 
+import com.dioburger.event.StockBajoEvent;
+import com.dioburger.exception.NotFoundException;
 import com.dioburger.exception.StockInsuficienteException;
 import com.dioburger.model.entity.*;
 import com.dioburger.repository.IngredienteRepository;
 import com.dioburger.repository.ProductoRepository;
 import com.dioburger.repository.RecetaRepository;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.List;
+import java.math.RoundingMode;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Servicio para gestionar el stock de ingredientes y la disponibilidad de productos.
  * Implementa la lógica de negocio para verificar stock, descontar ingredientes
  * y actualizar el estado de disponibilidad de los productos.
  *
+ * <p><b>Concurrencia (ADR-008).</b> Descontar y restaurar stock bloquean las filas de los
+ * ingredientes involucrados con {@code SELECT ... FOR UPDATE} (orden por id, sin deadlocks) y
+ * recién entonces validan y modifican. Dos pedidos simultáneos sobre el último stock se
+ * serializan: el segundo ve el stock ya descontado y recibe {@link StockInsuficienteException}.
+ *
  * @author Dio Burger Team
- * @version 1.0
+ * @version 2.0
  */
 @Service
 @RequiredArgsConstructor
@@ -29,11 +41,19 @@ public class StockService {
     private final RecetaRepository recetaRepository;
     private final IngredienteRepository ingredienteRepository;
     private final ProductoRepository productoRepository;
+    private final EntityManager entityManager;
+    private final ApplicationEventPublisher eventPublisher;
+
+    /** Un producto y cuántas unidades se descuentan o restauran. */
+    private record Linea(Producto producto, Integer cantidad) {
+    }
 
     /**
      * Verifica si hay stock suficiente para preparar un producto.
      * Itera sobre todas las recetas del producto y verifica que cada
      * ingrediente tenga stock >= cantidadRequerida.
+     *
+     * <p>Un producto sin receta figura como NO disponible (decisión abierta, ver ADR-008).
      *
      * @param producto Producto a verificar
      * @return true si hay stock suficiente, false si algún ingrediente está agotado
@@ -64,53 +84,58 @@ public class StockService {
 
     /**
      * Descuenta el stock de ingredientes para una lista de items de pedido.
-     * Este método es transaccional: si falla el descuento de un ingrediente,
-     * se hace rollback de todos los cambios.
+     * Valida la suficiencia de TODOS los ingredientes (sumando lo que piden todos los items)
+     * antes de modificar ninguno: si algo falta, lanza la excepción sin tocar el stock.
      *
      * @param items Lista de items del pedido
-     * @throws StockInsuficienteException si no hay stock suficiente para algún item
+     * @throws StockInsuficienteException si no hay stock suficiente para algún ingrediente
      */
     @Transactional
     public void descontarStock(List<PedidoItem> items) {
-        for (PedidoItem item : items) {
-            Producto producto = item.getProducto();
-            Integer cantidad = item.getCantidad();
+        descontar(items.stream().map(i -> new Linea(i.getProducto(), i.getCantidad())).toList());
+        log.info("Stock descontado exitosamente para {} items", items.size());
+    }
 
-            log.info("Descontando stock para {} x{}", producto.getNombre(), cantidad);
+    /**
+     * Descuenta stock para una cantidad específica de un producto.
+     * Valida suficiencia antes de descontar.
+     *
+     * @param producto Producto cuyo stock se va a descontar
+     * @param cantidad Cantidad de unidades
+     * @throws StockInsuficienteException si no alcanza el stock de algún ingrediente
+     */
+    @Transactional
+    public void descontarStock(Producto producto, Integer cantidad) {
+        descontar(List.of(new Linea(producto, cantidad)));
+    }
 
-            List<Receta> recetas = recetaRepository.findByProducto(producto);
+    /**
+     * Restaura stock para una cantidad específica de un producto.
+     * Se usa al cancelar o modificar pedidos. También bloquea las filas, para no perder
+     * un descuento concurrente (lost update).
+     *
+     * @param producto Producto cuyo stock se va a restaurar
+     * @param cantidad Cantidad de unidades a restaurar
+     */
+    @Transactional
+    public void restaurarStock(Producto producto, Integer cantidad) {
+        log.info("Restaurando stock para {} x{}", producto.getNombre(), cantidad);
 
-            for (Receta receta : recetas) {
-                Ingrediente ingrediente = receta.getIngrediente();
-                BigDecimal cantidadRequerida = receta.getCantidadRequerida();
-                BigDecimal cantidadTotal = cantidadRequerida.multiply(BigDecimal.valueOf(cantidad));
-
-                BigDecimal stockActual = ingrediente.getStockActual();
-
-                if (stockActual.compareTo(cantidadTotal) < 0) {
-                    String mensaje = String.format(
-                            "Stock insuficiente para %s: requerido=%.2f %s, disponible=%.2f %s",
-                            ingrediente.getNombre(),
-                            cantidadTotal, ingrediente.getUnidadMedida(),
-                            stockActual, ingrediente.getUnidadMedida()
-                    );
-                    log.error(mensaje);
-                    throw new StockInsuficienteException(mensaje);
-                }
-
-                // Descontar stock
-                BigDecimal nuevoStock = stockActual.subtract(cantidadTotal);
-                ingrediente.setStockActual(nuevoStock);
-                ingredienteRepository.save(ingrediente);
-
-                log.info("Stock actualizado para {}: {} -> {} {}",
-                        ingrediente.getNombre(),
-                        stockActual, nuevoStock,
-                        ingrediente.getUnidadMedida());
-            }
+        Map<Long, BigDecimal> aRestaurar = calcularConsumo(List.of(new Linea(producto, cantidad)));
+        if (!aRestaurar.isEmpty()) {
+            Map<Long, Ingrediente> bloqueados = bloquear(aRestaurar.keySet());
+            aRestaurar.forEach((id, cantidadTotal) -> {
+                Ingrediente ingrediente = bloqueados.get(id);
+                BigDecimal stockAnterior = ingrediente.getStockActual();
+                ingrediente.setStockActual(stockAnterior.add(cantidadTotal));
+                log.info("Stock restaurado para {}: {} -> {} {}", ingrediente.getNombre(),
+                        stockAnterior, ingrediente.getStockActual(), ingrediente.getUnidadMedida());
+            });
+            ingredienteRepository.saveAll(bloqueados.values());
         }
 
-        log.info("Stock descontado exitosamente para {} items", items.size());
+        // Actualizar disponibilidad del producto
+        actualizarDisponibilidadProducto(producto);
     }
 
     /**
@@ -151,6 +176,8 @@ public class StockService {
 
     /**
      * Verifica si hay stock suficiente para N unidades de un producto.
+     * Es una consulta sin lock: sirve para rechazar temprano, pero la garantía real la da
+     * {@link #descontarStock(Producto, Integer)}, que vuelve a validar con las filas bloqueadas.
      *
      * @param producto Producto a verificar
      * @param cantidad Cantidad de unidades
@@ -178,70 +205,6 @@ public class StockService {
         }
 
         return true;
-    }
-
-    /**
-     * Descuenta stock para una cantidad específica de un producto.
-     *
-     * @param producto Producto cuyo stock se va a descontar
-     * @param cantidad Cantidad de unidades
-     */
-    @Transactional
-    public void descontarStock(Producto producto, Integer cantidad) {
-        log.info("Descontando stock para {} x{}", producto.getNombre(), cantidad);
-
-        List<Receta> recetas = recetaRepository.findByProducto(producto);
-
-        for (Receta receta : recetas) {
-            Ingrediente ingrediente = receta.getIngrediente();
-            BigDecimal cantidadRequerida = receta.getCantidadRequerida();
-            BigDecimal cantidadTotal = cantidadRequerida.multiply(BigDecimal.valueOf(cantidad));
-
-            BigDecimal stockActual = ingrediente.getStockActual();
-            BigDecimal nuevoStock = stockActual.subtract(cantidadTotal);
-            
-            ingrediente.setStockActual(nuevoStock);
-            ingredienteRepository.save(ingrediente);
-
-            log.info("Stock actualizado para {}: {} -> {} {}",
-                    ingrediente.getNombre(),
-                    stockActual, nuevoStock,
-                    ingrediente.getUnidadMedida());
-        }
-    }
-
-    /**
-     * Restaura stock para una cantidad específica de un producto.
-     * Se usa al cancelar o modificar pedidos.
-     *
-     * @param producto Producto cuyo stock se va a restaurar
-     * @param cantidad Cantidad de unidades a restaurar
-     */
-    @Transactional
-    public void restaurarStock(Producto producto, Integer cantidad) {
-        log.info("♻️ Restaurando stock para {} x{}", producto.getNombre(), cantidad);
-
-        List<Receta> recetas = recetaRepository.findByProducto(producto);
-
-        for (Receta receta : recetas) {
-            Ingrediente ingrediente = receta.getIngrediente();
-            BigDecimal cantidadRequerida = receta.getCantidadRequerida();
-            BigDecimal cantidadTotal = cantidadRequerida.multiply(BigDecimal.valueOf(cantidad));
-
-            BigDecimal stockActual = ingrediente.getStockActual();
-            BigDecimal nuevoStock = stockActual.add(cantidadTotal);
-            
-            ingrediente.setStockActual(nuevoStock);
-            ingredienteRepository.save(ingrediente);
-
-            log.info("✅ Stock restaurado para {}: {} -> {} {}",
-                    ingrediente.getNombre(),
-                    stockActual, nuevoStock,
-                    ingrediente.getUnidadMedida());
-        }
-
-        // Actualizar disponibilidad del producto
-        actualizarDisponibilidadProducto(producto);
     }
 
     /**
@@ -291,7 +254,7 @@ public class StockService {
             }
 
             // Calcular cuántas unidades se pueden hacer con este ingrediente
-            int unidadesPosibles = stockDisponible.divide(cantidadRequerida, 0, java.math.RoundingMode.DOWN).intValue();
+            int unidadesPosibles = stockDisponible.divide(cantidadRequerida, 0, RoundingMode.DOWN).intValue();
 
             // El ingrediente más limitante determina la cantidad máxima
             cantidadMaxima = Math.min(cantidadMaxima, unidadesPosibles);
@@ -300,5 +263,111 @@ public class StockService {
         // Si ningún ingrediente limita, retornar 0 para seguridad
         return cantidadMaxima == Integer.MAX_VALUE ? 0 : cantidadMaxima;
     }
-}
 
+    // ==================== internos ====================
+
+    /**
+     * Núcleo del descuento: bloquea, valida todo y recién después descuenta.
+     */
+    private void descontar(List<Linea> lineas) {
+        Map<Long, BigDecimal> consumo = calcularConsumo(lineas);
+        if (consumo.isEmpty()) {
+            return; // productos sin receta o cantidades en 0: nada que descontar
+        }
+
+        Map<Long, Ingrediente> bloqueados = bloquear(consumo.keySet());
+
+        // 1) Validar suficiencia de todos los ingredientes antes de modificar ninguno.
+        consumo.forEach((id, requerido) -> {
+            Ingrediente ingrediente = bloqueados.get(id);
+            if (ingrediente.getStockActual().compareTo(requerido) < 0) {
+                String mensaje = String.format(
+                        "Stock insuficiente para %s: requerido=%.2f %s, disponible=%.2f %s",
+                        ingrediente.getNombre(),
+                        requerido, ingrediente.getUnidadMedida(),
+                        ingrediente.getStockActual(), ingrediente.getUnidadMedida());
+                log.warn(mensaje);
+                throw new StockInsuficienteException(mensaje);
+            }
+        });
+
+        // 2) Descontar y avisar si alguno cruzó su mínimo.
+        consumo.forEach((id, requerido) -> {
+            Ingrediente ingrediente = bloqueados.get(id);
+            BigDecimal stockAnterior = ingrediente.getStockActual();
+            BigDecimal nuevoStock = stockAnterior.subtract(requerido);
+            ingrediente.setStockActual(nuevoStock);
+
+            log.info("Stock actualizado para {}: {} -> {} {}", ingrediente.getNombre(),
+                    stockAnterior, nuevoStock, ingrediente.getUnidadMedida());
+
+            publicarSiCruzoMinimo(ingrediente, stockAnterior, nuevoStock);
+        });
+
+        ingredienteRepository.saveAll(bloqueados.values());
+    }
+
+    /**
+     * Suma, por ingrediente, lo que consumen todas las líneas según sus recetas.
+     * Orden por id de ingrediente (el mismo orden en que se toman los locks).
+     */
+    private Map<Long, BigDecimal> calcularConsumo(List<Linea> lineas) {
+        Map<Long, BigDecimal> consumo = new TreeMap<>();
+        for (Linea linea : lineas) {
+            Integer cantidad = linea.cantidad();
+            if (cantidad == null || cantidad < 0) {
+                throw new IllegalArgumentException("Cantidad inválida para "
+                        + linea.producto().getNombre() + ": " + cantidad);
+            }
+            if (cantidad == 0) {
+                continue;
+            }
+            for (Receta receta : recetaRepository.findByProducto(linea.producto())) {
+                BigDecimal total = receta.getCantidadRequerida().multiply(BigDecimal.valueOf(cantidad));
+                // getId() de un proxy lazy no inicializa la entidad.
+                consumo.merge(receta.getIngrediente().getId(), total, BigDecimal::add);
+            }
+        }
+        return consumo;
+    }
+
+    /**
+     * Toma el lock de escritura de los ingredientes (orden por id) y devuelve su estado real.
+     *
+     * <p>{@code flush} primero: si esta misma transacción ya modificó stock (por ejemplo,
+     * modificar un pedido restaura y después descuenta), esos cambios tienen que estar en la base
+     * antes de releer. {@code refresh} después: si la entidad ya estaba en el contexto de
+     * persistencia, la query con lock devuelve la instancia cacheada con el stock viejo; el
+     * refresh la pisa con lo que hay en la fila bloqueada.
+     */
+    private Map<Long, Ingrediente> bloquear(Set<Long> ids) {
+        entityManager.flush();
+        List<Ingrediente> ingredientes = ingredienteRepository.findAllByIdForUpdate(ids);
+        ingredientes.forEach(entityManager::refresh);
+
+        Map<Long, Ingrediente> porId = ingredientes.stream()
+                .collect(Collectors.toMap(Ingrediente::getId, Function.identity()));
+        for (Long id : ids) {
+            if (!porId.containsKey(id)) {
+                throw new NotFoundException("Ingrediente no encontrado con ID: " + id);
+            }
+        }
+        return porId;
+    }
+
+    /**
+     * Publica {@link StockBajoEvent} solo en el cruce: antes estaba por encima del mínimo y
+     * ahora quedó en o por debajo. Así un ingrediente ya bajo no genera un aviso por pedido.
+     */
+    private void publicarSiCruzoMinimo(Ingrediente ingrediente, BigDecimal anterior, BigDecimal nuevo) {
+        BigDecimal minimo = ingrediente.getStockMinimo();
+        if (minimo == null) {
+            return;
+        }
+        if (anterior.compareTo(minimo) > 0 && nuevo.compareTo(minimo) <= 0) {
+            Long localId = ingrediente.getLocal() != null ? ingrediente.getLocal().getId() : null;
+            eventPublisher.publishEvent(new StockBajoEvent(localId, ingrediente.getId(),
+                    ingrediente.getNombre(), nuevo, minimo, ingrediente.getUnidadMedida()));
+        }
+    }
+}

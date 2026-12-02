@@ -225,6 +225,10 @@ public class AdminController extends BaseController {
         
         log.info("👨‍💼 Admin actualiza stock del ingrediente ID: {} a {}", id, nuevoStock);
 
+        if (nuevoStock.signum() < 0) {
+            throw new IllegalArgumentException("El stock no puede ser negativo"); // → 400
+        }
+
         Ingrediente ingrediente = buscarIngrediente(id);
 
         BigDecimal stockAnterior = ingrediente.getStockActual();
@@ -290,6 +294,9 @@ public class AdminController extends BaseController {
         }
         if (ingrediente.getUnidadMedida() != null) {
             existente.setUnidadMedida(ingrediente.getUnidadMedida());
+        }
+        if (ingrediente.getStockMinimo() != null) {
+            existente.setStockMinimo(ingrediente.getStockMinimo());
         }
 
         Ingrediente actualizado = ingredienteRepository.save(existente);
