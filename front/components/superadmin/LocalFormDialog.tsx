@@ -1,266 +1,294 @@
 "use client";
 
 import { useEffect } from "react";
-import { useForm, Controller } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { LoaderCircle } from "lucide-react";
 import {
   Dialog,
-  DialogTitle,
   DialogContent,
-  DialogActions,
-  TextField,
-  Button,
-  Stack,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  FormHelperText,
-  Switch,
-  FormControlLabel,
-  Typography,
-  Divider,
-  Box,
-} from "@mui/material";
-import { LocalFormData, PlanSuscripcion } from "@/types/local";
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { type Local, type LocalFormData, PlanSuscripcion } from "@/types/local";
+import { PLANES, PLANES_ORDEN, estadoPlan, hoyISO } from "./plan";
+import { EstadoPlanBadge } from "./badges";
 
-// Schema de validación
-const localSchema = z.object({
-  nombre: z
-    .string()
-    .min(3, "El nombre debe tener al menos 3 caracteres")
-    .max(100, "El nombre no puede superar 100 caracteres"),
-  direccion: z
-    .string()
-    .min(5, "La dirección debe tener al menos 5 caracteres")
-    .max(500, "La dirección no puede superar 500 caracteres"),
-  telefono: z
-    .string()
-    .regex(/^\+[1-9]\d{1,14}$/, "Formato internacional requerido (ej: +5491187654321)")
-    .min(10, "El teléfono debe tener al menos 10 caracteres"),
-  email: z.union([z.literal(""), z.string().trim().email("El email no es válido")]).nullable().optional(),
-  planSuscripcion: z.nativeEnum(PlanSuscripcion).optional(),
-  planActivo: z.boolean().optional(),
-  fechaInicioPlan: z.string().optional(),
-  fechaFinPlan: z.string().nullable().optional(),
-});
+const fechaISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida");
 
-interface LocalFormDialogProps {
-  open: boolean;
-  onClose: () => void;
-  onSubmit: (data: LocalFormData) => Promise<void>;
-  initialData?: Partial<LocalFormData>;
-  title: string;
-  isLoading?: boolean;
+/** Mismas reglas que `LocalDTO` del backend. */
+const localSchema = z
+  .object({
+    nombre: z.string().trim().min(3, "Al menos 3 caracteres").max(100, "Hasta 100 caracteres"),
+    direccion: z.string().trim().min(5, "Al menos 5 caracteres").max(200, "Hasta 200 caracteres"),
+    telefono: z
+      .string()
+      .trim()
+      .regex(/^\+[1-9]\d{1,14}$/, "Formato internacional, por ejemplo +5491187654321"),
+    email: z.union([z.literal(""), z.email("El email no es válido")]),
+    planSuscripcion: z.enum(PlanSuscripcion, "Elegí un plan"),
+    planActivo: z.boolean(),
+    fechaInicioPlan: fechaISO,
+    fechaFinPlan: z.union([z.literal(""), fechaISO]),
+  })
+  .refine((d) => !d.fechaFinPlan || d.fechaFinPlan >= d.fechaInicioPlan, {
+    path: ["fechaFinPlan"],
+    message: "El vencimiento no puede ser anterior al inicio",
+  });
+
+type LocalFormValues = z.infer<typeof localSchema>;
+
+function valoresIniciales(local?: Local): LocalFormValues {
+  return {
+    nombre: local?.nombre ?? "",
+    direccion: local?.direccion ?? "",
+    telefono: local?.telefono ?? "",
+    email: local?.email ?? "",
+    planSuscripcion: local?.planSuscripcion ?? PlanSuscripcion.BASICO,
+    planActivo: local?.planActivo ?? true,
+    fechaInicioPlan: local?.fechaInicioPlan?.slice(0, 10) ?? hoyISO(),
+    fechaFinPlan: local?.fechaFinPlan?.slice(0, 10) ?? "",
+  };
 }
 
 /**
- * Dialog con formulario para crear/editar Local
+ * Alta y edición de un local, con su plan de suscripción.
+ * `local` presente = edición. El vencimiento vacío significa plan sin fecha de fin.
  */
-export const LocalFormDialog: React.FC<LocalFormDialogProps> = ({
+export function LocalFormDialog({
   open,
-  onClose,
+  onOpenChange,
+  local,
   onSubmit,
-  initialData,
-  title,
-  isLoading = false,
-}) => {
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  local?: Local;
+  onSubmit: (data: LocalFormData) => Promise<void>;
+}) {
+  const editando = Boolean(local);
   const {
     register,
-    handleSubmit,
-    formState: { errors },
-    reset,
     control,
-    watch,
-  } = useForm<LocalFormData>({
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<LocalFormValues>({
     resolver: zodResolver(localSchema),
-    defaultValues: {
-      nombre: "",
-      direccion: "",
-      telefono: "",
-      email: "",
-      planSuscripcion: PlanSuscripcion.PREMIUM,
-      planActivo: true,
-      fechaInicioPlan: new Date().toISOString().split("T")[0],
-      fechaFinPlan: null,
-      ...initialData,
-    },
+    defaultValues: valoresIniciales(local),
   });
 
-  // Resetear formulario cuando cambia initialData
   useEffect(() => {
-    if (initialData) {
-      reset({
-        planSuscripcion: PlanSuscripcion.PREMIUM,
-        planActivo: true,
-        fechaInicioPlan: new Date().toISOString().split("T")[0],
-        fechaFinPlan: null,
-        ...initialData,
-      });
-    }
-  }, [initialData, reset]);
+    if (open) reset(valoresIniciales(local));
+  }, [open, local, reset]);
 
-  const handleClose = () => {
-    reset();
-    onClose();
+  const [planSuscripcion, planActivo, fechaFinPlan] = useWatch({
+    control,
+    name: ["planSuscripcion", "planActivo", "fechaFinPlan"],
+  });
+  const vistaPrevia = estadoPlan({ planSuscripcion, planActivo, fechaFinPlan: fechaFinPlan || null });
+
+  const enviar = async (values: LocalFormValues) => {
+    // Email: en el alta, vacío = sin email; al editar, "" lo borra (contrato de ADR-011).
+    const email = values.email.trim() || (editando ? "" : undefined);
+    await onSubmit({ ...values, email, fechaFinPlan: values.fechaFinPlan || null });
   };
 
-  const handleFormSubmit = async (data: LocalFormData) => {
-    // Convertir fechaFinPlan vacía a null
-    const processedData = {
-      ...data,
-      fechaFinPlan: data.fechaFinPlan && data.fechaFinPlan.trim() !== "" ? data.fechaFinPlan : null,
-    };
-
-    await onSubmit(processedData);
-    reset();
-  };
+  const err = (name: keyof LocalFormValues) => (errors[name] ? `local-${name}-error` : undefined);
 
   return (
-    <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
-      <DialogTitle>{title}</DialogTitle>
+    <Dialog open={open} onOpenChange={(v) => !isSubmitting && onOpenChange(v)}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{editando ? "Editar local" : "Nuevo local"}</DialogTitle>
+          <DialogDescription>
+            {editando
+              ? "Actualizá los datos del local y su plan de suscripción."
+              : "Cargá el local y elegí con qué plan arranca."}
+          </DialogDescription>
+        </DialogHeader>
 
-      <form onSubmit={handleSubmit(handleFormSubmit)}>
-        <DialogContent>
-          <Stack spacing={3}>
-            {/* Información Básica */}
-            <Typography variant="subtitle2" color="text.secondary" sx={{ fontWeight: 600 }}>
-              Información Básica
-            </Typography>
-
-            <TextField
-              {...register("nombre")}
-              label="Nombre del Local"
-              error={!!errors.nombre}
-              helperText={errors.nombre?.message}
-              fullWidth
-              required
-              autoFocus
-              disabled={isLoading}
-            />
-
-            <TextField
-              {...register("direccion")}
-              label="Dirección"
-              error={!!errors.direccion}
-              helperText={errors.direccion?.message}
-              fullWidth
-              required
-              multiline
-              rows={2}
-              disabled={isLoading}
-            />
-
-            <TextField
-              {...register("telefono")}
-              label="Teléfono (Formato Internacional)"
-              error={!!errors.telefono}
-              helperText={errors.telefono?.message || "Ejemplo: +5491187654321"}
-              placeholder="+5491187654321"
-              fullWidth
-              required
-              disabled={isLoading}
-            />
-
-            <TextField
-              {...register("email")}
-              label="Email de contacto (opcional)"
-              type="email"
-              error={!!errors.email}
-              helperText={errors.email?.message || "Si lo cargás al crear el local, recibe un email de bienvenida."}
-              fullWidth
-              disabled={isLoading}
-            />
-
-            <Divider sx={{ my: 2 }} />
-
-            {/* Plan de Suscripción */}
-            <Typography variant="subtitle2" color="text.secondary" sx={{ fontWeight: 600 }}>
-              Plan de Suscripción
-            </Typography>
-
-            <Controller
-              name="planSuscripcion"
-              control={control}
-              render={({ field }) => (
-                <FormControl fullWidth error={!!errors.planSuscripcion}>
-                  <InputLabel>Plan de Suscripción</InputLabel>
-                  <Select {...field} label="Plan de Suscripción" disabled={isLoading}>
-                    <MenuItem value={PlanSuscripcion.BASICO}>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                        <Typography>BÁSICO</Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          ($35.000/mes)
-                        </Typography>
-                      </Box>
-                    </MenuItem>
-                    <MenuItem value={PlanSuscripcion.ESTANDAR}>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                        <Typography>ESTÁNDAR</Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          ($75.000/mes)
-                        </Typography>
-                      </Box>
-                    </MenuItem>
-                    <MenuItem value={PlanSuscripcion.PREMIUM}>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                        <Typography>PREMIUM</Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          ($125.000/mes)
-                        </Typography>
-                      </Box>
-                    </MenuItem>
-                  </Select>
-                  {errors.planSuscripcion && <FormHelperText>{errors.planSuscripcion.message}</FormHelperText>}
-                </FormControl>
-              )}
-            />
-
-            <Controller
-              name="planActivo"
-              control={control}
-              render={({ field }) => (
-                <FormControlLabel
-                  control={<Switch {...field} checked={field.value} disabled={isLoading} />}
-                  label="Plan Activo"
+        <form onSubmit={handleSubmit(enviar)} noValidate aria-busy={isSubmitting} className="space-y-6">
+          <FieldSet>
+            <FieldLegend variant="label" className="text-xs font-semibold uppercase tracking-[.14em] text-muted-foreground">
+              Datos del local
+            </FieldLegend>
+            <FieldGroup className="gap-5">
+              <Field data-invalid={!!errors.nombre}>
+                <FieldLabel htmlFor="local-nombre">Nombre del local</FieldLabel>
+                <Input
+                  id="local-nombre"
+                  className="h-10"
+                  autoComplete="off"
+                  aria-invalid={!!errors.nombre}
+                  aria-describedby={err("nombre")}
+                  {...register("nombre")}
                 />
-              )}
-            />
+                <FieldError id="local-nombre-error" errors={[errors.nombre]} />
+              </Field>
 
-            <TextField
-              {...register("fechaInicioPlan")}
-              label="Fecha Inicio Plan"
-              type="date"
-              error={!!errors.fechaInicioPlan}
-              helperText={errors.fechaInicioPlan?.message}
-              InputLabelProps={{ shrink: true }}
-              fullWidth
-              disabled={isLoading}
-            />
+              <Field data-invalid={!!errors.direccion}>
+                <FieldLabel htmlFor="local-direccion">Dirección</FieldLabel>
+                <Textarea
+                  id="local-direccion"
+                  rows={2}
+                  aria-invalid={!!errors.direccion}
+                  aria-describedby={err("direccion")}
+                  {...register("direccion")}
+                />
+                <FieldError id="local-direccion-error" errors={[errors.direccion]} />
+              </Field>
 
-            <TextField
-              {...register("fechaFinPlan")}
-              label="Fecha Fin Plan (Vencimiento)"
-              type="date"
-              error={!!errors.fechaFinPlan}
-              helperText={errors.fechaFinPlan?.message || "Dejar vacío para plan indefinido"}
-              InputLabelProps={{ shrink: true }}
-              fullWidth
-              disabled={isLoading}
-            />
-          </Stack>
-        </DialogContent>
+              <Field data-invalid={!!errors.telefono}>
+                <FieldLabel htmlFor="local-telefono">Teléfono de WhatsApp</FieldLabel>
+                <Input
+                  id="local-telefono"
+                  className="h-10"
+                  inputMode="tel"
+                  autoComplete="off"
+                  placeholder="+5491187654321"
+                  aria-invalid={!!errors.telefono}
+                  aria-describedby={errors.telefono ? "local-telefono-error" : "local-telefono-ayuda"}
+                  {...register("telefono")}
+                />
+                {errors.telefono ? (
+                  <FieldError id="local-telefono-error" errors={[errors.telefono]} />
+                ) : (
+                  <FieldDescription id="local-telefono-ayuda">
+                    En formato internacional. Identifica al local ante los usuarios y el bot.
+                  </FieldDescription>
+                )}
+              </Field>
 
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={handleClose} disabled={isLoading}>
-            Cancelar
-          </Button>
-          <Button type="submit" variant="contained" disabled={isLoading}>
-            {isLoading ? "Guardando..." : "Guardar"}
-          </Button>
-        </DialogActions>
-      </form>
+              <Field data-invalid={!!errors.email}>
+                <FieldLabel htmlFor="local-email">Email de contacto (opcional)</FieldLabel>
+                <Input
+                  id="local-email"
+                  type="email"
+                  className="h-10"
+                  autoComplete="off"
+                  aria-invalid={!!errors.email}
+                  aria-describedby={errors.email ? "local-email-error" : "local-email-ayuda"}
+                  {...register("email")}
+                />
+                {errors.email ? (
+                  <FieldError id="local-email-error" errors={[errors.email]} />
+                ) : (
+                  <FieldDescription id="local-email-ayuda">
+                    Si lo cargás al crear el local, recibe un email de bienvenida.
+                  </FieldDescription>
+                )}
+              </Field>
+            </FieldGroup>
+          </FieldSet>
+
+          <FieldSet className="border-t border-border/60 pt-5">
+            <div className="flex items-center justify-between gap-3">
+              <FieldLegend variant="label" className="mb-0 text-xs font-semibold uppercase tracking-[.14em] text-muted-foreground">
+                Plan de suscripción
+              </FieldLegend>
+              <EstadoPlanBadge estado={vistaPrevia} />
+            </div>
+            <FieldGroup className="gap-5">
+              <Field data-invalid={!!errors.planSuscripcion}>
+                <FieldLabel htmlFor="local-plan">Plan</FieldLabel>
+                <Controller
+                  name="planSuscripcion"
+                  control={control}
+                  render={({ field }) => (
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger id="local-plan" className="h-10 w-full" aria-invalid={!!errors.planSuscripcion} onBlur={field.onBlur}>
+                        <SelectValue placeholder="Elegí un plan" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PLANES_ORDEN.map((plan) => (
+                          <SelectItem key={plan} value={plan}>
+                            {PLANES[plan].nombre}
+                            <span className="text-muted-foreground">· {PLANES[plan].precio}</span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+                <FieldError errors={[errors.planSuscripcion]} />
+              </Field>
+
+              <Field orientation="horizontal" className="rounded-lg border border-border p-3">
+                <div className="flex flex-1 flex-col gap-1">
+                  <FieldLabel htmlFor="local-activo">Plan activo</FieldLabel>
+                  <FieldDescription id="local-activo-ayuda">
+                    Si lo desactivás, el local queda suspendido aunque el plan no haya vencido.
+                  </FieldDescription>
+                </div>
+                <Controller
+                  name="planActivo"
+                  control={control}
+                  render={({ field }) => (
+                    <Switch
+                      id="local-activo"
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      onBlur={field.onBlur}
+                      aria-describedby="local-activo-ayuda"
+                    />
+                  )}
+                />
+              </Field>
+
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field data-invalid={!!errors.fechaInicioPlan}>
+                  <FieldLabel htmlFor="local-inicio">Inicio del plan</FieldLabel>
+                  <Input
+                    id="local-inicio"
+                    type="date"
+                    className="h-10"
+                    aria-invalid={!!errors.fechaInicioPlan}
+                    aria-describedby={err("fechaInicioPlan")}
+                    {...register("fechaInicioPlan")}
+                  />
+                  <FieldError id="local-fechaInicioPlan-error" errors={[errors.fechaInicioPlan]} />
+                </Field>
+                <Field data-invalid={!!errors.fechaFinPlan}>
+                  <FieldLabel htmlFor="local-fin">Vencimiento</FieldLabel>
+                  <Input
+                    id="local-fin"
+                    type="date"
+                    className="h-10"
+                    aria-invalid={!!errors.fechaFinPlan}
+                    aria-describedby={errors.fechaFinPlan ? "local-fechaFinPlan-error" : "local-fin-ayuda"}
+                    {...register("fechaFinPlan")}
+                  />
+                  {errors.fechaFinPlan ? (
+                    <FieldError id="local-fechaFinPlan-error" errors={[errors.fechaFinPlan]} />
+                  ) : (
+                    <FieldDescription id="local-fin-ayuda">Vacío = sin vencimiento.</FieldDescription>
+                  )}
+                </Field>
+              </div>
+            </FieldGroup>
+          </FieldSet>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" className="h-10 px-4" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
+              Cancelar
+            </Button>
+            <Button type="submit" className="h-10 px-4" disabled={isSubmitting}>
+              {isSubmitting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
+              {editando ? "Guardar cambios" : "Crear local"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
     </Dialog>
   );
-};
+}

@@ -1,218 +1,93 @@
 "use client";
 
-import { useState } from "react";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Paper,
-  IconButton,
-  Chip,
-  Tooltip,
-  Box,
-  Typography,
-} from "@mui/material";
-import { Edit, Delete, Settings, Star, Verified, CheckCircle } from "@mui/icons-material";
-import { Local, PlanSuscripcion } from "@/types/local";
-import { format } from "date-fns";
-import { es } from "date-fns/locale";
+import { Pencil, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { Local } from "@/types/local";
+import { EstadoPlanBadge, PlanBadge } from "./badges";
+import { estadoPlan, formatearFecha } from "./plan";
 
-interface LocalesTableProps {
+/**
+ * Tabla de locales con su plan, el estado del plan (activo / vence pronto / vencido / suspendido)
+ * y el vencimiento. El estado vacío y la carga los resuelve la página.
+ */
+export function LocalesTable({
+  locales,
+  onEdit,
+  onDelete,
+}: {
   locales: Local[];
   onEdit: (local: Local) => void;
   onDelete: (local: Local) => void;
-  onConfig: (local: Local) => void;
-}
-
-/**
- * Tabla de Locales
- * Muestra todos los locales con acciones y plan de suscripción
- */
-export const LocalesTable: React.FC<LocalesTableProps> = ({ locales, onEdit, onDelete, onConfig }) => {
-  /**
-   * Obtener el color del chip según el plan
-   */
-  const getPlanColor = (plan?: PlanSuscripcion): "default" | "primary" | "secondary" | "success" => {
-    switch (plan) {
-      case PlanSuscripcion.PREMIUM:
-        return "success";
-      case PlanSuscripcion.ESTANDAR:
-        return "primary";
-      case PlanSuscripcion.BASICO:
-        return "secondary";
-      default:
-        return "default";
-    }
-  };
-
-  /**
-   * Obtener el icono según el plan
-   */
-  const getPlanIcon = (plan?: PlanSuscripcion) => {
-    switch (plan) {
-      case PlanSuscripcion.PREMIUM:
-        return <Star fontSize="small" />;
-      case PlanSuscripcion.ESTANDAR:
-        return <Verified fontSize="small" />;
-      case PlanSuscripcion.BASICO:
-        return <CheckCircle fontSize="small" />;
-      default:
-        return null;
-    }
-  };
-
-  /**
-   * Formatear fecha de vencimiento
-   */
-  const formatearFechaVencimiento = (fecha?: string | null): string => {
-    if (!fecha) return "Indefinido";
-    try {
-      return format(new Date(fecha), "dd/MM/yyyy", { locale: es });
-    } catch {
-      return "N/A";
-    }
-  };
-
-  if (locales.length === 0) {
-    return (
-      <Paper
-        elevation={0}
-        sx={{
-          p: 4,
-          textAlign: "center",
-          border: "1px solid",
-          borderColor: "divider",
-          borderRadius: 2,
-        }}
-      >
-        <Typography variant="body1" color="text.secondary">
-          No hay locales registrados
-        </Typography>
-      </Paper>
-    );
-  }
-
+}) {
   return (
-    <TableContainer
-      component={Paper}
-      elevation={0}
-      sx={{
-        border: "1px solid",
-        borderColor: "divider",
-        borderRadius: 2,
-      }}
-    >
-      <Table>
-        <TableHead>
-          <TableRow sx={{ backgroundColor: "grey.50" }}>
-            <TableCell sx={{ fontWeight: 600 }}>Nombre</TableCell>
-            <TableCell sx={{ fontWeight: 600 }}>Dirección</TableCell>
-            <TableCell sx={{ fontWeight: 600 }}>Teléfono</TableCell>
-            <TableCell sx={{ fontWeight: 600 }} align="center">
-              Plan
-            </TableCell>
-            <TableCell sx={{ fontWeight: 600 }} align="center">
-              Estado
-            </TableCell>
-            <TableCell sx={{ fontWeight: 600 }} align="center">
-              Vencimiento
-            </TableCell>
-            <TableCell sx={{ fontWeight: 600 }} align="center">
-              Acciones
-            </TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {locales.map((local) => (
-            <TableRow
-              key={local.id}
-              hover
-              sx={{
-                "&:last-child td, &:last-child th": { border: 0 },
-              }}
-            >
+    <Table>
+      <TableHeader>
+        <TableRow className="bg-muted/50 hover:bg-muted/50">
+          <TableHead className="pl-4">Local</TableHead>
+          <TableHead>Teléfono</TableHead>
+          <TableHead>Plan</TableHead>
+          <TableHead>Estado</TableHead>
+          <TableHead>Vencimiento</TableHead>
+          <TableHead className="pr-4 text-right">
+            <span className="sr-only">Acciones</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {locales.map((local) => {
+          const estado = estadoPlan(local);
+          return (
+            <TableRow key={local.id}>
+              <TableCell className="max-w-[320px] pl-4">
+                <p className="truncate font-medium text-foreground">{local.nombre}</p>
+                <p className="truncate text-xs text-muted-foreground">{local.direccion}</p>
+              </TableCell>
+              <TableCell className="tabular-nums text-muted-foreground">{local.telefono}</TableCell>
               <TableCell>
-                <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  {local.nombre}
-                </Typography>
+                <PlanBadge plan={local.planSuscripcion} />
               </TableCell>
               <TableCell>
-                <Typography variant="body2" color="text.secondary">
-                  {local.direccion}
-                </Typography>
+                <EstadoPlanBadge estado={estado} />
               </TableCell>
-              <TableCell>
-                <Typography variant="body2" color="text.secondary">
-                  {local.telefono}
-                </Typography>
+              <TableCell
+                className={
+                  estado === "vencido" ? "font-medium tabular-nums text-destructive" : "tabular-nums text-muted-foreground"
+                }
+              >
+                {formatearFecha(local.fechaFinPlan)}
               </TableCell>
-              <TableCell align="center">
-                {local.planSuscripcion ? (
-                  (() => {
-                    const icon = getPlanIcon(local.planSuscripcion);
-                    return (
-                      <Chip
-                        {...(icon && { icon })}
-                        label={local.planSuscripcion}
-                        color={getPlanColor(local.planSuscripcion)}
-                        size="small"
-                        sx={{ fontWeight: 600 }}
-                      />
-                    );
-                  })()
-                ) : (
-                  <Typography variant="body2" color="text.disabled">
-                    N/A
-                  </Typography>
-                )}
-              </TableCell>
-              <TableCell align="center">
-                {local.planActivo !== undefined ? (
-                  <Chip
-                    label={local.planActivo ? "Activo" : "Inactivo"}
-                    color={local.planActivo ? "success" : "error"}
-                    size="small"
-                    variant="outlined"
-                  />
-                ) : (
-                  <Typography variant="body2" color="text.disabled">
-                    N/A
-                  </Typography>
-                )}
-              </TableCell>
-              <TableCell align="center">
-                <Typography variant="body2" color="text.secondary">
-                  {formatearFechaVencimiento(local.fechaFinPlan)}
-                </Typography>
-              </TableCell>
-              <TableCell align="center">
-                <Box sx={{ display: "flex", gap: 0.5, justifyContent: "center" }}>
-                  <Tooltip title="Configuración">
-                    <IconButton size="small" onClick={() => onConfig(local)} color="info">
-                      <Settings />
-                    </IconButton>
+              <TableCell className="pr-4">
+                <div className="flex justify-end gap-1">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button variant="ghost" size="icon" aria-label={`Editar ${local.nombre}`} onClick={() => onEdit(local)}>
+                        <Pencil aria-hidden="true" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Editar</TooltipContent>
                   </Tooltip>
-
-                  <Tooltip title="Editar">
-                    <IconButton size="small" onClick={() => onEdit(local)} color="primary">
-                      <Edit />
-                    </IconButton>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        aria-label={`Eliminar ${local.nombre}`}
+                        onClick={() => onDelete(local)}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Eliminar</TooltipContent>
                   </Tooltip>
-
-                  <Tooltip title="Eliminar">
-                    <IconButton size="small" onClick={() => onDelete(local)} color="error">
-                      <Delete />
-                    </IconButton>
-                  </Tooltip>
-                </Box>
+                </div>
               </TableCell>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableContainer>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
-};
+}

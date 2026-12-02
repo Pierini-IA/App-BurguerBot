@@ -1,230 +1,149 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import {
-  Box,
-  Typography,
-  Button,
-  TextField,
-  InputAdornment,
-  Stack,
-  Snackbar,
-  Alert,
-  CircularProgress,
-} from "@mui/material";
-import { Add, Search } from "@mui/icons-material";
-import { ProtectedRoute } from "@/components/shared/ProtectedRoute";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Store } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { SectionHeader } from "@/components/ui/section-layout";
+import { Buscador } from "@/components/superadmin/Buscador";
+import { ConfirmarEliminacion } from "@/components/superadmin/ConfirmarEliminacion";
 import { LocalesTable } from "@/components/superadmin/LocalesTable";
 import { LocalFormDialog } from "@/components/superadmin/LocalFormDialog";
-import { ROUTE_ROLES } from "@/lib/auth/route-access";
-import { Local, LocalFormData } from "@/types/local";
+import { CargandoTabla, ErrorCarga, EstadoVacio, SinResultados, TablaPanel } from "@/components/superadmin/estados";
+import { estadoPlan } from "@/components/superadmin/plan";
 import { useLocalesStore } from "@/lib/stores/localesStore";
-import { useSnackbar } from "@/lib/hooks/useSnackbar";
-import type { ErrorLike } from "@/lib/api/axios";
+import type { Local, LocalFormData } from "@/types/local";
 
-/**
- * Página de gestión de Locales
- */
-function LocalesContent() {
-  const router = useRouter();
-  const { locales, isLoading, error, fetchLocales, createLocal, updateLocal, deleteLocal, clearError } =
-    useLocalesStore();
+const mensajeDe = (e: unknown, porDefecto: string) => (e instanceof Error && e.message) || porDefecto;
 
-  const { open, message, severity, showSnackbar, hideSnackbar } = useSnackbar();
+/** Gestión de locales del SuperAdmin: alta, edición (con plan de suscripción) y baja. */
+export default function LocalesPage() {
+  const { locales, isLoading, error, fetchLocales, createLocal, updateLocal, deleteLocal } = useLocalesStore();
+  const [cargado, setCargado] = useState(false);
+  const [busqueda, setBusqueda] = useState("");
+  const [form, setForm] = useState<{ open: boolean; local?: Local }>({ open: false });
+  const [aEliminar, setAEliminar] = useState<Local | null>(null);
 
-  const [searchTerm, setSearchTerm] = useState("");
-  const [formDialog, setFormDialog] = useState<{
-    open: boolean;
-    mode: "create" | "edit";
-    local?: Local;
-  }>({
-    open: false,
-    mode: "create",
-  });
-  const [confirmDialog, setConfirmDialog] = useState<{
-    open: boolean;
-    local?: Local;
-  }>({
-    open: false,
-  });
-
-  // Cargar locales al montar
   useEffect(() => {
-    fetchLocales();
+    fetchLocales().finally(() => setCargado(true));
   }, [fetchLocales]);
 
-  // Filtrar locales por búsqueda
-  const filteredLocales = locales.filter(
-    (local) =>
-      local.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      local.direccion.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      local.telefono.includes(searchTerm)
-  );
-
-  // Abrir dialog de crear
-  const handleOpenCreate = () => {
-    setFormDialog({ open: true, mode: "create" });
-  };
-
-  // Abrir dialog de editar
-  const handleOpenEdit = (local: Local) => {
-    setFormDialog({ open: true, mode: "edit", local });
-  };
-
-  // Cerrar dialog de formulario
-  const handleCloseForm = () => {
-    setFormDialog({ open: false, mode: "create" });
-  };
-
-  // Crear local
-  const handleCreate = async (data: LocalFormData) => {
-    try {
-      await createLocal(data);
-      handleCloseForm();
-      showSnackbar("Local creado correctamente", "success");
-    } catch (caught) {
-      const error = caught as ErrorLike;
-      showSnackbar(error.message || "Error al crear local", "error");
-    }
-  };
-
-  // Actualizar local
-  const handleUpdate = async (data: LocalFormData) => {
-    if (!formDialog.local) return;
-
-    try {
-      await updateLocal(formDialog.local.id, data);
-      handleCloseForm();
-      showSnackbar("Local actualizado correctamente", "success");
-    } catch (caught) {
-      const error = caught as ErrorLike;
-      showSnackbar(error.message || "Error al actualizar local", "error");
-    }
-  };
-
-  // Abrir dialog de confirmación para eliminar
-  const handleOpenDeleteConfirm = (local: Local) => {
-    setConfirmDialog({ open: true, local });
-  };
-
-  // Cerrar dialog de confirmación
-  const handleCloseDeleteConfirm = () => {
-    setConfirmDialog({ open: false });
-  };
-
-  // Eliminar local
-  const handleDelete = async () => {
-    if (!confirmDialog.local) return;
-
-    try {
-      await deleteLocal(confirmDialog.local.id);
-      handleCloseDeleteConfirm();
-      showSnackbar("Local eliminado correctamente", "success");
-    } catch (caught) {
-      const error = caught as ErrorLike;
-      showSnackbar(error.message || "Error al eliminar local", "error");
-    }
-  };
-
-  // Ir a configuración
-  const handleConfig = (local: Local) => {
-    router.push(`/superadmin/locales/${local.id}/config`);
-  };
-
-  if (isLoading && locales.length === 0) {
-    return (
-      <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
-        <CircularProgress />
-      </Box>
+  const filtrados = useMemo(() => {
+    const q = busqueda.trim().toLowerCase();
+    if (!q) return locales;
+    return locales.filter(
+      (l) => l.nombre.toLowerCase().includes(q) || l.direccion.toLowerCase().includes(q) || l.telefono.includes(q)
     );
+  }, [locales, busqueda]);
+
+  const vencidos = useMemo(() => locales.filter((l) => estadoPlan(l) === "vencido").length, [locales]);
+
+  const guardar = async (data: LocalFormData) => {
+    try {
+      if (form.local) {
+        await updateLocal(form.local.id, data);
+        toast.success("Local actualizado", { description: data.nombre });
+      } else {
+        await createLocal(data);
+        toast.success("Local creado", { description: data.nombre });
+      }
+      setForm((f) => ({ ...f, open: false }));
+    } catch (e) {
+      toast.error(form.local ? "No se pudo actualizar el local" : "No se pudo crear el local", {
+        description: mensajeDe(e, "Revisá los datos e intentá de nuevo."),
+      });
+    }
+  };
+
+  const eliminar = async () => {
+    if (!aEliminar) return;
+    try {
+      await deleteLocal(aEliminar.id);
+      toast.success("Local eliminado", { description: aEliminar.nombre });
+      setAEliminar(null);
+    } catch (e) {
+      toast.error("No se pudo eliminar el local", { description: mensajeDe(e, "Intentá de nuevo en unos segundos.") });
+    }
+  };
+
+  const cargando = !cargado || (isLoading && locales.length === 0);
+
+  let contenido;
+  if (cargando) {
+    contenido = <CargandoTabla cols={5} />;
+  } else if (error && locales.length === 0) {
+    contenido = <ErrorCarga mensaje={error} onReintentar={() => fetchLocales()} />;
+  } else if (locales.length === 0) {
+    contenido = (
+      <EstadoVacio
+        icon={Store}
+        titulo="Todavía no hay locales"
+        descripcion="Creá el primer local para darle acceso a Platto y asignarle usuarios."
+        accion={
+          <Button onClick={() => setForm({ open: true })}>
+            <Plus aria-hidden="true" />
+            Crear el primer local
+          </Button>
+        }
+      />
+    );
+  } else if (filtrados.length === 0) {
+    contenido = <SinResultados termino={busqueda.trim()} onLimpiar={() => setBusqueda("")} />;
+  } else {
+    contenido = <LocalesTable locales={filtrados} onEdit={(local) => setForm({ open: true, local })} onDelete={setAEliminar} />;
   }
 
   return (
-    <Box>
-      {/* Header */}
-      <Stack
-        direction={{ xs: "column", sm: "row" }}
-        justifyContent="space-between"
-        alignItems={{ xs: "stretch", sm: "center" }}
-        spacing={2}
-        sx={{ mb: 4 }}
-      >
-        <Typography variant="h4" sx={{ fontWeight: 700 }}>
-          Locales
-        </Typography>
+    <>
+      <SectionHeader
+        eyebrow="Plataforma"
+        title="Locales"
+        icon={Store}
+        description={
+          cargando
+            ? "Los locales que usan Platto, con su plan de suscripción."
+            : `${locales.length} ${locales.length === 1 ? "local" : "locales"}${
+                vencidos ? ` · ${vencidos} con el plan vencido` : ""
+              }. Desde acá definís el plan de cada uno y si está activo.`
+        }
+        actions={
+          <Button className="h-10 px-4" onClick={() => setForm({ open: true })}>
+            <Plus aria-hidden="true" />
+            Nuevo local
+          </Button>
+        }
+      />
 
-        <Button variant="contained" startIcon={<Add />} onClick={handleOpenCreate} sx={{ minWidth: { sm: 180 } }}>
-          Nuevo Local
-        </Button>
-      </Stack>
-
-      {/* Search */}
-      <Box sx={{ mb: 3 }}>
-        <TextField
-          placeholder="Buscar por nombre, dirección o teléfono..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          fullWidth
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search />
-              </InputAdornment>
-            ),
-          }}
+      <div className="mb-4">
+        <Buscador
+          value={busqueda}
+          onChange={setBusqueda}
+          label="Buscar locales"
+          placeholder="Buscar por nombre, dirección o teléfono"
         />
-      </Box>
+      </div>
 
-      {/* Table */}
-      <LocalesTable
-        locales={filteredLocales}
-        onEdit={handleOpenEdit}
-        onDelete={handleOpenDeleteConfirm}
-        onConfig={handleConfig}
-      />
+      <TablaPanel label="Listado de locales">{contenido}</TablaPanel>
 
-      {/* Form Dialog */}
       <LocalFormDialog
-        open={formDialog.open}
-        onClose={handleCloseForm}
-        onSubmit={formDialog.mode === "create" ? handleCreate : handleUpdate}
-        initialData={formDialog.local}
-        title={formDialog.mode === "create" ? "Crear Nuevo Local" : "Editar Local"}
-        isLoading={isLoading}
+        open={form.open}
+        onOpenChange={(open) => setForm((f) => ({ ...f, open }))}
+        local={form.local}
+        onSubmit={guardar}
       />
 
-      {/* Confirm Delete Dialog */}
-      <ConfirmDialog
-        open={confirmDialog.open}
-        title="Eliminar Local"
-        message={`¿Estás seguro de eliminar el local "${confirmDialog.local?.nombre}"? Esta acción no se puede deshacer.`}
-        onConfirm={handleDelete}
-        onCancel={handleCloseDeleteConfirm}
-        confirmText="Eliminar"
-        severity="error"
+      <ConfirmarEliminacion
+        open={aEliminar !== null}
+        onOpenChange={(open) => !open && setAEliminar(null)}
+        titulo="¿Eliminar este local?"
+        descripcion={
+          <>
+            Se va a eliminar <strong className="font-semibold text-foreground">{aEliminar?.nombre}</strong> con su
+            configuración. Esta acción no se puede deshacer.
+          </>
+        }
+        onConfirm={eliminar}
       />
-
-      {/* Snackbar */}
-      <Snackbar
-        open={open}
-        autoHideDuration={5000}
-        onClose={hideSnackbar}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      >
-        <Alert onClose={hideSnackbar} severity={severity} variant="filled">
-          {message}
-        </Alert>
-      </Snackbar>
-    </Box>
-  );
-}
-
-export default function LocalesPage() {
-  return (
-    <ProtectedRoute allowedRoles={ROUTE_ROLES["/superadmin"]}>
-      <LocalesContent />
-    </ProtectedRoute>
+    </>
   );
 }
