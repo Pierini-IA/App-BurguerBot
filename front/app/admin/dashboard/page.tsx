@@ -1,26 +1,52 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Box, Button, IconButton, Skeleton, Tooltip, Typography } from "@mui/material";
-import { Refresh as RefreshIcon, ShoppingBag as ShoppingBagIcon, EventNote as EventNoteIcon } from "@mui/icons-material";
-import { useRouter } from "next/navigation";
-import { PageHeader, EmptyState, EstadoPedidoChip } from "@/components/shared";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  CalendarDays,
+  ChevronRight,
+  LayoutDashboard,
+  Package,
+  Receipt,
+  RefreshCw,
+  ShoppingBag,
+  Wallet,
+} from "lucide-react";
+import { SectionHeader } from "@/components/ui/section-layout";
+import { Button } from "@/components/ui/button";
+import { Bone } from "@/components/ui/bone";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { KpiCard } from "@/components/dashboard/kpi-card";
+import { EstadoPedidoBadge } from "@/components/pedidos/estado-pedido-badge";
 import { useLocal } from "@/lib/context/LocalContext";
+import { usePedidosSocket } from "@/lib/hooks/usePedidosSocket";
 import { estadisticasApi } from "@/lib/api/estadisticas";
 import { pedidosApi } from "@/lib/api/pedidos";
 import { ingredientesApi } from "@/lib/api/ingredientes";
 import { getErrorMessage } from "@/lib/api/axios";
-import type { EstadisticasDelDia, Pedido } from "@/types/api";
+import { EstadoPedido, type EstadisticasDelDia, type Pedido } from "@/types/api";
 import type { Ingrediente } from "@/types/producto";
 import { UNIDAD_MEDIDA_LABEL } from "@/types/producto";
 import { cantidadItems, horaCorta, precioAR } from "@/lib/pedidos/formato";
+import { cn } from "@/lib/utils";
 
 const ULTIMOS_PEDIDOS = 5;
 const INGREDIENTES_A_VIGILAR = 4;
+/** Espera antes de recalcular los KPIs tras un evento en vivo (agrupa ráfagas de eventos). */
+const ESPERA_REFRESCO_MS = 800;
+
+/** Mismos estados que no generan ingreso en el backend (ReportesService.ESTADOS_CON_INGRESO). */
+const SIN_INGRESO = new Set<EstadoPedido>([EstadoPedido.PENDIENTE, EstadoPedido.CANCELADO]);
+const EN_CURSO = new Set<EstadoPedido>([
+  EstadoPedido.PENDIENTE,
+  EstadoPedido.CONFIRMADO,
+  EstadoPedido.EN_PREPARACION,
+  EstadoPedido.LISTO,
+  EstadoPedido.EN_CAMINO,
+]);
 
 export default function DashboardPage() {
-  const { telefonoLocal, nombreLocal } = useLocal();
-  const router = useRouter();
+  const { telefonoLocal, nombreLocal, hasFeature } = useLocal();
 
   const [stats, setStats] = useState<EstadisticasDelDia | null>(null);
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
@@ -52,10 +78,48 @@ export default function DashboardPage() {
     void cargar();
   }, [cargar]);
 
-  const ticketPromedio = useMemo(() => {
-    if (!stats || stats.totalPedidos === 0) return null;
-    return stats.ingresosPedidos / stats.totalPedidos;
-  }, [stats]);
+  // --- Tiempo real: cada evento actualiza la lista y recalcula los KPIs en silencio. ---
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refrescarStats = useCallback(() => {
+    if (!telefonoLocal) return;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      estadisticasApi
+        .getDelDia(telefonoLocal)
+        .then(setStats)
+        .catch(() => {
+          /* si falla, quedan los últimos KPIs; el botón Actualizar reintenta */
+        });
+    }, ESPERA_REFRESCO_MS);
+  }, [telefonoLocal]);
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    },
+    []
+  );
+
+  const alCambiarPedido = useCallback(
+    (p: Pedido) => {
+      setPedidos((prev) => (prev.some((x) => x.id === p.id) ? prev.map((x) => (x.id === p.id ? p : x)) : [p, ...prev]));
+      refrescarStats();
+    },
+    [refrescarStats]
+  );
+
+  const { conectado } = usePedidosSocket({
+    telefonoLocal,
+    onNuevoPedido: alCambiarPedido,
+    onActualizacion: alCambiarPedido,
+    onModificado: alCambiarPedido,
+    onCancelado: alCambiarPedido,
+    onRepartidorAsignado: alCambiarPedido,
+  });
+
+  // --- Derivados ---
+  const conIngreso = useMemo(() => pedidos.filter((p) => !SIN_INGRESO.has(p.estado)).length, [pedidos]);
+  const enCurso = useMemo(() => pedidos.filter((p) => EN_CURSO.has(p.estado)).length, [pedidos]);
+  const ticketPromedio = stats && conIngreso > 0 ? stats.ingresosPedidos / conIngreso : null;
 
   const ultimosPedidos = useMemo(
     () =>
@@ -70,256 +134,231 @@ export default function DashboardPage() {
     [ingredientes]
   );
 
+  const tieneReservas = hasFeature("SISTEMA_RESERVAS");
+  const listo = !cargando && stats !== null;
+  const sinMovimiento = listo && stats.totalPedidos === 0 && stats.totalReservas === 0;
+
+  const header = (
+    <SectionHeader
+      eyebrow="Resumen"
+      icon={LayoutDashboard}
+      title="Dashboard"
+      description={nombreLocal ? `Cómo viene el día de hoy en ${nombreLocal}.` : "Cómo viene el día de hoy."}
+      actions={
+        <>
+          <EnVivo conectado={conectado} />
+          <Button variant="outline" onClick={() => void cargar()} disabled={cargando} aria-label="Actualizar dashboard">
+            <RefreshCw className={cn(cargando && "animate-spin motion-reduce:animate-none")} aria-hidden="true" />
+            Actualizar
+          </Button>
+        </>
+      }
+    />
+  );
+
   if (error) {
     return (
-      <Box>
-        <PageHeader title="Dashboard" subtitle={nombreLocal ? `El día de hoy en ${nombreLocal}` : undefined} />
-        <EmptyState
-          title="No se pudo cargar el resumen"
-          description={error}
-          action={
-            <Button variant="contained" onClick={cargar}>
-              Reintentar
-            </Button>
-          }
-        />
-      </Box>
+      <div>
+        {header}
+        <Empty className="border border-border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <LayoutDashboard aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>No se pudo cargar el resumen</EmptyTitle>
+            <EmptyDescription>{error}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={() => void cargar()}>Reintentar</Button>
+          </EmptyContent>
+        </Empty>
+      </div>
     );
   }
 
   return (
-    <Box>
-      <PageHeader
-        title="Dashboard"
-        subtitle={nombreLocal ? `El día de hoy en ${nombreLocal}` : "Un vistazo al día de hoy"}
-        action={
-          <Tooltip title="Actualizar">
-            <IconButton onClick={cargar} disabled={cargando} aria-label="Actualizar dashboard">
-              <RefreshIcon />
-            </IconButton>
-          </Tooltip>
-        }
-      />
+    <div aria-busy={cargando}>
+      {header}
 
-      {/* Hero + métricas secundarias */}
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: { xs: "1fr", md: "2fr 1fr 1fr" },
-          gap: 2,
-          mb: 3,
-        }}
-      >
-        <Box
-          sx={{
-            p: 3,
-            borderRadius: 3,
-            border: "1px solid",
-            borderColor: "divider",
-            background: (theme) =>
-              `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
-            color: "primary.contrastText",
-          }}
-        >
-          <Typography variant="body2" sx={{ opacity: 0.85 }}>
-            Ingresos de hoy
-          </Typography>
-          {cargando ? (
-            <Skeleton variant="text" width={180} height={56} sx={{ bgcolor: "rgba(255,255,255,0.25)" }} />
-          ) : (
-            <Typography variant="h3" fontWeight={700} sx={{ fontVariantNumeric: "tabular-nums", mt: 0.5 }}>
-              {precioAR.format(stats?.ingresosTotal ?? 0)}
-            </Typography>
-          )}
-          {ticketPromedio != null && !cargando && (
-            <Typography variant="body2" sx={{ opacity: 0.85, mt: 0.5 }}>
-              Ticket promedio {precioAR.format(ticketPromedio)}
-            </Typography>
-          )}
-        </Box>
-
-        <MetricaSecundaria
-          icon={<ShoppingBagIcon />}
-          label="Pedidos hoy"
-          valor={stats?.totalPedidos}
-          cargando={cargando}
-          onClick={() => router.push("/admin/pedidos")}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard
+          featured
+          testId="kpi-ingresos"
+          title="Ingresos de hoy"
+          icon={Wallet}
+          value={listo ? precioAR.format(stats.ingresosTotal ?? 0) : null}
+          caption={
+            listo
+              ? stats.ingresosReservas > 0
+                ? `Pedidos ${precioAR.format(stats.ingresosPedidos)} · Reservas ${precioAR.format(stats.ingresosReservas)}`
+                : "Pedidos confirmados en adelante"
+              : undefined
+          }
+          hint="Suma los pedidos del día que ya generan ingreso (no cuenta los pendientes ni los cancelados) y el gasto de las reservas. Coincide con Reportes."
         />
-        <MetricaSecundaria
-          icon={<EventNoteIcon />}
-          label="Reservas hoy"
-          valor={stats?.totalReservas}
-          cargando={cargando}
+        <KpiCard
+          testId="kpi-pedidos"
+          title="Pedidos de hoy"
+          icon={ShoppingBag}
+          value={listo ? String(stats.totalPedidos) : null}
+          caption={listo ? (enCurso === 1 ? "1 en curso" : `${enCurso} en curso`) : undefined}
+          hint="Todos los pedidos del día, en cualquier estado."
         />
-      </Box>
+        <KpiCard
+          testId="kpi-reservas"
+          title="Reservas de hoy"
+          icon={CalendarDays}
+          value={listo ? String(stats.totalReservas) : null}
+          caption={listo ? (tieneReservas ? "Con horario de hoy" : "Tu plan no incluye reservas") : undefined}
+        />
+        <KpiCard
+          testId="kpi-ticket"
+          title="Ticket promedio"
+          icon={Receipt}
+          value={listo ? (ticketPromedio !== null ? precioAR.format(ticketPromedio) : "—") : null}
+          caption={
+            listo
+              ? conIngreso > 0
+                ? `Sobre ${conIngreso} pedido${conIngreso === 1 ? "" : "s"} con ingreso`
+                : "Sin pedidos con ingreso todavía"
+              : undefined
+          }
+          hint="Ingresos por pedidos dividido la cantidad de pedidos que generan ingreso."
+        />
+      </div>
 
-      {/* Últimos pedidos + stock a vigilar */}
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "2fr 1fr" }, gap: 2 }}>
-        <Panel title="Últimos pedidos" verMas={{ label: "Ver todo", onClick: () => router.push("/admin/pedidos") }}>
+      {sinMovimiento ? (
+        <Empty className="mt-6 border border-border bg-card" data-testid="dashboard-vacio">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ShoppingBag aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>Todavía no hay movimiento hoy</EmptyTitle>
+            <EmptyDescription>
+              Cuando entre el primer pedido (por WhatsApp o cargado en el local) lo vas a ver acá en el momento.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button asChild variant="outline">
+              <Link href="/admin/pedidos">Ir a Pedidos</Link>
+            </Button>
+          </EmptyContent>
+        </Empty>
+      ) : null}
+
+      <div className="mt-6 grid gap-4 lg:grid-cols-3">
+        <Panel title="Últimos pedidos" href="/admin/pedidos" verTodoLabel="Ver todos los pedidos" className="lg:col-span-2">
           {cargando ? (
-            <Skeletons n={4} />
+            <FilasSkeleton n={4} />
           ) : ultimosPedidos.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
-              Todavía no entró ningún pedido hoy.
-            </Typography>
+            <p className="py-6 text-sm text-muted-foreground">Todavía no entró ningún pedido hoy.</p>
           ) : (
-            ultimosPedidos.map((p) => (
-              <Box
-                key={p.id}
-                onClick={() => router.push("/admin/pedidos")}
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 1.5,
-                  py: 1.25,
-                  borderBottom: "1px solid",
-                  borderColor: "divider",
-                  cursor: "pointer",
-                  "&:last-of-type": { borderBottom: "none" },
-                  "&:hover": { bgcolor: "action.hover" },
-                }}
-              >
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
-                  <Typography variant="body2" fontWeight={700} sx={{ fontVariantNumeric: "tabular-nums" }}>
-                    #{p.id}
-                  </Typography>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="body2" noWrap>
-                      {p.cliente?.nombre ?? "Sin datos"}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {horaCorta(p.horaPedido)} · {cantidadItems(p)} ítem{cantidadItems(p) !== 1 ? "s" : ""}
-                    </Typography>
-                  </Box>
-                </Box>
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexShrink: 0 }}>
-                  <Typography variant="body2" fontWeight={600} sx={{ fontVariantNumeric: "tabular-nums" }}>
-                    {precioAR.format(p.total ?? 0)}
-                  </Typography>
-                  <EstadoPedidoChip estado={p.estado} />
-                </Box>
-              </Box>
-            ))
+            <ul className="divide-y divide-border/70">
+              {ultimosPedidos.map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-3 py-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="w-14 shrink-0 text-sm font-bold tabular-nums">#{p.id}</span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{p.cliente?.nombre ?? "Sin datos"}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {horaCorta(p.horaPedido)} · {cantidadItems(p)} ítem{cantidadItems(p) !== 1 ? "s" : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span className="hidden text-sm font-semibold tabular-nums sm:inline">
+                      {precioAR.format(p.total ?? 0)}
+                    </span>
+                    <EstadoPedidoBadge estado={p.estado} />
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </Panel>
 
-        <Panel title="Stock bajo" verMas={{ label: "Ver todo", onClick: () => router.push("/admin/ingredientes") }}>
+        <Panel title="Stock bajo" href="/admin/ingredientes" verTodoLabel="Ver todos los ingredientes">
           {cargando ? (
-            <Skeletons n={4} />
+            <FilasSkeleton n={4} />
           ) : aVigilar.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
-              Todavía no cargaste ingredientes.
-            </Typography>
+            <p className="py-6 text-sm text-muted-foreground">Todavía no cargaste ingredientes.</p>
           ) : (
-            aVigilar.map((i) => (
-              <Box
-                key={i.id}
-                sx={{
-                  display: "flex",
-                  alignItems: "baseline",
-                  justifyContent: "space-between",
-                  py: 1.25,
-                  borderBottom: "1px solid",
-                  borderColor: "divider",
-                  "&:last-of-type": { borderBottom: "none" },
-                }}
-              >
-                <Typography variant="body2" noWrap sx={{ pr: 1 }}>
-                  {i.nombre}
-                </Typography>
-                <Typography
-                  variant="body2"
-                  fontWeight={700}
-                  color={(i.stockActual ?? 0) <= 0 ? "error.main" : "text.primary"}
-                  sx={{ fontVariantNumeric: "tabular-nums", flexShrink: 0 }}
-                >
-                  {i.stockActual ?? 0} {UNIDAD_MEDIDA_LABEL[i.unidadMedida]?.toLowerCase()}
-                </Typography>
-              </Box>
-            ))
+            <ul className="divide-y divide-border/70">
+              {aVigilar.map((i) => {
+                const agotado = (i.stockActual ?? 0) <= 0;
+                return (
+                  <li key={i.id} className="flex items-baseline justify-between gap-3 py-3">
+                    <span className="flex min-w-0 items-center gap-2 text-sm">
+                      <Package className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="truncate">{i.nombre}</span>
+                    </span>
+                    <span className={cn("shrink-0 text-sm font-semibold tabular-nums", agotado && "text-destructive")}>
+                      {i.stockActual ?? 0} {UNIDAD_MEDIDA_LABEL[i.unidadMedida]?.toLowerCase()}
+                      {agotado ? <span className="sr-only"> (sin stock)</span> : null}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </Panel>
-      </Box>
-    </Box>
+      </div>
+    </div>
   );
 }
 
-function MetricaSecundaria({
-  icon,
-  label,
-  valor,
-  cargando,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  valor?: number;
-  cargando: boolean;
-  onClick?: () => void;
-}) {
+function EnVivo({ conectado }: { conectado: boolean }) {
   return (
-    <Box
-      onClick={onClick}
-      sx={{
-        p: 3,
-        borderRadius: 3,
-        border: "1px solid",
-        borderColor: "divider",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "center",
-        cursor: onClick ? "pointer" : "default",
-        "&:hover": onClick ? { borderColor: "primary.main" } : undefined,
-      }}
+    <span
+      className="inline-flex h-8 items-center gap-2 rounded-lg border border-border px-2.5 text-xs font-medium text-muted-foreground"
+      role="status"
     >
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "text.secondary", mb: 0.5 }}>
-        {icon}
-        <Typography variant="body2">{label}</Typography>
-      </Box>
-      {cargando ? (
-        <Skeleton variant="text" width={60} height={40} />
-      ) : (
-        <Typography variant="h4" fontWeight={700} sx={{ fontVariantNumeric: "tabular-nums" }}>
-          {valor ?? 0}
-        </Typography>
-      )}
-    </Box>
+      <span
+        aria-hidden="true"
+        className={cn("size-2 rounded-full", conectado ? "bg-emerald-500" : "bg-muted-foreground/50")}
+      />
+      {conectado ? "En vivo" : "Sin conexión en vivo"}
+    </span>
   );
 }
 
 function Panel({
   title,
-  verMas,
+  href,
+  verTodoLabel,
+  className,
   children,
 }: {
   title: string;
-  verMas?: { label: string; onClick: () => void };
+  href: string;
+  verTodoLabel: string;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <Box sx={{ p: 3, borderRadius: 3, border: "1px solid", borderColor: "divider" }}>
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1.5, gap: 1 }}>
-        <Typography variant="subtitle1" fontWeight={700} noWrap>
-          {title}
-        </Typography>
-        {verMas && (
-          <Button size="small" onClick={verMas.onClick} sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>
-            {verMas.label}
-          </Button>
-        )}
-      </Box>
+    <section aria-label={title} className={cn("rounded-2xl border border-border bg-card p-5 sm:p-6", className)}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="truncate text-base font-semibold">{title}</h2>
+        <Link
+          href={href}
+          aria-label={verTodoLabel}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-md text-sm font-medium text-brand-ink underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Ver todo
+          <ChevronRight className="size-4" aria-hidden="true" />
+        </Link>
+      </div>
       {children}
-    </Box>
+    </section>
   );
 }
 
-function Skeletons({ n }: { n: number }) {
+function FilasSkeleton({ n }: { n: number }) {
   return (
-    <>
+    <div className="py-1">
       {Array.from({ length: n }).map((_, i) => (
-        <Skeleton key={i} variant="text" height={40} sx={{ my: 0.5 }} />
+        <Bone key={i} className="my-3 h-9 w-full" />
       ))}
-    </>
+    </div>
   );
 }

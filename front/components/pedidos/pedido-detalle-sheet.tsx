@@ -1,0 +1,313 @@
+"use client";
+
+import { useState } from "react";
+import { Bike, Loader2, MessageCircle, Store, X } from "lucide-react";
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { EstadoPedidoBadge } from "@/components/pedidos/estado-pedido-badge";
+import { EstadoPedido, MedioPago, Modalidad, OrigenPedido, type Pedido, type PedidoItem } from "@/types/api";
+import { ETIQUETA_ESTADO, ETIQUETA_MODALIDAD, horaCorta, precioAR, tiempoRelativo } from "@/lib/pedidos/formato";
+import { transicionesAdmin, type TransicionAdmin } from "@/lib/pedidos/transiciones";
+import { cn } from "@/lib/utils";
+
+const ETIQUETA_MEDIO_PAGO: Record<MedioPago, string> = {
+  [MedioPago.EFECTIVO]: "Efectivo",
+  [MedioPago.TRANSFERENCIA]: "Transferencia",
+  [MedioPago.TARJETA_DEBITO]: "Tarjeta de débito",
+  [MedioPago.TARJETA_CREDITO]: "Tarjeta de crédito",
+  [MedioPago.QR]: "QR",
+};
+
+/** Camino real que recorre un pedido según su modalidad. */
+const CAMINO: Record<Modalidad, EstadoPedido[]> = {
+  [Modalidad.RETIRAR]: [
+    EstadoPedido.PENDIENTE,
+    EstadoPedido.EN_PREPARACION,
+    EstadoPedido.LISTO,
+    EstadoPedido.ENTREGADO,
+  ],
+  [Modalidad.DELIVERY]: [
+    EstadoPedido.PENDIENTE,
+    EstadoPedido.EN_PREPARACION,
+    EstadoPedido.LISTO,
+    EstadoPedido.EN_CAMINO,
+    EstadoPedido.ENTREGADO,
+  ],
+};
+
+/** Precio de un extra (el backend manda la entidad completa con `precioAdicional`). */
+function precioExtra(e: NonNullable<PedidoItem["extrasSeleccionados"]>[number]): number {
+  return Number(e.extra?.precioAdicional ?? 0);
+}
+
+/** Subtotal del item: el que calcula el backend o, si no vino, (producto + extras) × cantidad. */
+export function subtotalItem(item: PedidoItem): number {
+  if (item.subtotal != null) return Number(item.subtotal);
+  const extras = (item.extrasSeleccionados ?? []).reduce((acc, e) => acc + precioExtra(e), 0);
+  return (Number(item.producto?.precio ?? 0) + extras) * (item.cantidad ?? 0);
+}
+
+interface PedidoDetalleSheetProps {
+  pedido: Pedido | null;
+  onClose: () => void;
+  /** Ejecuta el cambio de estado; resuelve cuando terminó (bien o mal: el toast lo maneja la página). */
+  onCambiarEstado: (pedido: Pedido, hacia: EstadoPedido) => Promise<void>;
+}
+
+/** Detalle de un pedido con forma de comanda, y las acciones de estado permitidas para ADMIN. */
+export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoDetalleSheetProps) {
+  const [procesando, setProcesando] = useState<EstadoPedido | null>(null);
+  const [confirmarCancelar, setConfirmarCancelar] = useState(false);
+
+  const ejecutar = async (t: TransicionAdmin) => {
+    if (!pedido) return;
+    setProcesando(t.hacia);
+    try {
+      await onCambiarEstado(pedido, t.hacia);
+    } finally {
+      setProcesando(null);
+    }
+  };
+
+  const transiciones = pedido ? transicionesAdmin(pedido) : [];
+  const avances = transiciones.filter((t) => !t.destructiva);
+  const cancelar = transiciones.find((t) => t.destructiva);
+
+  return (
+    <Sheet open={!!pedido} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent
+        side="right"
+        showCloseButton={false}
+        className="w-full gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md"
+      >
+        {pedido ? (
+          <>
+            <SheetHeader className="border-b border-border px-6 pt-6 pb-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <SheetTitle className="text-xl font-semibold tabular-nums">Pedido #{pedido.id}</SheetTitle>
+                  <SheetDescription>
+                    {horaCorta(pedido.horaPedido)} · {tiempoRelativo(pedido.horaPedido)}
+                  </SheetDescription>
+                </div>
+                <SheetClose asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label="Cerrar detalle del pedido">
+                    <X aria-hidden="true" />
+                  </Button>
+                </SheetClose>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <EstadoPedidoBadge estado={pedido.estado} />
+                {pedido.origenPedido === OrigenPedido.BOT ? (
+                  <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-border px-2.5 text-xs font-medium">
+                    <MessageCircle className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    Por WhatsApp
+                  </span>
+                ) : null}
+              </div>
+            </SheetHeader>
+
+            <div className="px-6 py-4">
+              <Recorrido estado={pedido.estado} modalidad={pedido.modalidad} />
+            </div>
+
+            <section aria-label="Cliente y entrega" className="border-t border-border px-6 py-4 text-sm">
+              {pedido.cliente?.nombre ? (
+                <p className="font-medium">
+                  {pedido.cliente.nombre}
+                  {pedido.cliente.telefono ? (
+                    <span className="font-normal text-muted-foreground"> · {pedido.cliente.telefono}</span>
+                  ) : null}
+                </p>
+              ) : null}
+              <p className="mt-1 flex items-center gap-1.5 text-muted-foreground">
+                {pedido.modalidad === Modalidad.DELIVERY ? (
+                  <Bike className="size-4" aria-hidden="true" />
+                ) : (
+                  <Store className="size-4" aria-hidden="true" />
+                )}
+                {ETIQUETA_MODALIDAD[pedido.modalidad]}
+              </p>
+              {pedido.modalidad === Modalidad.DELIVERY && pedido.direccionEnvio ? (
+                <p className="mt-0.5 text-muted-foreground">{pedido.direccionEnvio}</p>
+              ) : null}
+              {pedido.repartidorNombre ? (
+                <p className="mt-0.5 text-muted-foreground">Repartidor: {pedido.repartidorNombre}</p>
+              ) : null}
+            </section>
+
+            <section aria-label="Ítems del pedido" className="border-t border-dashed border-border px-6 py-4">
+              {pedido.items?.length ? (
+                <ul className="space-y-3">
+                  {pedido.items.map((item) => (
+                    <li key={item.id} className="text-sm">
+                      <div className="flex justify-between gap-3">
+                        <span className="flex gap-2">
+                          <span className="min-w-6 font-bold tabular-nums">{item.cantidad}×</span>
+                          <span>{item.producto?.nombre ?? "Producto"}</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums">{precioAR.format(subtotalItem(item))}</span>
+                      </div>
+                      {item.extrasSeleccionados?.length ? (
+                        <ul className="mt-1 space-y-0.5 pl-8 text-xs text-muted-foreground" aria-label="Extras">
+                          {item.extrasSeleccionados.map((e, i) => (
+                            <li key={e.extra?.id ?? i} className="flex justify-between gap-3">
+                              <span>+ {e.extra?.nombre ?? "Extra"}</span>
+                              <span className="tabular-nums">+{precioAR.format(precioExtra(e))} c/u</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {item.observaciones ? (
+                        <p className="mt-1 pl-8 text-xs italic text-destructive">{item.observaciones}</p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">Sin ítems cargados.</p>
+              )}
+            </section>
+
+            <section aria-label="Total" className="border-t border-dashed border-border px-6 py-4">
+              <div className="flex items-baseline justify-between">
+                <span className="font-medium">Total</span>
+                <span className="text-xl font-bold tabular-nums" data-testid="detalle-total">
+                  {precioAR.format(pedido.total ?? 0)}
+                </span>
+              </div>
+              {pedido.medioPago ? (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {ETIQUETA_MEDIO_PAGO[pedido.medioPago]}
+                  {pedido.estadoPago === "PAGADO" && " · Pagado"}
+                  {pedido.estadoPago === "PENDIENTE" && " · Pago pendiente"}
+                </p>
+              ) : null}
+            </section>
+
+            {transiciones.length > 0 ? (
+              <div className="mt-auto flex flex-col gap-2 border-t border-border px-6 py-4">
+                {avances.map((t, i) => (
+                  <Button
+                    key={t.hacia}
+                    size="lg"
+                    variant={i === 0 ? "default" : "outline"}
+                    disabled={procesando !== null}
+                    onClick={() => void ejecutar(t)}
+                  >
+                    {procesando === t.hacia ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+                    {t.label}
+                  </Button>
+                ))}
+                {cancelar ? (
+                  <Button
+                    size="lg"
+                    variant="destructive"
+                    disabled={procesando !== null}
+                    onClick={() => setConfirmarCancelar(true)}
+                  >
+                    {procesando === EstadoPedido.CANCELADO ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+                    {cancelar.label}
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-auto border-t border-border px-6 py-4 text-sm text-muted-foreground">
+                {pedido.estado === EstadoPedido.CANCELADO
+                  ? "El pedido está cancelado: no admite más cambios."
+                  : pedido.estado === EstadoPedido.ENTREGADO
+                    ? "El pedido ya se entregó: no admite más cambios."
+                    : "Este pedido no tiene acciones disponibles."}
+              </p>
+            )}
+
+            <AlertDialog open={confirmarCancelar} onOpenChange={setConfirmarCancelar}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Cancelar el pedido #{pedido.id}?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    El pedido pasa a Cancelado y se devuelve el stock de sus ingredientes. Esta acción no se puede
+                    deshacer.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Volver</AlertDialogCancel>
+                  <AlertDialogAction
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    onClick={() => cancelar && void ejecutar(cancelar)}
+                  >
+                    Sí, cancelar pedido
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </>
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** Recorrido del pedido por sus estados. Si está cancelado se avisa en vez de mostrar el camino. */
+function Recorrido({ estado, modalidad }: { estado: EstadoPedido; modalidad: Modalidad }) {
+  if (estado === EstadoPedido.CANCELADO) {
+    return (
+      <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-medium text-foreground">
+        Este pedido fue cancelado.
+      </p>
+    );
+  }
+  const pasos = CAMINO[modalidad];
+  // CONFIRMADO no tiene paso propio (ADR-007, decisión abierta 1): se muestra como PENDIENTE.
+  const actual = pasos.indexOf(estado === EstadoPedido.CONFIRMADO ? EstadoPedido.PENDIENTE : estado);
+
+  return (
+    <ol className="flex items-start" aria-label="Recorrido del pedido">
+      {pasos.map((paso, i) => {
+        const hecho = i < actual;
+        const esActual = i === actual;
+        const ultimo = i === pasos.length - 1;
+        return (
+          <li
+            key={paso}
+            aria-current={esActual ? "step" : undefined}
+            className={cn("flex flex-col", ultimo ? "flex-none" : "flex-1")}
+          >
+            <div className="flex w-full items-center">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "shrink-0 rounded-full",
+                  esActual ? "size-3 bg-primary ring-2 ring-brand-ink ring-offset-1 ring-offset-popover" : "size-2.5",
+                  hecho ? "bg-primary" : !esActual && "bg-muted-foreground/30"
+                )}
+              />
+              {!ultimo ? (
+                <span aria-hidden="true" className={cn("h-0.5 flex-1", hecho ? "bg-primary" : "bg-muted-foreground/20")} />
+              ) : null}
+            </div>
+            <span
+              className={cn(
+                "mt-1.5 self-start pr-1 text-[11px] leading-tight",
+                esActual ? "font-semibold text-foreground" : "text-muted-foreground"
+              )}
+            >
+              {ETIQUETA_ESTADO[paso]}
+              {hecho ? <span className="sr-only"> (hecho)</span> : null}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
