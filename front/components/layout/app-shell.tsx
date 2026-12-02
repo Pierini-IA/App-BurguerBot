@@ -178,7 +178,9 @@ export function AppShell({ children, sections, area, account, onLogout }: AppShe
             onAction?.();
             onLogout();
           }}
-          aria-label="Cerrar sesión"
+          // Solo hace falta aria-label en el riel compacto (sin texto visible); con texto,
+          // el nombre accesible sale del propio texto y coincide con lo que se ve.
+          aria-label={compact ? "Cerrar sesión" : undefined}
           className={cn(itemBase, itemIdle, "h-9", compact ? "justify-center px-0" : "justify-start px-3")}
         >
           <LogOut className="size-4 shrink-0" aria-hidden="true" />

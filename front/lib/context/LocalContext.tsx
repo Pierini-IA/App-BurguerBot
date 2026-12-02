@@ -12,7 +12,8 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState, ReactNode } from "react";
-import { Box, Alert, Button, CircularProgress } from "@mui/material";
+import { AlertCircle, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { miLocalApi } from "@/lib/api/miLocal";
 import { getErrorMessage } from "@/lib/api/axios";
 import { MiLocal, PlanSuscripcion } from "@/types/local";
@@ -109,20 +110,27 @@ export const LocalProvider: React.FC<LocalProviderProps> = ({ children, bloquear
 
   if (bloquearHastaCargar && loading) {
     return (
-      <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "60vh" }}>
-        <CircularProgress size={48} />
-      </Box>
+      <div className="flex min-h-[60vh] items-center justify-center" role="status">
+        <Loader2 className="size-10 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden="true" />
+        <span className="sr-only">Cargando los datos del local…</span>
+      </div>
     );
   }
 
   if (bloquearHastaCargar && error) {
     return (
-      <Box sx={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "center", mt: 8 }}>
-        <Alert severity="error">{error}</Alert>
-        <Button variant="outlined" onClick={cargar}>
+      <div className="mx-auto mt-16 flex max-w-md flex-col items-center gap-4 px-4 text-center">
+        <p
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </p>
+        <Button variant="outline" onClick={cargar}>
           Reintentar
         </Button>
-      </Box>
+      </div>
     );
   }
 
@@ -155,11 +163,11 @@ export const withFeature = <P extends object>(
     if (!hasFeature(requiredFeature)) {
       if (fallback) return <>{fallback}</>;
       return (
-        <Box sx={{ p: 4, textAlign: "center" }}>
-          <Alert severity="info">
+        <div className="p-8 text-center">
+          <p className="inline-block rounded-lg border border-border bg-muted px-4 py-3 text-sm text-foreground">
             Esta funcionalidad requiere un plan superior. Plan actual: <strong>{planSuscripcion ?? "—"}</strong>
-          </Alert>
-        </Box>
+          </p>
+        </div>
       );
     }
 

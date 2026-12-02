@@ -70,6 +70,8 @@ export interface MiConfiguracion {
   permiteTakeAway?: boolean | null;
   permiteReservas?: boolean | null;
   impresionActiva?: boolean | null;
+  /** Interruptor del bot: `false` = pausado, no responde mensajes. */
+  botActivo?: boolean | null;
   urlWebhookImpresora?: string | null;
   urlWebhookNotificaciones?: string | null;
   urlWebhookAsignacionDelivery?: string | null;

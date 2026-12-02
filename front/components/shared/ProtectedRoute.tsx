@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Box, CircularProgress } from "@mui/material";
+import { Loader2 } from "lucide-react";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { Rol } from "@/types/usuario";
 import { homeForRole } from "@/lib/auth/route-access";
@@ -74,16 +74,10 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
   // Mostrar loading mientras verifica autenticación
   if (isChecking || isLoading) {
     return (
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          minHeight: "100vh",
-        }}
-      >
-        <CircularProgress size={60} />
-      </Box>
+      <div className="flex min-h-dvh items-center justify-center bg-background" role="status">
+        <Loader2 className="size-12 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden="true" />
+        <span className="sr-only">Verificando la sesión…</span>
+      </div>
     );
   }
 

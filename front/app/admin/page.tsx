@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Box, CircularProgress } from "@mui/material";
+import { Loader2 } from "lucide-react";
 
 /**
  * `/admin` no tiene contenido propio: el dashboard real vive en `/admin/dashboard`
@@ -17,8 +17,9 @@ export default function AdminIndexPage() {
   }, [router]);
 
   return (
-    <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
-      <CircularProgress size={32} />
-    </Box>
+    <div className="flex justify-center py-16" role="status">
+      <Loader2 className="size-8 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden="true" />
+      <span className="sr-only">Cargando el panel…</span>
+    </div>
   );
 }

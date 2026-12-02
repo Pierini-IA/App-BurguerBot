@@ -1,57 +1,98 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  FormControlLabel,
-  IconButton,
-  InputAdornment,
-  Skeleton,
-  Switch,
-  TextField,
-  Tooltip,
-  Typography,
-} from "@mui/material";
-import {
-  Visibility as VisibilityIcon,
-  VisibilityOff as VisibilityOffIcon,
-  ContentCopy as ContentCopyIcon,
-} from "@mui/icons-material";
-import { PageHeader, EmptyState, FeedbackSnackbar } from "@/components/shared";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Controller, useForm, type Control } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { AlertCircle, Copy, Eye, EyeOff, Info, Loader2, Settings } from "lucide-react";
+import { SectionHeader } from "@/components/ui/section-layout";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Campo, ariaCampo } from "@/components/admin/gestion/piezas";
 import { configuracionApi } from "@/lib/api/configuracion";
 import { getErrorMessage } from "@/lib/api/axios";
 import { useLocal } from "@/lib/context/LocalContext";
-import { useSnackbar } from "@/lib/hooks/useSnackbar";
 import { env } from "@/lib/config/env";
 import type { MiConfiguracion } from "@/types/local";
 
-/** Estado editable del formulario. Los `""` de tokens = "no cambiar". */
-interface FormState {
-  horaApertura: string;
-  horaCierre: string;
-  permiteTakeAway: boolean;
-  permiteDelivery: boolean;
-  permiteReservas: boolean;
-  waPhoneId: string;
-  waAccessToken: string;
-  fbPageId: string;
-  fbPageAccessToken: string;
-  igToken: string;
-  impresionActiva: boolean;
-  urlWebhookImpresora: string;
-  urlWebhookNotificaciones: string;
-}
+// ---------------------------------------------------------------------------
+// Validación: los límites salen de `ConfiguracionLocalDTO` del backend.
+// Los números viajan como texto en el form; "" = "no cambiar" (el PUT es parcial).
+// ---------------------------------------------------------------------------
 
-function aFormState(c: MiConfiguracion): FormState {
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const hora = z.string().regex(HORA, "Usá el formato HH:MM");
+const horaOpcional = z.string().refine((v) => v === "" || HORA.test(v), "Usá el formato HH:MM");
+
+const enteroOpcional = (min: number, max: number) =>
+  z.string().refine((v) => {
+    if (v.trim() === "") return true;
+    const n = Number(v);
+    return Number.isInteger(n) && n >= min && n <= max;
+  }, `Usá un número entero de ${min} a ${max}`);
+
+const urlOpcional = z
+  .string()
+  .max(500, "Máximo 500 caracteres")
+  .refine((v) => v.trim() === "" || /^https?:\/\/\S+$/i.test(v.trim()), "Tiene que empezar con http:// o https://");
+
+const texto = (max: number) => z.string().max(max, `Máximo ${max} caracteres`);
+
+const schema = z.object({
+  horaApertura: hora,
+  horaCierre: hora,
+  intervaloMinutosPedidos: enteroOpcional(5, 240),
+  maxPedidosPorIntervalo: enteroOpcional(1, 1000),
+
+  permiteTakeAway: z.boolean(),
+  permiteDelivery: z.boolean(),
+  permiteReservas: z.boolean(),
+
+  horaAperturaReservas: horaOpcional,
+  horaCierreReservas: horaOpcional,
+  intervaloMinutosReservas: enteroOpcional(5, 240),
+  maxReservasPorIntervalo: enteroOpcional(1, 1000),
+  minutosAnticipacionCancelacion: enteroOpcional(0, 1440),
+
+  botActivo: z.boolean(),
+  waPhoneId: texto(100),
+  waAccessToken: texto(500),
+  fbPageId: texto(100),
+  fbPageAccessToken: texto(500),
+  igToken: texto(500),
+
+  impresionActiva: z.boolean(),
+  urlWebhookImpresora: urlOpcional,
+  urlWebhookNotificaciones: urlOpcional,
+  urlWebhookAsignacionDelivery: urlOpcional,
+});
+
+type FormValues = z.infer<typeof schema>;
+
+const hhmm = (v: string | null | undefined, porDefecto = "") => (v ? v.slice(0, 5) : porDefecto);
+const num = (v: number | null | undefined) => (v == null ? "" : String(v));
+
+/** Pasa la respuesta del backend al estado del form. Los tokens arrancan vacíos (= no cambiar). */
+function aFormulario(c: MiConfiguracion): FormValues {
   return {
-    horaApertura: (c.horaApertura ?? "20:00:00").slice(0, 5),
-    horaCierre: (c.horaCierre ?? "23:00:00").slice(0, 5),
+    horaApertura: hhmm(c.horaApertura, "20:00"),
+    horaCierre: hhmm(c.horaCierre, "23:00"),
+    intervaloMinutosPedidos: num(c.intervaloMinutosPedidos),
+    maxPedidosPorIntervalo: num(c.maxPedidosPorIntervalo),
     permiteTakeAway: c.permiteTakeAway ?? true,
     permiteDelivery: c.permiteDelivery ?? false,
     permiteReservas: c.permiteReservas ?? false,
+    horaAperturaReservas: hhmm(c.horaAperturaReservas),
+    horaCierreReservas: hhmm(c.horaCierreReservas),
+    intervaloMinutosReservas: num(c.intervaloMinutosReservas),
+    maxReservasPorIntervalo: num(c.maxReservasPorIntervalo),
+    minutosAnticipacionCancelacion: num(c.minutosAnticipacionCancelacion),
+    botActivo: c.botActivo ?? true,
     waPhoneId: c.waPhoneId ?? "",
     waAccessToken: "",
     fbPageId: c.fbPageId ?? "",
@@ -60,20 +101,55 @@ function aFormState(c: MiConfiguracion): FormState {
     impresionActiva: c.impresionActiva ?? false,
     urlWebhookImpresora: c.urlWebhookImpresora ?? "",
     urlWebhookNotificaciones: c.urlWebhookNotificaciones ?? "",
+    urlWebhookAsignacionDelivery: c.urlWebhookAsignacionDelivery ?? "",
   };
 }
 
+/** Arma el PUT parcial: horas con segundos, números vacíos y tokens vacíos no se mandan. */
+function aPayload(v: FormValues): Partial<MiConfiguracion> {
+  const conSegundos = (h: string) => (h ? `${h}:00` : undefined);
+  const entero = (s: string) => (s.trim() === "" ? undefined : Number(s));
+  const token = (s: string) => (s.trim() === "" ? undefined : s.trim());
+  return {
+    horaApertura: conSegundos(v.horaApertura),
+    horaCierre: conSegundos(v.horaCierre),
+    intervaloMinutosPedidos: entero(v.intervaloMinutosPedidos),
+    maxPedidosPorIntervalo: entero(v.maxPedidosPorIntervalo),
+    permiteTakeAway: v.permiteTakeAway,
+    permiteDelivery: v.permiteDelivery,
+    permiteReservas: v.permiteReservas,
+    horaAperturaReservas: conSegundos(v.horaAperturaReservas),
+    horaCierreReservas: conSegundos(v.horaCierreReservas),
+    intervaloMinutosReservas: entero(v.intervaloMinutosReservas),
+    maxReservasPorIntervalo: entero(v.maxReservasPorIntervalo),
+    minutosAnticipacionCancelacion: entero(v.minutosAnticipacionCancelacion),
+    botActivo: v.botActivo,
+    waPhoneId: v.waPhoneId.trim(),
+    fbPageId: v.fbPageId.trim(),
+    impresionActiva: v.impresionActiva,
+    urlWebhookImpresora: v.urlWebhookImpresora.trim(),
+    urlWebhookNotificaciones: v.urlWebhookNotificaciones.trim(),
+    urlWebhookAsignacionDelivery: v.urlWebhookAsignacionDelivery.trim(),
+    waAccessToken: token(v.waAccessToken),
+    fbPageAccessToken: token(v.fbPageAccessToken),
+    igToken: token(v.igToken),
+  };
+}
+
+const VACIO: FormValues = aFormulario({});
+
 export default function ConfiguracionPage() {
   const { telefonoLocal, hasFeature } = useLocal();
-  const snackbar = useSnackbar();
+  const conReservas = hasFeature("SISTEMA_RESERVAS");
+  const conBot = hasFeature("BOT_WHATSAPP");
 
   const [config, setConfig] = useState<MiConfiguracion | null>(null);
-  const [form, setForm] = useState<FormState | null>(null);
-  const [inicial, setInicial] = useState<FormState | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [guardando, setGuardando] = useState(false);
   const [verTokens, setVerTokens] = useState(false);
+
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: VACIO });
+  const { errors, isDirty, isSubmitting } = form.formState;
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -81,28 +157,17 @@ export default function ConfiguracionPage() {
     try {
       const c = await configuracionApi.get();
       setConfig(c);
-      const fs = aFormState(c);
-      setForm(fs);
-      setInicial(fs);
+      form.reset(aFormulario(c));
     } catch (e) {
       setError(getErrorMessage(e) || "No se pudo cargar la configuración");
     } finally {
       setCargando(false);
     }
-  }, []);
+  }, [form]);
 
   useEffect(() => {
     void cargar();
   }, [cargar]);
-
-  const modificado = useMemo(
-    () => !!form && !!inicial && JSON.stringify(form) !== JSON.stringify(inicial),
-    [form, inicial]
-  );
-
-  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
-    setForm((f) => (f ? { ...f, [key]: value } : f));
-  };
 
   const webhookUrl = useMemo(() => {
     if (!telefonoLocal) return "";
@@ -110,316 +175,455 @@ export default function ConfiguracionPage() {
     return `${base}/api/webhooks/meta/whatsapp/${telefonoLocal}`;
   }, [telefonoLocal]);
 
-  const copiar = async (texto: string) => {
+  const copiar = async (valor: string) => {
     try {
-      await navigator.clipboard.writeText(texto);
-      snackbar.showSnackbar("Copiado al portapapeles", "success");
+      await navigator.clipboard.writeText(valor);
+      toast.success("Copiado al portapapeles");
     } catch {
-      snackbar.showSnackbar("No se pudo copiar", "error");
+      toast.error("No se pudo copiar");
     }
   };
 
-  const guardar = async () => {
-    if (!form) return;
-    setGuardando(true);
+  const guardar = form.handleSubmit(async (v) => {
     try {
-      // Solo se mandan los tokens si el usuario escribió algo.
-      const cambios: Partial<MiConfiguracion> = {
-        horaApertura: `${form.horaApertura}:00`,
-        horaCierre: `${form.horaCierre}:00`,
-        permiteTakeAway: form.permiteTakeAway,
-        permiteDelivery: form.permiteDelivery,
-        permiteReservas: form.permiteReservas,
-        waPhoneId: form.waPhoneId,
-        fbPageId: form.fbPageId,
-        impresionActiva: form.impresionActiva,
-        urlWebhookImpresora: form.urlWebhookImpresora,
-        urlWebhookNotificaciones: form.urlWebhookNotificaciones,
-        ...(form.waAccessToken ? { waAccessToken: form.waAccessToken } : {}),
-        ...(form.fbPageAccessToken ? { fbPageAccessToken: form.fbPageAccessToken } : {}),
-        ...(form.igToken ? { igToken: form.igToken } : {}),
-      };
-      const actualizada = await configuracionApi.update(cambios);
+      const actualizada = await configuracionApi.update(aPayload(v));
       setConfig(actualizada);
-      const fs = aFormState(actualizada);
-      setForm(fs);
-      setInicial(fs);
-      snackbar.showSnackbar("Configuración guardada", "success");
+      form.reset(aFormulario(actualizada));
+      toast.success("Configuración guardada");
     } catch (e) {
-      snackbar.showSnackbar(getErrorMessage(e) || "No se pudo guardar", "error");
-    } finally {
-      setGuardando(false);
+      toast.error(getErrorMessage(e) || "No se pudo guardar la configuración");
     }
-  };
+  });
+
+  const encabezado = (
+    <SectionHeader
+      eyebrow="Local"
+      title="Configuración"
+      icon={Settings}
+      description="Horarios, modalidades, reservas, el bot y la conexión con Meta."
+    />
+  );
 
   if (error) {
     return (
-      <Box>
-        <PageHeader title="Configuración" subtitle="Ajustes del local" />
-        <EmptyState
-          title="No se pudo cargar la configuración"
-          description={error}
-          action={
-            <Button variant="contained" onClick={cargar}>
-              Reintentar
-            </Button>
-          }
-        />
-      </Box>
+      <div>
+        {encabezado}
+        <div className="flex flex-col items-center gap-4 rounded-xl border border-border px-6 py-12 text-center">
+          <AlertCircle className="size-8 text-destructive" aria-hidden="true" />
+          <div>
+            <p className="font-medium text-foreground">No se pudo cargar la configuración</p>
+            <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+          </div>
+          <Button onClick={cargar}>Reintentar</Button>
+        </div>
+      </div>
     );
   }
 
-  const tokenAdorno = (
-    <InputAdornment position="end">
-      <IconButton
-        aria-label={verTokens ? "Ocultar tokens" : "Ver tokens"}
-        onClick={() => setVerTokens((v) => !v)}
-        edge="end"
-      >
-        {verTokens ? <VisibilityOffIcon /> : <VisibilityIcon />}
-      </IconButton>
-    </InputAdornment>
+  if (cargando) {
+    return (
+      <div>
+        {encabezado}
+        <div className="flex max-w-3xl flex-col gap-4" role="status" aria-label="Cargando la configuración">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-44 rounded-xl" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const tipoToken = verTokens ? "text" : "password";
+  const ayudaToken = (configurado?: boolean) =>
+    configurado ? "Ya hay un token guardado. Dejalo vacío para no cambiarlo." : "Todavía no hay token cargado.";
+  const placeholderToken = (configurado?: boolean) => (configurado ? "•••••••••••• (guardado)" : undefined);
+
+  const botonVerTokens = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={() => setVerTokens((v) => !v)}
+      aria-pressed={verTokens}
+    >
+      {verTokens ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+      {verTokens ? "Ocultar tokens" : "Ver tokens"}
+    </Button>
   );
 
-  const tokenHelper = (configurado?: boolean) =>
-    configurado ? "Ya hay un token guardado. Dejalo vacío para no cambiarlo." : "Todavía no hay token cargado.";
-
   return (
-    <Box sx={{ pb: 10 }}>
-      <PageHeader title="Configuración" subtitle="Horarios, modalidades y conexión con Meta" />
+    <div>
+      {encabezado}
 
-      {cargando || !form ? (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} variant="rounded" height={180} />
-          ))}
-        </Box>
-      ) : (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: 3, maxWidth: 720 }}>
-          <Seccion titulo="Horarios de atención">
-            <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
-              <TextField
-                type="time"
-                label="Abre"
-                value={form.horaApertura}
-                onChange={(e) => set("horaApertura", e.target.value)}
-                slotProps={{ inputLabel: { shrink: true } }}
-              />
-              <TextField
-                type="time"
-                label="Cierra"
-                value={form.horaCierre}
-                onChange={(e) => set("horaCierre", e.target.value)}
-                slotProps={{ inputLabel: { shrink: true } }}
-              />
-            </Box>
-          </Seccion>
-
-          <Seccion titulo="Modalidades" descripcion="Cómo puede pedir el cliente.">
-            <FormControlLabel
-              control={<Switch checked={form.permiteTakeAway} onChange={(e) => set("permiteTakeAway", e.target.checked)} />}
-              label="Retiro en el local"
-            />
-            <FormControlLabel
-              control={<Switch checked={form.permiteDelivery} onChange={(e) => set("permiteDelivery", e.target.checked)} />}
-              label="Delivery"
-            />
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={form.permiteReservas}
-                  onChange={(e) => set("permiteReservas", e.target.checked)}
-                  disabled={!hasFeature("SISTEMA_RESERVAS")}
-                />
-              }
-              label={
-                hasFeature("SISTEMA_RESERVAS") ? "Reservas de mesa" : "Reservas de mesa (requiere plan Estándar o superior)"
-              }
-            />
-          </Seccion>
-
-          <Seccion
-            titulo="WhatsApp (Meta)"
-            descripcion="Credenciales del número de WhatsApp Business con el que responde el bot."
-          >
-            {!hasFeature("BOT_WHATSAPP") && (
-              <Alert severity="info" sx={{ mb: 1 }}>
-                El asistente por WhatsApp está disponible desde el plan Estándar. Podés cargar las credenciales
-                igual, pero el bot no va a responder hasta activar el plan.
-              </Alert>
-            )}
-            <TextField
-              label="Phone Number ID"
-              value={form.waPhoneId}
-              onChange={(e) => set("waPhoneId", e.target.value)}
-              fullWidth
-              helperText="El ID del número, no el número en sí. Lo da Meta en la app de WhatsApp Business."
-            />
-            <TextField
-              label="Access token"
-              type={verTokens ? "text" : "password"}
-              value={form.waAccessToken}
-              onChange={(e) => set("waAccessToken", e.target.value)}
-              fullWidth
-              placeholder={config?.waConfigurado ? "•••••••••••• (guardado)" : ""}
-              helperText={tokenHelper(config?.waConfigurado)}
-              slotProps={{ input: { endAdornment: tokenAdorno } }}
-            />
-
-            <Box
-              sx={{
-                mt: 1,
-                p: 2,
-                borderRadius: 2,
-                bgcolor: "action.hover",
-                border: "1px solid",
-                borderColor: "divider",
-              }}
+      <form onSubmit={guardar} noValidate className="flex max-w-3xl flex-col gap-5">
+        <Seccion titulo="Horarios de atención" descripcion="En qué horario el local toma pedidos.">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo id="cfg-apertura" label="Abre" error={errors.horaApertura?.message}>
+              <Input type="time" {...ariaCampo("cfg-apertura", errors.horaApertura?.message)} {...form.register("horaApertura")} />
+            </Campo>
+            <Campo id="cfg-cierre" label="Cierra" error={errors.horaCierre?.message}>
+              <Input type="time" {...ariaCampo("cfg-cierre", errors.horaCierre?.message)} {...form.register("horaCierre")} />
+            </Campo>
+            <Campo
+              id="cfg-intervalo-pedidos"
+              label="Franja de pedidos (minutos)"
+              descripcion="Entre 5 y 240."
+              error={errors.intervaloMinutosPedidos?.message}
             >
-              <Typography variant="subtitle2" gutterBottom>
-                Para configurar el webhook en Meta
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                Pegá esta URL como <em>Callback URL</em> del webhook de WhatsApp en tu app de Meta, y usá el
-                verify token que configuraste en el servidor (<code>META_WEBHOOK_VERIFY_TOKEN</code>).
-              </Typography>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                <TextField
-                  value={webhookUrl}
-                  size="small"
-                  fullWidth
-                  slotProps={{ input: { readOnly: true, sx: { fontFamily: "monospace", fontSize: 13 } } }}
-                />
-                <Tooltip title="Copiar">
-                  <IconButton onClick={() => copiar(webhookUrl)} aria-label="Copiar URL del webhook">
-                    <ContentCopyIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-              </Box>
-            </Box>
-          </Seccion>
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={5}
+                max={240}
+                {...ariaCampo("cfg-intervalo-pedidos", errors.intervaloMinutosPedidos?.message, true)}
+                {...form.register("intervaloMinutosPedidos")}
+              />
+            </Campo>
+            <Campo
+              id="cfg-max-pedidos"
+              label="Pedidos por franja"
+              descripcion="Tope de pedidos que la cocina acepta en cada franja (1 a 1000)."
+              error={errors.maxPedidosPorIntervalo?.message}
+            >
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={1000}
+                {...ariaCampo("cfg-max-pedidos", errors.maxPedidosPorIntervalo?.message, true)}
+                {...form.register("maxPedidosPorIntervalo")}
+              />
+            </Campo>
+          </div>
+        </Seccion>
 
-          <Seccion
-            titulo="Instagram y Facebook (opcional)"
-            descripcion="Para que el bot responda comentarios en publicaciones."
-          >
-            <TextField
-              label="Instagram — Access token"
-              type={verTokens ? "text" : "password"}
-              value={form.igToken}
-              onChange={(e) => set("igToken", e.target.value)}
-              fullWidth
-              placeholder={config?.igConfigurado ? "•••••••••••• (guardado)" : ""}
-              helperText={tokenHelper(config?.igConfigurado)}
-              slotProps={{ input: { endAdornment: tokenAdorno } }}
-            />
-            <TextField
-              label="Facebook — Page ID"
-              value={form.fbPageId}
-              onChange={(e) => set("fbPageId", e.target.value)}
-              fullWidth
-            />
-            <TextField
-              label="Facebook — Page Access token"
-              type={verTokens ? "text" : "password"}
-              value={form.fbPageAccessToken}
-              onChange={(e) => set("fbPageAccessToken", e.target.value)}
-              fullWidth
-              placeholder={config?.fbConfigurado ? "•••••••••••• (guardado)" : ""}
-              helperText={tokenHelper(config?.fbConfigurado)}
-              slotProps={{ input: { endAdornment: tokenAdorno } }}
-            />
-          </Seccion>
+        <Seccion titulo="Modalidades" descripcion="Cómo puede pedir el cliente.">
+          <Interruptor control={form.control} name="permiteTakeAway" id="cfg-takeaway" label="Retiro en el local" />
+          <Interruptor control={form.control} name="permiteDelivery" id="cfg-delivery" label="Delivery" />
+          <Interruptor
+            control={form.control}
+            name="permiteReservas"
+            id="cfg-reservas"
+            label={conReservas ? "Reservas de mesa" : "Reservas de mesa (requiere plan Estándar o superior)"}
+            disabled={!conReservas}
+          />
+        </Seccion>
 
-          <Seccion
-            titulo="Impresión y notificaciones"
-            descripcion="Integración con impresora de comandas o webhooks externos."
-          >
-            <FormControlLabel
-              control={<Switch checked={form.impresionActiva} onChange={(e) => set("impresionActiva", e.target.checked)} />}
-              label="Impresión automática de comandas"
-            />
-            <TextField
-              label="Webhook de impresora"
-              value={form.urlWebhookImpresora}
-              onChange={(e) => set("urlWebhookImpresora", e.target.value)}
-              fullWidth
-              placeholder="https://..."
-            />
-            <TextField
-              label="Webhook de notificaciones"
-              value={form.urlWebhookNotificaciones}
-              onChange={(e) => set("urlWebhookNotificaciones", e.target.value)}
-              fullWidth
-              placeholder="https://..."
-            />
-          </Seccion>
-        </Box>
-      )}
-
-      {/* Barra de guardado */}
-      {form && (
-        <Box
-          sx={{
-            position: "fixed",
-            left: { xs: 0, md: 260 },
-            right: 0,
-            bottom: 0,
-            px: { xs: 2, sm: 3, md: 4 },
-            py: 2,
-            bgcolor: "background.paper",
-            borderTop: "1px solid",
-            borderColor: "divider",
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: 2,
-            zIndex: (t) => t.zIndex.appBar - 1,
-          }}
+        <Seccion
+          titulo="Reservas"
+          descripcion={
+            conReservas
+              ? "Horario y capacidad de las franjas de reserva."
+              : "Disponible desde el plan Estándar."
+          }
         >
-          <Button disabled={!modificado || guardando} onClick={() => inicial && setForm(inicial)}>
+          <fieldset disabled={!conReservas} className="grid gap-4 disabled:opacity-60 sm:grid-cols-2">
+            <legend className="sr-only">Franjas de reserva</legend>
+            <Campo id="cfg-reservas-desde" label="Primera franja" error={errors.horaAperturaReservas?.message}>
+              <Input
+                type="time"
+                {...ariaCampo("cfg-reservas-desde", errors.horaAperturaReservas?.message)}
+                {...form.register("horaAperturaReservas")}
+              />
+            </Campo>
+            <Campo id="cfg-reservas-hasta" label="Última franja" error={errors.horaCierreReservas?.message}>
+              <Input
+                type="time"
+                {...ariaCampo("cfg-reservas-hasta", errors.horaCierreReservas?.message)}
+                {...form.register("horaCierreReservas")}
+              />
+            </Campo>
+            <Campo
+              id="cfg-intervalo-reservas"
+              label="Duración de la franja (minutos)"
+              descripcion="Entre 5 y 240."
+              error={errors.intervaloMinutosReservas?.message}
+            >
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={5}
+                max={240}
+                {...ariaCampo("cfg-intervalo-reservas", errors.intervaloMinutosReservas?.message, true)}
+                {...form.register("intervaloMinutosReservas")}
+              />
+            </Campo>
+            <Campo
+              id="cfg-max-reservas"
+              label="Mesas por franja"
+              descripcion="Tope de reservas por franja (1 a 1000)."
+              error={errors.maxReservasPorIntervalo?.message}
+            >
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={1000}
+                {...ariaCampo("cfg-max-reservas", errors.maxReservasPorIntervalo?.message, true)}
+                {...form.register("maxReservasPorIntervalo")}
+              />
+            </Campo>
+            <Campo
+              id="cfg-anticipacion"
+              label="Aviso mínimo para cancelar (minutos)"
+              descripcion="Hasta cuántos minutos antes el cliente puede cancelar (0 a 1440)."
+              error={errors.minutosAnticipacionCancelacion?.message}
+              className="sm:col-span-2"
+            >
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={1440}
+                {...ariaCampo("cfg-anticipacion", errors.minutosAnticipacionCancelacion?.message, true)}
+                {...form.register("minutosAnticipacionCancelacion")}
+              />
+            </Campo>
+          </fieldset>
+        </Seccion>
+
+        <Seccion
+          titulo="WhatsApp (Meta)"
+          descripcion="El interruptor del bot y las credenciales del número de WhatsApp Business con el que responde."
+          acciones={botonVerTokens}
+        >
+          {!conBot ? (
+            <Aviso>
+              El asistente por WhatsApp está disponible desde el plan Estándar. Podés cargar las credenciales igual,
+              pero el bot no va a responder hasta activar el plan.
+            </Aviso>
+          ) : null}
+          <Interruptor
+            control={form.control}
+            name="botActivo"
+            id="cfg-bot-activo"
+            label="Bot activo"
+            descripcion="Apagalo para pausar las respuestas automáticas sin perder la configuración."
+          />
+          <Campo
+            id="cfg-wa-phone"
+            label="Phone Number ID"
+            descripcion="El ID del número, no el número en sí. Lo da Meta en la app de WhatsApp Business."
+            error={errors.waPhoneId?.message}
+          >
+            <Input
+              autoComplete="off"
+              {...ariaCampo("cfg-wa-phone", errors.waPhoneId?.message, true)}
+              {...form.register("waPhoneId")}
+            />
+          </Campo>
+          <Campo
+            id="cfg-wa-token"
+            label="Access token"
+            descripcion={ayudaToken(config?.waConfigurado)}
+            error={errors.waAccessToken?.message}
+          >
+            <Input
+              type={tipoToken}
+              autoComplete="off"
+              placeholder={placeholderToken(config?.waConfigurado)}
+              {...ariaCampo("cfg-wa-token", errors.waAccessToken?.message, true)}
+              {...form.register("waAccessToken")}
+            />
+          </Campo>
+
+          <div className="rounded-lg border border-border bg-muted/50 p-4">
+            <p className="text-sm font-semibold text-foreground">Para configurar el webhook en Meta</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Pegá esta URL como <em>Callback URL</em> del webhook de WhatsApp en tu app de Meta, y usá el verify token
+              que configuraste en el servidor (<code>META_WEBHOOK_VERIFY_TOKEN</code>).
+            </p>
+            <div className="mt-3 flex items-center gap-2">
+              <Input
+                readOnly
+                value={webhookUrl}
+                aria-label="Callback URL del webhook"
+                className="font-mono text-[13px]"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={() => copiar(webhookUrl)}
+                aria-label="Copiar URL del webhook"
+              >
+                <Copy aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </Seccion>
+
+        <Seccion titulo="Instagram y Facebook (opcional)" descripcion="Para que el bot responda comentarios en publicaciones.">
+          <Campo
+            id="cfg-ig-token"
+            label="Instagram — Access token"
+            descripcion={ayudaToken(config?.igConfigurado)}
+            error={errors.igToken?.message}
+          >
+            <Input
+              type={tipoToken}
+              autoComplete="off"
+              placeholder={placeholderToken(config?.igConfigurado)}
+              {...ariaCampo("cfg-ig-token", errors.igToken?.message, true)}
+              {...form.register("igToken")}
+            />
+          </Campo>
+          <Campo id="cfg-fb-page" label="Facebook — Page ID" error={errors.fbPageId?.message}>
+            <Input autoComplete="off" {...ariaCampo("cfg-fb-page", errors.fbPageId?.message)} {...form.register("fbPageId")} />
+          </Campo>
+          <Campo
+            id="cfg-fb-token"
+            label="Facebook — Page Access token"
+            descripcion={ayudaToken(config?.fbConfigurado)}
+            error={errors.fbPageAccessToken?.message}
+          >
+            <Input
+              type={tipoToken}
+              autoComplete="off"
+              placeholder={placeholderToken(config?.fbConfigurado)}
+              {...ariaCampo("cfg-fb-token", errors.fbPageAccessToken?.message, true)}
+              {...form.register("fbPageAccessToken")}
+            />
+          </Campo>
+        </Seccion>
+
+        <Seccion titulo="Impresión y notificaciones" descripcion="Integración con impresora de comandas o webhooks externos.">
+          <Interruptor
+            control={form.control}
+            name="impresionActiva"
+            id="cfg-impresion"
+            label="Impresión automática de comandas"
+          />
+          <Campo id="cfg-wh-impresora" label="Webhook de impresora" error={errors.urlWebhookImpresora?.message}>
+            <Input
+              type="url"
+              placeholder="https://…"
+              {...ariaCampo("cfg-wh-impresora", errors.urlWebhookImpresora?.message)}
+              {...form.register("urlWebhookImpresora")}
+            />
+          </Campo>
+          <Campo id="cfg-wh-notif" label="Webhook de notificaciones" error={errors.urlWebhookNotificaciones?.message}>
+            <Input
+              type="url"
+              placeholder="https://…"
+              {...ariaCampo("cfg-wh-notif", errors.urlWebhookNotificaciones?.message)}
+              {...form.register("urlWebhookNotificaciones")}
+            />
+          </Campo>
+          {/* Ojo: la etiqueta no dice "delivery" para no chocar con el interruptor de Modalidades. */}
+          <Campo
+            id="cfg-wh-repartidores"
+            label="Webhook para asignar repartidores"
+            error={errors.urlWebhookAsignacionDelivery?.message}
+          >
+            <Input
+              type="url"
+              placeholder="https://…"
+              {...ariaCampo("cfg-wh-repartidores", errors.urlWebhookAsignacionDelivery?.message)}
+              {...form.register("urlWebhookAsignacionDelivery")}
+            />
+          </Campo>
+        </Seccion>
+
+        {/* Barra de guardado, pegada al pie de la hoja mientras se scrollea. */}
+        <div className="sticky bottom-0 z-10 -mx-4 flex justify-end gap-2 border-t border-border bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:-mx-8 sm:px-8">
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={!isDirty || isSubmitting}
+            onClick={() => form.reset()}
+          >
             Descartar
           </Button>
-          <Button
-            variant="contained"
-            disabled={!modificado || guardando}
-            onClick={guardar}
-            startIcon={guardando ? <CircularProgress size={16} color="inherit" /> : undefined}
-          >
+          <Button type="submit" disabled={!isDirty || isSubmitting}>
+            {isSubmitting ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
             Guardar cambios
           </Button>
-        </Box>
-      )}
-
-      <FeedbackSnackbar
-        open={snackbar.open}
-        message={snackbar.message}
-        severity={snackbar.severity}
-        onClose={snackbar.hideSnackbar}
-      />
-    </Box>
+        </div>
+      </form>
+    </div>
   );
 }
 
 function Seccion({
   titulo,
   descripcion,
+  acciones,
   children,
 }: {
   titulo: string;
-  descripcion?: string;
-  children: React.ReactNode;
+  descripcion?: ReactNode;
+  acciones?: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <Box sx={{ p: 3, borderRadius: 3, border: "1px solid", borderColor: "divider" }}>
-      <Typography variant="subtitle1" fontWeight={700}>
-        {titulo}
-      </Typography>
-      {descripcion && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {descripcion}
-        </Typography>
+    <section className="rounded-xl border border-border p-5 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-foreground">{titulo}</h2>
+          {descripcion ? <p className="mt-1 text-sm text-muted-foreground">{descripcion}</p> : null}
+        </div>
+        {acciones}
+      </div>
+      <div className="flex flex-col gap-4">{children}</div>
+    </section>
+  );
+}
+
+type CampoBooleano = "permiteTakeAway" | "permiteDelivery" | "permiteReservas" | "botActivo" | "impresionActiva";
+
+/** Switch con etiqueta asociada (`getByLabel` lo encuentra y el lector anuncia el estado). */
+function Interruptor({
+  control,
+  name,
+  id,
+  label,
+  descripcion,
+  disabled,
+}: {
+  control: Control<FormValues>;
+  name: CampoBooleano;
+  id: string;
+  label: string;
+  descripcion?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <Controller
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <Label htmlFor={id} className={disabled ? "text-muted-foreground" : undefined}>
+              {label}
+            </Label>
+            {descripcion ? (
+              <p id={`${id}-ayuda`} className="mt-1 text-sm text-muted-foreground">
+                {descripcion}
+              </p>
+            ) : null}
+          </div>
+          <Switch
+            id={id}
+            checked={field.value}
+            onCheckedChange={field.onChange}
+            onBlur={field.onBlur}
+            ref={field.ref}
+            disabled={disabled}
+            aria-describedby={descripcion ? `${id}-ayuda` : undefined}
+          />
+        </div>
       )}
-      <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mt: descripcion ? 0 : 2 }}>{children}</Box>
-    </Box>
+    />
+  );
+}
+
+function Aviso({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-start gap-2 rounded-lg border border-border bg-muted/60 px-4 py-3 text-sm text-foreground">
+      <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span>{children}</span>
+    </p>
   );
 }

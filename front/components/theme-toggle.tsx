@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * Botón claro/oscuro. Muestra los dos íconos y CSS elige cuál se ve según `.dark`,
- * así no hay salto de hidratación ni hace falta esperar al montaje.
+ * así no hay salto de hidratación ni hace falta esperar al montaje. El texto oculto con
+ * `display: none` no entra en el nombre accesible, así que el lector anuncia solo el visible.
  */
 export function ThemeToggle({ className, showLabel = false }: { className?: string; showLabel?: boolean }) {
   const { resolvedTheme, setTheme } = useTheme();
@@ -15,7 +16,9 @@ export function ThemeToggle({ className, showLabel = false }: { className?: stri
     <button
       type="button"
       onClick={() => setTheme(next)}
-      aria-label="Cambiar entre modo claro y oscuro"
+      // Con texto visible, el nombre accesible es ese texto ("Modo oscuro" / "Modo claro"):
+      // un aria-label distinto rompe la regla label-content-name-mismatch de axe (WCAG 2.5.3).
+      aria-label={showLabel ? undefined : "Cambiar entre modo claro y oscuro"}
       className={cn(
         "inline-flex items-center gap-2.5 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className
