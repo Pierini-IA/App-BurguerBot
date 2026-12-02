@@ -1,6 +1,6 @@
 # Testing del backend
 
-Última corrida verificada: **2026-12-02 — 1095 tests, 0 fallos** (`mvn test`, con ola B, ADR-015 y pendientes chicos unidos).
+Última corrida verificada: **2026-12-02 — 1118 tests, 0 fallos** (`mvn test`, con canales Instagram Direct y Messenger).
 
 ## Cómo correr
 
