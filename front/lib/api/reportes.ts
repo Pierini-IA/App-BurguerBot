@@ -1,70 +1,121 @@
 /**
- * API Service para Reportes y Analytics.
- * Requiere feature REPORTES_AVANZADOS (plan PREMIUM).
+ * API de reportes avanzados (`/api/reportes/**`).
+ * Requiere la feature REPORTES_AVANZADOS (plan PREMIUM): si el plan no la incluye o está
+ * vencido, el backend responde 402 (ver `esPlanSinReportes`).
+ *
+ * El `telefonoLocal` lo agrega el interceptor de `apiClient`; el backend igual lo fija
+ * al local del usuario (ADR-001).
  */
 
+import axios from "axios";
 import { apiClient } from "./axios";
-import {
-  DashboardKPIs,
-  ReporteVentasDTO,
-  TopProducto,
-  ComparacionPeriodos,
-  ReportesQueryParams,
-  ComparacionQueryParams,
-} from "@/types/api";
+import type {
+  ProductoTop,
+  RangoFechas,
+  ReporteComparacion,
+  ReporteDashboard,
+  ReporteVentas,
+} from "@/types/reportes";
+
+type Opciones = { signal?: AbortSignal };
+
+const num = (v: unknown) => (typeof v === "number" ? v : Number(v ?? 0) || 0);
+
+const normalizarVentas = (r: ReporteVentas): ReporteVentas => ({
+  ...r,
+  cantidadPedidos: num(r.cantidadPedidos),
+  totalVentas: num(r.totalVentas),
+  promedioTicket: num(r.promedioTicket),
+});
+
+const normalizarDashboard = (d: ReporteDashboard): ReporteDashboard => ({
+  ...d,
+  totalPedidos: num(d.totalPedidos),
+  totalVentas: num(d.totalVentas),
+  promedioTicket: num(d.promedioTicket),
+  pedidosCancelados: num(d.pedidosCancelados),
+});
 
 export const reportesApi = {
-  /**
-   * Obtiene KPIs del dashboard.
-   */
-  getDashboard: async (telefonoLocal: string, fechaInicio: string, fechaFin: string): Promise<DashboardKPIs> => {
-    const { data } = await apiClient.get<DashboardKPIs>("/reportes/dashboard", {
-      params: { telefonoLocal, fechaInicio, fechaFin },
+  /** KPIs del rango: ingresos, pedidos con ingreso, ticket promedio y cancelados. */
+  getDashboard: async ({ desde, hasta }: RangoFechas, { signal }: Opciones = {}): Promise<ReporteDashboard> => {
+    const { data } = await apiClient.get<ReporteDashboard>("/reportes/dashboard", {
+      params: { fechaInicio: desde, fechaFin: hasta },
+      signal,
     });
-    return data;
+    return normalizarDashboard(data);
   },
 
-  /**
-   * Obtiene reporte de ventas diarias.
-   */
-  getVentasDiarias: async (params: ReportesQueryParams): Promise<ReporteVentasDTO[]> => {
-    const { data } = await apiClient.get<ReporteVentasDTO[]>("/reportes/ventas/diarias", { params });
-    return data;
-  },
-
-  /**
-   * Obtiene reporte de ventas semanales.
-   */
-  getVentasSemanales: async (telefonoLocal: string, año: number, mes: number): Promise<ReporteVentasDTO[]> => {
-    const { data } = await apiClient.get<ReporteVentasDTO[]>("/reportes/ventas/semanales", {
-      params: { telefonoLocal, año, mes },
+  /** Ventas por día. Solo vienen los días con ventas (los huecos se completan en el front). */
+  getVentasDiarias: async ({ desde, hasta }: RangoFechas, { signal }: Opciones = {}): Promise<ReporteVentas[]> => {
+    const { data } = await apiClient.get<ReporteVentas[]>("/reportes/ventas/diarias", {
+      params: { fechaInicio: desde, fechaFin: hasta },
+      signal,
     });
-    return data;
+    return data.map(normalizarVentas);
   },
 
-  /**
-   * Obtiene reporte de ventas mensuales.
-   */
-  getVentasMensuales: async (telefonoLocal: string, año: number): Promise<ReporteVentasDTO[]> => {
-    const { data } = await apiClient.get<ReporteVentasDTO[]>("/reportes/ventas/mensuales", {
-      params: { telefonoLocal, año },
+  /** Ventas por semana del mes (`mes` 1-12). */
+  getVentasSemanales: async (anio: number, mes: number, { signal }: Opciones = {}): Promise<ReporteVentas[]> => {
+    const { data } = await apiClient.get<ReporteVentas[]>("/reportes/ventas/semanales", {
+      params: { año: anio, mes },
+      signal,
     });
-    return data;
+    return data.map(normalizarVentas);
   },
 
-  /**
-   * Obtiene top productos más vendidos.
-   */
-  getTopProductos: async (params: ReportesQueryParams): Promise<TopProducto[]> => {
-    const { data } = await apiClient.get<TopProducto[]>("/reportes/productos/top", { params });
-    return data;
+  /** Ventas por mes del año. */
+  getVentasMensuales: async (anio: number, { signal }: Opciones = {}): Promise<ReporteVentas[]> => {
+    const { data } = await apiClient.get<ReporteVentas[]>("/reportes/ventas/mensuales", {
+      params: { año: anio },
+      signal,
+    });
+    return data.map(normalizarVentas);
   },
 
-  /**
-   * Compara dos períodos de tiempo.
-   */
-  compararPeriodos: async (params: ComparacionQueryParams): Promise<ComparacionPeriodos> => {
-    const { data } = await apiClient.get<ComparacionPeriodos>("/reportes/ventas/comparacion", { params });
-    return data;
+  /** Productos más vendidos (por unidades) en el rango. */
+  getTopProductos: async (
+    { desde, hasta }: RangoFechas,
+    limit = 10,
+    { signal }: Opciones = {}
+  ): Promise<ProductoTop[]> => {
+    const { data } = await apiClient.get<ProductoTop[]>("/reportes/productos/top", {
+      params: { fechaInicio: desde, fechaFin: hasta, limit },
+      signal,
+    });
+    return data.map((p) => ({ ...p, cantidadVendida: num(p.cantidadVendida), totalVentas: num(p.totalVentas) }));
+  },
+
+  /** Compara el rango `actual` contra `anterior`. */
+  compararPeriodos: async (
+    actual: RangoFechas,
+    anterior: RangoFechas,
+    { signal }: Opciones = {}
+  ): Promise<ReporteComparacion> => {
+    const { data } = await apiClient.get<ReporteComparacion>("/reportes/ventas/comparacion", {
+      params: {
+        periodo1Inicio: actual.desde,
+        periodo1Fin: actual.hasta,
+        periodo2Inicio: anterior.desde,
+        periodo2Fin: anterior.hasta,
+      },
+      signal,
+    });
+    return {
+      ...data,
+      periodo1: normalizarDashboard(data.periodo1),
+      periodo2: normalizarDashboard(data.periodo2),
+      diferenciaAbsoluta: num(data.diferenciaAbsoluta),
+    };
   },
 };
+
+/** `true` si el backend rechazó el pedido porque el plan no incluye reportes (o está vencido): HTTP 402. */
+export function esPlanSinReportes(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 402;
+}
+
+/** `true` si la request se canceló (cambio de rango o desmontaje). */
+export function esCancelacion(error: unknown): boolean {
+  return axios.isCancel(error) || (axios.isAxiosError(error) && error.code === "ERR_CANCELED");
+}
