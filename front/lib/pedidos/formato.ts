@@ -61,3 +61,13 @@ export const ETIQUETA_ESTADO: Record<EstadoPedido, string> = {
 export function cantidadItems(pedido: Pedido): number {
   return (pedido.items ?? []).reduce((acc, it) => acc + (it.cantidad ?? 0), 0);
 }
+
+/**
+ * "Para las 21:30" si el cliente programó el pedido para más tarde (solo del día, ADR-017);
+ * `null` si es para ya.
+ */
+export function textoHoraProgramada(pedido: Pick<Pedido, "horaProgramada">): string | null {
+  if (!pedido.horaProgramada) return null;
+  const hora = horaCorta(pedido.horaProgramada);
+  return hora === "--:--" ? null : `Para las ${hora}`;
+}

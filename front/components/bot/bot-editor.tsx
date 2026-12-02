@@ -220,7 +220,7 @@ export function BotEditor({
         <TextoLargo
           id="bot-saludo"
           label="Saludo de bienvenida"
-          placeholder="Ej.: ¡Hola! Bienvenido a Platto 🍔 ¿Qué te gustaría pedir hoy?"
+          placeholder="Ej.: ¡Hola! Bienvenido a La Esquina. ¿Qué te gustaría pedir hoy?"
           largo={saludo?.length ?? 0}
           max={LIMITES_BOT.saludo}
           error={err.saludo}
@@ -349,7 +349,7 @@ export function BotEditor({
               label="Promos destacadas"
               descripcion="El bot las menciona cuando venga al caso."
               nombreItem="promo"
-              placeholder="Ej.: 2x1 en clásicas los martes"
+              placeholder="Ej.: 2x1 en cafés los martes"
               value={field.value}
               onChange={field.onChange}
               maxItems={LIMITES_BOT.promosDestacadas}

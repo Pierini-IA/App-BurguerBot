@@ -5,7 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
  * Clase principal de la aplicación Dio Burger API.
- * Backend Multi-Tenancy para gestión de hamburgueserías.
+ * Backend Multi-Tenancy de Platto para locales gastronómicos.
  * 
  * @author Dio Burger Team
  * @version 1.0.0

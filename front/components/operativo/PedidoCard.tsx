@@ -1,12 +1,13 @@
 "use client";
 
-import { Bike, Loader2, MessageCircle, Printer, Store } from "lucide-react";
+import { Bike, Clock, Loader2, MessageCircle, Printer, Store } from "lucide-react";
 import { EstadoPedido, Modalidad, OrigenPedido, type Pedido } from "@/types/api";
 import type { Rol } from "@/types/usuario";
 import { accionesDisponibles, puedeImprimir, type AccionPedido, type TonoAccion } from "@/lib/cocina/acciones";
 import { extrasDeItem } from "@/lib/cocina/items";
 import { ETIQUETA_NIVEL, minutosDesde, nivelPorEdad, tiempoTranscurrido, type NivelDemora } from "@/lib/cocina/tiempo";
-import { ETIQUETA_MODALIDAD, cantidadItems, precioAR } from "@/lib/pedidos/formato";
+import { ETIQUETA_MODALIDAD, cantidadItems, precioAR, textoHoraProgramada } from "@/lib/pedidos/formato";
+import { NotaItem } from "@/components/pedidos/nota-item";
 import { cn } from "@/lib/utils";
 
 /** Colores del tiempo y del borde por nivel de demora (AA en claro y en oscuro). */
@@ -57,6 +58,7 @@ export function PedidoCard({
   const esDelivery = pedido.modalidad === Modalidad.DELIVERY;
   const cocina = variante === "cocina";
   const minEnteros = Math.floor(minutos);
+  const programado = textoHoraProgramada(pedido);
 
   return (
     <article
@@ -90,6 +92,15 @@ export function PedidoCard({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 px-4 pt-2 text-sm">
+        {programado && (
+          <span
+            data-testid="hora-programada"
+            className="inline-flex items-center gap-1.5 rounded-md border-2 border-foreground/70 px-2 py-0.5 font-bold"
+          >
+            <Clock className="size-4" aria-hidden="true" />
+            {programado}
+          </span>
+        )}
         <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 font-semibold">
           {esDelivery ? <Bike className="size-4" aria-hidden="true" /> : <Store className="size-4" aria-hidden="true" />}
           {ETIQUETA_MODALIDAD[pedido.modalidad]}
@@ -133,11 +144,7 @@ export function PedidoCard({
                     ))}
                   </ul>
                 )}
-                {item.observaciones && (
-                  <p className="mt-1 pl-9 text-sm font-semibold text-red-700 italic dark:text-red-300">
-                    {item.observaciones}
-                  </p>
-                )}
+                {item.observaciones && <NotaItem texto={item.observaciones} grande className="mt-1 ml-9" />}
               </li>
             );
           })

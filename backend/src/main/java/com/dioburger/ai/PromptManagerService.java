@@ -5,6 +5,7 @@ import com.dioburger.ai.personalizacion.PersonalizacionBotDTO.Mensajes;
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO.Negocio;
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO.Voz;
 import com.dioburger.channels.ChannelName;
+import com.dioburger.model.dto.ExtraDTO;
 import com.dioburger.model.dto.MenuCompletoDTO;
 import com.dioburger.model.entity.ConfiguracionLocal;
 import com.dioburger.model.entity.Local;
@@ -193,6 +194,7 @@ public class PromptManagerService {
 
         if (menu != null && menu.getCategorias() != null && !menu.getCategorias().isEmpty()) {
             sb.append("Menú actual:\n");
+            boolean hayExtras = false;
             for (var categoria : menu.getCategorias()) {
                 sb.append("- ").append(categoria.getNombre()).append(":\n");
                 for (var producto : categoria.getProductos()) {
@@ -202,7 +204,18 @@ public class PromptManagerService {
                     sb.append("  · [id=").append(producto.getId()).append("] ")
                             .append(producto.getNombre()).append(" - $").append(producto.getPrecio())
                             .append('\n');
+                    String extras = lineaExtras(producto.getExtrasDisponibles());
+                    if (extras != null) {
+                        sb.append("    extras: ").append(extras).append('\n');
+                        hayExtras = true;
+                    }
                 }
+            }
+            if (hayExtras) {
+                // H1 (ADR-017): sin esto el modelo adivinaba los extras_ids o no los usaba.
+                sb.append("Los extras se agregan en extras_ids de cada ítem, con los ids de extra que figuran ")
+                        .append("debajo de ese producto (nunca el id de un producto). Los marcados \"obligatorio\" ")
+                        .append("preguntáselos al cliente antes de crear el pedido.\n");
             }
         }
 
@@ -250,6 +263,24 @@ public class PromptManagerService {
     }
 
     // ==================== Helpers ====================
+
+    /**
+     * Extras habilitados (activos) de un producto en una línea:
+     * {@code [id=10] Cheddar extra +$900 | [id=11] Punto de la carne +$0 (obligatorio)}.
+     * {@code null} si no tiene ninguno.
+     */
+    static String lineaExtras(List<ExtraDTO> extras) {
+        if (extras == null || extras.isEmpty()) {
+            return null;
+        }
+        String linea = extras.stream()
+                .filter(e -> e != null && e.getId() != null && !Boolean.FALSE.equals(e.getActivo()))
+                .map(e -> "[id=" + e.getId() + "] " + e.getNombre() + " +$"
+                        + formatearMonto(e.getPrecioAdicional() != null ? e.getPrecioAdicional() : BigDecimal.ZERO)
+                        + (Boolean.TRUE.equals(e.getEsObligatorio()) ? " (obligatorio)" : ""))
+                .collect(Collectors.joining(" | "));
+        return linea.isEmpty() ? null : linea;
+    }
 
     private static String unaLinea(String s) {
         return s.replaceAll("\\s+", " ").trim();

@@ -1039,39 +1039,56 @@ public class AdminController extends BaseController {
     }
 
     /**
-     * Reemplaza por completo la receta de un producto.
+     * Reemplaza por completo la receta de un producto al crearlo (POST).
      * Cada item del body aporta solo el ID del ingrediente y la cantidad requerida;
      * el ingrediente se resuelve contra la base y la relación inversa se completa acá.
      * Mutar la colección existente (en vez de reemplazarla) mantiene el orphanRemoval.
      *
+     * <p>Mismas reglas que el PUT ({@link ProductoUpdateDTO.RecetaItem}): una línea sin
+     * ingrediente, con un ingrediente inexistente o de otro local, repetido, o sin cantidad
+     * positiva responde 400. Antes la línea sin ingrediente se descartaba en silencio y el
+     * producto quedaba con una receta distinta de la que se cargó (ADR-017).</p>
+     *
      * @param producto producto destino
      * @param entrada  items de receta del body
+     * @throws IllegalArgumentException (400) si alguna línea no es válida
      */
     private void reemplazarReceta(Producto producto, List<Receta> entrada) {
+        // Primero se valida todo; recién después se toca la colección del producto.
+        List<Receta> nueva = new ArrayList<>();
+        Set<Long> vistos = new HashSet<>();
+        int linea = 0;
+        for (Receta item : entrada != null ? entrada : List.<Receta>of()) {
+            linea++;
+            if (item == null || item.getIngrediente() == null || item.getIngrediente().getId() == null) {
+                throw new IllegalArgumentException(
+                        "La línea " + linea + " de la receta no tiene ingrediente");
+            }
+            Long ingredienteId = item.getIngrediente().getId();
+            if (!vistos.add(ingredienteId)) {
+                throw new IllegalArgumentException(
+                        "El ingrediente " + ingredienteId + " está repetido en la receta");
+            }
+            if (item.getCantidadRequerida() == null || item.getCantidadRequerida().signum() <= 0) {
+                throw new IllegalArgumentException(
+                        "La línea " + linea + " de la receta necesita una cantidad mayor a 0");
+            }
+            Ingrediente ingrediente = ingredienteDelLocal(ingredienteId, producto.getLocal());
+
+            nueva.add(Receta.builder()
+                    .producto(producto)
+                    .ingrediente(ingrediente)
+                    .cantidadRequerida(item.getCantidadRequerida())
+                    .build());
+        }
+
         // En creación (no-args + @Builder.Default de Lombok) la lista llega null.
         if (producto.getRecetas() == null) {
             producto.setRecetas(new ArrayList<>());
         } else {
             producto.getRecetas().clear();
         }
-        if (entrada == null) {
-            return;
-        }
-        for (Receta item : entrada) {
-            if (item == null || item.getIngrediente() == null || item.getIngrediente().getId() == null) {
-                continue;
-            }
-            Ingrediente ingrediente = ingredienteDelLocal(item.getIngrediente().getId(), producto.getLocal());
-
-            Receta receta = Receta.builder()
-                    .producto(producto)
-                    .ingrediente(ingrediente)
-                    .cantidadRequerida(item.getCantidadRequerida() != null
-                            ? item.getCantidadRequerida()
-                            : BigDecimal.ZERO)
-                    .build();
-            producto.getRecetas().add(receta);
-        }
+        producto.getRecetas().addAll(nueva);
     }
 
     /**

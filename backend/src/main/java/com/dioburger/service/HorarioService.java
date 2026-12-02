@@ -103,17 +103,9 @@ public class HorarioService {
      * @return Lista de LocalDateTime representando cada slot
      */
     private List<LocalDateTime> generarSlots(LocalTime horaApertura, LocalTime horaCierre, Integer intervaloMinutos) {
-        List<LocalDateTime> slots = new ArrayList<>();
-        LocalDate hoy = LocalDate.now();
-        LocalDateTime slotActual = LocalDateTime.of(hoy, horaApertura);
-        LocalDateTime ultimoSlot = LocalDateTime.of(hoy, horaCierre);
-
-        while (slotActual.isBefore(ultimoSlot)) {
-            slots.add(slotActual);
-            slotActual = slotActual.plusMinutes(intervaloMinutos);
-        }
-
-        return slots;
+        // Si cierra después de medianoche (19:00–02:00) los slots siguen en el día siguiente (H4, ADR-017).
+        return HorarioPedidos.slots(LocalDate.now(), horaApertura, horaCierre,
+                intervaloMinutos != null ? intervaloMinutos : 0);
     }
 
     /**

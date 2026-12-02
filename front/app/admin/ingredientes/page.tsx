@@ -27,7 +27,13 @@ import {
 } from "@/components/admin/gestion/piezas";
 import { useIngredientesStore } from "@/lib/stores/ingredientesStore";
 import { getErrorMessage } from "@/lib/api/axios";
-import { UnidadMedida, UNIDAD_MEDIDA_LABEL, type Ingrediente } from "@/types/producto";
+import {
+  GRUPOS_UNIDAD_MEDIDA,
+  UnidadMedida,
+  UNIDAD_MEDIDA_CORTA,
+  UNIDAD_MEDIDA_LABEL,
+  type Ingrediente,
+} from "@/types/producto";
 import { cn } from "@/lib/utils";
 
 type EstadoStock = "sin-stock" | "bajo" | "ok";
@@ -173,7 +179,7 @@ export default function IngredientesPage() {
     }
   };
 
-  const unidad = (i: Ingrediente) => UNIDAD_MEDIDA_LABEL[i.unidadMedida] ?? i.unidadMedida;
+  const unidad = (i: Ingrediente) => UNIDAD_MEDIDA_CORTA[i.unidadMedida] ?? i.unidadMedida;
 
   const columnas: ColumnaGestion<Ingrediente>[] = [
     {
@@ -318,10 +324,14 @@ export default function IngredientesPage() {
           </Campo>
           <Campo id="ing-unidad" label="Unidad de medida" error={errors.unidadMedida?.message}>
             <NativeSelect {...ariaCampo("ing-unidad", errors.unidadMedida?.message)} {...form.register("unidadMedida")}>
-              {Object.values(UnidadMedida).map((u) => (
-                <option key={u} value={u}>
-                  {UNIDAD_MEDIDA_LABEL[u]}
-                </option>
+              {GRUPOS_UNIDAD_MEDIDA.map((grupo) => (
+                <optgroup key={grupo.titulo} label={grupo.titulo}>
+                  {grupo.unidades.map((u) => (
+                    <option key={u} value={u}>
+                      {UNIDAD_MEDIDA_LABEL[u]}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </NativeSelect>
           </Campo>

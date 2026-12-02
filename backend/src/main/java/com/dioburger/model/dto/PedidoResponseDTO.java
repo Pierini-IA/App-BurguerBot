@@ -52,6 +52,11 @@ public class PedidoResponseDTO {
     private LocalDateTime horaPedido;
 
     /**
+     * Hora para la que el cliente programó el pedido (solo hoy, ADR-017); null = lo antes posible.
+     */
+    private LocalDateTime horaProgramada;
+
+    /**
      * Modalidad del pedido (DELIVERY o RETIRAR).
      */
     private String modalidad;

@@ -24,7 +24,7 @@ interface Turno {
   acciones?: AccionSimulada[];
 }
 
-const SUGERENCIAS = ["Hola, ¿qué tienen?", "Quiero dos hamburguesas para delivery", "¿Hasta qué hora abren?"];
+const SUGERENCIAS = ["Hola, ¿qué tienen?", "Quiero hacer un pedido para delivery", "¿Hasta qué hora abren?"];
 
 /**
  * Simulador tipo chat (ADR-010): manda el borrador del editor **sin guardar** y el historial

@@ -1,0 +1,99 @@
+package com.dioburger.ai;
+
+import com.dioburger.ai.personalizacion.PersonalizacionBotService;
+import com.dioburger.inbox.DerivacionHumanoService;
+import com.dioburger.model.dto.ModificarPedidoDTO;
+import com.dioburger.model.entity.Local;
+import com.dioburger.model.entity.Pedido;
+import com.dioburger.model.enums.EstadoPedido;
+import com.dioburger.repository.ProductoRepository;
+import com.dioburger.service.MenuService;
+import com.dioburger.service.PedidoService;
+import com.dioburger.service.PlanService;
+import com.dioburger.service.PromocionService;
+import com.dioburger.service.ReservaService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * Tools del bot y los extras (ADR-017): {@code consultar_disponibilidad} usa el listado genérico
+ * con extras (H1) y {@code modificar_pedido} acepta {@code extras_ids} por ítem y distingue "no
+ * vino" (conservar) de {@code []} (quitar) (H2).
+ */
+@DisplayName("BurgerToolsService - extras en las tools (ADR-017)")
+class BurgerToolsExtrasTest {
+
+    PedidoService pedidoService = mock(PedidoService.class);
+    MenuService menuService = mock(MenuService.class);
+    BurgerToolsService tools;
+    Local local;
+    ToolExecutionContext ctx;
+
+    @BeforeEach
+    void setUp() {
+        tools = new BurgerToolsService(pedidoService, menuService, mock(ReservaService.class), mock(PlanService.class),
+                new ObjectMapper(), mock(PersonalizacionBotService.class), mock(ProductoRepository.class),
+                mock(DerivacionHumanoService.class), mock(PromocionService.class));
+        local = Local.builder().id(1L).nombre("Local").telefono("+5491100000001").build();
+        ctx = new ToolExecutionContext(local, "+5491155550000", "Ana", false, "seed");
+        Pedido pedido = Pedido.builder().id(50L).estado(EstadoPedido.PENDIENTE).total(new BigDecimal("1000")).build();
+        when(pedidoService.modificarPedido(any(), any(), anyString(), anyString())).thenReturn(pedido);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("modificar_pedido declara extras_ids por ítem")
+    void definicionModificarConExtras() {
+        ToolDefinition modificar = tools.getDefinitions(false).stream()
+                .filter(d -> d.name().equals("modificar_pedido")).findFirst().orElseThrow();
+        Map<String, Object> items = (Map<String, Object>) ((Map<String, Object>) modificar.parameters().get("properties")).get("items");
+        Map<String, Object> itemProps = (Map<String, Object>) ((Map<String, Object>) items.get("items")).get("properties");
+        assertThat(itemProps).containsKey("extras_ids");
+    }
+
+    @Test
+    @DisplayName("modificar_pedido: sin extras_ids el ítem va con null (conservar); [] y [ids] pasan tal cual")
+    void modificarDistingueAusenteDeVacio() {
+        String args = "{\"pedido_id\":50,\"items\":["
+                + "{\"producto_id\":10,\"cantidad\":1},"
+                + "{\"producto_id\":11,\"cantidad\":1,\"extras_ids\":[]},"
+                + "{\"producto_id\":12,\"cantidad\":2,\"extras_ids\":[100,101]}]}";
+
+        String out = tools.execute("modificar_pedido", args, ctx);
+
+        assertThat(out).contains("\"pedidoId\":50");
+        ArgumentCaptor<ModificarPedidoDTO> captor = ArgumentCaptor.forClass(ModificarPedidoDTO.class);
+        verify(pedidoService).modificarPedido(eq(50L), captor.capture(), eq(local.getTelefono()), eq("+5491155550000"));
+        var items = captor.getValue().getItems();
+        assertThat(items.get(0).getExtrasIds()).isNull();
+        assertThat(items.get(1).getExtrasIds()).isEmpty();
+        assertThat(items.get(2).getExtrasIds()).containsExactly(100L, 101L);
+    }
+
+    @Test
+    @DisplayName("consultar_disponibilidad devuelve productos con sus extras (listado genérico)")
+    void consultarDisponibilidadUsaListadoGenerico() {
+        when(menuService.obtenerProductosConStock(local.getTelefono())).thenReturn(Map.of(
+                "productos", List.of(Map.of("id", 10, "nombre", "Clásica",
+                        "extras", List.of(Map.of("id", 100, "nombre", "Cheddar", "precio", 900, "obligatorio", false))))));
+
+        String out = tools.execute("consultar_disponibilidad", "{}", ctx);
+
+        assertThat(out).contains("\"productos\"").contains("\"extras\"").contains("Cheddar").doesNotContain("hamburguesas");
+    }
+}

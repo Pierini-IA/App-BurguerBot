@@ -362,14 +362,13 @@ class PedidoItemDTOTest {
     @Test
     @DisplayName("Builder con valores por defecto funciona correctamente")
     void builderDefaultValues_noViolations() {
-        // @Builder.Default en extrasIds inicializa con ArrayList vacío
+        // Sin extrasIds queda null ("no vino"): al modificar un pedido conserva los extras (ADR-017)
         PedidoItemDTO dto = PedidoItemDTO.builder()
                 .productoId(1L)
                 .cantidad(1)
                 .build();
 
-        assertNotNull(dto.getExtrasIds());
-        assertTrue(dto.getExtrasIds().isEmpty());
+        assertNull(dto.getExtrasIds());
 
         Set<ConstraintViolation<PedidoItemDTO>> violations = validator.validate(dto);
         assertTrue(violations.isEmpty());

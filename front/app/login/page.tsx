@@ -111,15 +111,16 @@ export default function LoginPage() {
               Tu local, en orden
             </div>
             <p className="text-[clamp(2.4rem,3.5vw,3.4rem)] font-semibold leading-[1.15] tracking-[-0.045em]">
-              Del WhatsApp a la cocina,
+              Del chat a la cocina,
               <br />
               <span className="text-primary">sin perder un pedido.</span>
             </p>
             <p className="mt-6 max-w-[400px] text-[15px] leading-7 text-frame-muted">
-              El bot toma el pedido, la cocina lo ve al instante y vos seguís todo desde un solo panel.
+              El bot toma el pedido por WhatsApp, Instagram o Messenger, la cocina lo ve al instante y vos
+              seguís todo desde un solo panel.
             </p>
 
-            <figure aria-label="Ejemplo ilustrativo de un pedido por WhatsApp" className="relative mt-14 max-w-[410px]">
+            <figure aria-label="Ejemplo ilustrativo de un pedido por chat" className="relative mt-14 max-w-[410px]">
               <div aria-hidden="true" className="absolute -right-3 -top-4 h-full w-full rounded-2xl border border-white/[0.08] bg-white/[0.03]" />
               <div className="relative rounded-2xl border border-white/10 bg-white/[0.06] p-5 shadow-[0_20px_50px_rgba(0,0,0,0.25)]">
                 <div className="mb-5 flex items-center gap-3 border-b border-white/10 pb-4">
@@ -133,16 +134,16 @@ export default function LoginPage() {
                   <span className="ml-auto size-2 rounded-full bg-primary" aria-hidden="true" />
                 </div>
                 <div className="max-w-[78%] rounded-2xl rounded-tl-sm bg-white/[0.09] px-4 py-3 text-xs leading-5 text-frame-foreground/85">
-                  Hola, ¿me mandás 2 cheeseburgers con papas para retirar?
+                  Hola, ¿me mandás una grande de muzza y dos empanadas para retirar a las 21:30?
                 </div>
                 <div className="ml-auto mt-3 max-w-[78%] rounded-2xl rounded-tr-sm bg-primary px-4 py-3 text-xs leading-5 text-primary-foreground">
-                  ¡Listo! Tu pedido ya está en la cocina. Te aviso cuando esté para retirar.
+                  ¡Listo! Lo agendamos para las 21:30. Te aviso cuando esté para retirar.
                 </div>
               </div>
               <figcaption className="mt-3 text-[11px] text-frame-muted">Ejemplo ilustrativo</figcaption>
             </figure>
           </div>
-          <p className="text-xs text-frame-muted">Platto · Pedidos, cocina y bot de WhatsApp</p>
+          <p className="text-xs text-frame-muted">Platto · Pedidos, cocina y bot para locales gastronómicos</p>
         </div>
       </aside>
 

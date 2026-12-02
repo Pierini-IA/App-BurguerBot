@@ -1,3 +1,5 @@
+import { UnidadMedida } from "./producto";
+
 // ================================
 // 🎯 API Types - Platto
 // ================================
@@ -59,11 +61,8 @@ export enum PlanSuscripcion {
   ENTERPRISE = "ENTERPRISE",
 }
 
-export enum UnidadMedida {
-  UNIDADES = "UNIDADES",
-  GRAMOS = "GRAMOS",
-  LITROS = "LITROS",
-}
+// Única fuente de la unidad de medida (igual al enum del backend, con g/kg/ml/l: ADR-017).
+export { UnidadMedida };
 
 export enum Categoria {
   HAMBURGUESAS = "HAMBURGUESAS",
@@ -293,6 +292,8 @@ export interface Pedido {
   estadoPago?: EstadoPago;
   origenPedido?: OrigenPedido;
   horaPedido: string; // ISO datetime
+  /** Para cuándo lo pidió el cliente (solo hoy, ADR-017); null/ausente = lo antes posible. */
+  horaProgramada?: string | null;
   horaEstimadaEntrega?: string;
   requestId?: string;
   localId?: number;

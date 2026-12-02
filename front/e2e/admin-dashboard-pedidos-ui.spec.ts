@@ -219,6 +219,24 @@ test.describe("Admin — Pedidos (API simulada)", () => {
     await expect(detalle).toContainText("no admite más cambios");
   });
 
+  test("ADR-017: hora programada ('Para las 21:30') y observación como nota neutral", async ({ page }) => {
+    await prepararSesion(page);
+    const pedidos = pedidosBase();
+    const p500 = pedidos.find((p) => p.id === 500)!;
+    Object.assign(p500, { horaProgramada: hoyA(21, 30) });
+    Object.assign(p500.items[0], { observaciones: "Sin cebolla" });
+    await mockApi(page, { pedidos });
+    await page.goto("/admin/pedidos");
+
+    await page.getByRole("button", { name: "Ver detalle del pedido #500", exact: true }).click();
+    const detalle = page.getByRole("dialog", { name: "Pedido #500" });
+    await expect(detalle.getByTestId("detalle-hora-programada")).toHaveText("Para las 21:30");
+    const nota = detalle.getByTestId("nota-item");
+    await expect(nota).toContainText("Sin cebolla");
+    // nota destacada pero neutral: nada de rojo ni de color de error
+    await expect(nota).not.toHaveClass(/destructive|text-red/);
+  });
+
   test("transición rechazada por el backend: toast claro con 409 y 403", async ({ page }) => {
     await prepararSesion(page);
     const esc: Escenario = {

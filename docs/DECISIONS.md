@@ -858,3 +858,37 @@ decisiones el 2 de diciembre de 2026.
 **Pendientes de confirmar** (con la recomendación de `docs/RUBROS-Y-ESTADOS.md`, sección 8):
 qué fases puede cancelar el bot (configurable, por defecto Nuevo y En preparación), retroceso de
 un paso solo para gestión, y pedidos programados solo para el día (después hasta 7 días).
+
+**Implementación — arreglos chicos** (2 de diciembre; los estados editables y los avisos por canal
+van aparte):
+- **El bot ve los extras (H1).** El menú del prompt lista debajo de cada producto sus extras
+  activos (`[id=10] Cheddar extra +$900 | [id=11] Punto +$0 (obligatorio)`) y una indicación de
+  usar esos ids en `extras_ids`; `consultar_disponibilidad` devuelve `extras` (id, nombre, precio,
+  obligatorio) por producto. Son los mismos que valida `crear_pedido`.
+- **`modificar_pedido` y los extras (H2).** La tool acepta `extras_ids` por ítem. Regla: si un
+  ítem no trae la clave (`null`), conserva los extras del primer ítem anterior del mismo producto
+  que todavía no se usó; `[]` los quita; ids nuevos reemplazan. De los conservados quedan solo
+  los que siguen activos para el producto. Lo mismo vale para `PUT /api/bot/pedido/{id}`
+  (`extrasIds` ya no tiene default `[]`).
+- **Hora programada (H3).** `hora_pedido` (HH:mm, o con fecha) se resuelve a la próxima vez que
+  el local está abierto a esa hora y se acepta solo si cae en la jornada de hoy (la abierta ahora
+  o la que abre hoy), con 15' de tolerancia. Se guarda en `pedidos.hora_programada` (V22,
+  nullable); `hora_pedido` sigue siendo el registro. Mañana o una hora que ya pasó → 400 con
+  "solo se toman pedidos programados para hoy". El cupo por franja y la anticipación para
+  cancelar miran la hora programada. El panel muestra "Para las 21:30" en el detalle, la
+  tarjeta de cocina/mostrador y la comanda.
+- **Horarios después de medianoche (H4).** Las reglas puras viven en `HorarioPedidos`: cierre
+  anterior a la apertura = cruza medianoche (19:00–02:00 acepta 01:30); apertura = cierre es
+  24 h. Lo usan la validación del pedido y los horarios sugeridos.
+- **Unidades.** `UnidadMedida` suma `GRAMO`, `KILOGRAMO`, `MILILITRO` y `LITRO`. La columna es
+  `VARCHAR(20)` sin CHECK, así que no hizo falta migración. Sin conversión entre unidades.
+- **Receta inválida → 400.** Al crear un producto, una línea de receta sin ingrediente, con un
+  ingrediente inexistente o de otro local, repetido o con cantidad ≤ 0 responde 400 (antes se
+  descartaba en silencio). El PUT ya lo hacía.
+- **Textos genéricos.** `GET /api/bot/productos-disponibles` reemplaza a
+  `/hamburguesas-disponibles`, que queda como alias deprecado con las claves viejas y el header
+  `Deprecation: true`; `MenuService.obtenerProductosConStock`; el análisis de imágenes y las
+  descripciones de la API hablan de "local gastronómico"; el login dice "Del chat a la cocina".
+  El seed de Dio Burger no cambia.
+- **Observaciones del ítem** como nota neutral (ícono y recuadro, sin rojo) en el detalle del
+  pedido, la tarjeta de cocina/mostrador y la comanda.

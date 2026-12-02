@@ -228,7 +228,7 @@ export default function ExtrasPage() {
             : {
                 icon: Sparkles,
                 title: "Todavía no hay extras",
-                description: "Creá adicionales como “Bacon”, “Cheddar extra” o “Papas”.",
+                description: "Creá adicionales como “Cheddar extra”, “Bocha de más” o “Leche de almendras”.",
                 action: botonNuevo,
               }
         }
