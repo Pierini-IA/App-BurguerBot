@@ -558,3 +558,49 @@ llegara a algún lado (abría WhatsApp).
 3. **Destinatario del error del bot**: ¿también el email del local aunque haya ADMIN con email?
    Hoy solo cae al local si ningún ADMIN tiene.
 4. **Resumen diario sin pedidos**: se manda igual ("0 pedidos"). ¿Conviene omitirlo?
+
+## ADR-015 — Decisiones de producto pendientes (cerradas el 2 de diciembre)
+
+**Contexto.** Las capas L3–L12 dejaron preguntas de producto abiertas en sus ADR. El usuario
+las cerró el 2 de diciembre. Este ADR las registra; cada una la implementa la capa dueña.
+
+**Pedidos y menú**
+- **Promos**: si la promo del producto está vigente (fechas y días), el ítem se **cobra al
+  precio de promo**. Lo que se ve en el menú es lo que se paga.
+- **Costo de envío**: los pedidos `DELIVERY` **suman** el `costoEnvio` del local
+  (personalización del bot, ADR-010) al total, guardado en un campo propio del pedido para
+  tickets y reportes.
+- **Productos simples** (sin receta): **disponibles siempre** mientras su interruptor de
+  disponibilidad esté prendido; no descuentan stock.
+- **CONFIRMADO** sale del flujo: `PENDIENTE → EN_PREPARACION`. Queda en el enum solo por datos
+  viejos y no se ofrece en la UI. `EN_CAMINO` sigue solo para delivery (resuelve ADR-007, abierta 1).
+- **ADMIN/SUPERADMIN pueden cancelar un pedido LISTO**, con confirmación; el stock no se
+  devuelve (ya se usó). Resuelve ADR-007, abierta 3.
+- **Clientes por local**: el cliente es único por (local, teléfono), no global.
+- **Ingresos**: se mantiene el criterio de L8 (todos los estados salvo PENDIENTE y CANCELADO).
+
+**Bot e inbox**
+- **Tope del simulador**: 50 mensajes por día y por local (configurable); al superarlo, 429.
+- **Página del bot** sin la feature `BOT_WHATSAPP`: bloqueada con el upsell, no solo oculta.
+- **Medios de pago**: el editor exige al menos uno.
+- **Devolución automática**: una conversación en HUMANO sin actividad del local por **2 h**
+  vuelve sola al bot (configurable).
+- **Derivar a humano**: el bot tiene la tool `derivar_a_humano`; avisa al cliente, pasa la
+  conversación a HUMANO sin dueño y se notifica en el inbox.
+- **Ventana de 24 h de WhatsApp**: fuera de la ventana el panel deshabilita la respuesta con un
+  aviso; si Meta rechaza el envío, el mensaje queda marcado como **fallido**.
+- **Devolver al bot**: cualquier ADMIN del local puede hacerlo.
+- **Historial del inbox**: sin purga por ahora (trabajo futuro).
+
+**Reservas**
+- Los endpoints del panel exigen `SISTEMA_RESERVAS` (402), igual que reportes y bot.
+- **Duración por local**: `duracionReservaMinutos` en la configuración del local (default 120).
+  Solo se valida que el inicio esté dentro del horario; la reserva puede terminar después del
+  cierre. `OCUPADA` queda sin flujo (no se usa en la demo).
+
+**Emails**
+- Cada local puede **apagar** el resumen diario y el semanal desde su configuración.
+- El resumen diario **no se envía** si el día no tuvo pedidos.
+- Los errores del bot van a los ADMIN con email **y también** al email del local.
+
+**Cocina**: no imprime comandas; imprimen MOSTRADOR y ADMIN (ADR-004 sin cambios).
