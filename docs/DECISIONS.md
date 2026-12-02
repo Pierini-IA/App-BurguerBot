@@ -604,3 +604,34 @@ las cerró el 2 de diciembre. Este ADR las registra; cada una la implementa la c
 - Los errores del bot van a los ADMIN con email **y también** al email del local.
 
 **Cocina**: no imprime comandas; imprimen MOSTRADOR y ADMIN (ADR-004 sin cambios).
+
+**Implementación — Reservas y Emails.**
+- Migración **`V18__config_reservas_y_resumenes.sql`** en `configuracion_local`:
+  `duracion_reserva_minutos INT NOT NULL DEFAULT 120` con `CHECK` entre 15 y 480,
+  `resumen_diario_activo` y `resumen_semanal_activo` `BOOLEAN NOT NULL DEFAULT TRUE`. Los locales
+  existentes quedan como estaban (120', ambos resúmenes prendidos).
+- **Gating del panel** (resuelve ADR-012, abierta 3): `POST /api/local/reserva` y todo
+  `/api/local/reservas/**` llevan `@RequiresFeature(SISTEMA_RESERVAS)`. El aspecto resuelve el
+  local por el parámetro `telefonoLocal` con `TenantGuard` (ADR-006), así que un teléfono ajeno
+  sigue dando 403 antes que el plan; sin la feature o con el plan vencido/inactivo → 402. El
+  front (`/admin/reservas`) muestra el upsell (`PlanSinReservas`) cuando recibe 402, con el
+  mismo patrón que reportes.
+- **Duración por local** (resuelve ADR-012, abiertas 1 y 4): `ReservaService.duracionReserva(config)`
+  usa la del local para la ventana de solapamiento y para `horaFin`. La propiedad global
+  `app.reservas.duracion-minutos` (`RESERVAS_DURACION_MINUTOS`) **se eliminó**; solo queda 120'
+  como respaldo en código si un local no tiene configuración o el valor está fuera de rango.
+  Como antes, solo se valida que el **inicio** caiga en el horario. Cambiar la duración se aplica
+  también a las reservas ya tomadas (la franja se calcula, no se guarda). Expuesta en
+  `ConfiguracionLocalDTO` (`@Min(15) @Max(480)` → 400) y en `/admin/configuracion`, sección
+  Reservas ("Duración de cada reserva"; el intervalo pasó a llamarse "Intervalo entre turnos").
+- **Resúmenes apagables** (resuelve ADR-014, abierta 1): `ResumenLocalService.localesHabilitados`
+  filtra por `resumenDiarioActivo` / `resumenSemanalActivo` (sin configuración cuenta como
+  prendido). En `/admin/configuracion`, sección nueva **Emails** con dos interruptores. No se
+  agregó el link "dejar de recibir" en el email.
+- **Diario sin pedidos** (resuelve ADR-014, abierta 4): `armar(..., omitirSinPedidos)` devuelve
+  vacío si el período no tuvo **ningún** pedido (en cualquier estado; un día con solo
+  cancelados sí se manda). El semanal se manda igual.
+- Tests: `ReservasIntegrationTest`, `ReservaServiceTest`, `ConfiguracionLocalTest`,
+  `EmailsP1IntegrationTest` (ver `backend/docs/TESTS.md`); E2E: `admin-config.spec.ts` y la ruta
+  "reservas sin el plan (402)" en `a11y-completo.spec.ts` (la API simulada responde 402 en
+  `/local/reservas` sin `SISTEMA_RESERVAS`).

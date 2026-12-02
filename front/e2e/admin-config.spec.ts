@@ -61,6 +61,39 @@ test.describe("Admin — Configuración", () => {
     await expect(url).toHaveValue(/\/api\/webhooks\/meta\/whatsapp\/\+?5491198765432$/);
   });
 
+  test("reservas y emails: duración por local y resumen diario apagable; persiste tras recargar", async ({ page }) => {
+    await login(page, CUENTAS.adminRecoleta, /\/admin\/dashboard/);
+    await page.goto("/admin/configuracion");
+
+    const duracion = page.getByLabel("Duración de cada reserva (minutos)");
+    const diario = page.getByRole("switch", { name: "Resumen diario" });
+    await expect(duracion).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("switch", { name: "Resumen semanal" })).toBeVisible();
+
+    const valorPrevio = (await duracion.inputValue()) || "120";
+
+    // Fuera de rango: el form no deja guardar.
+    await duracion.fill("10");
+    await page.getByRole("button", { name: /guardar cambios/i }).click();
+    await expect(page.getByText(/número entero de 15 a 480/i)).toBeVisible();
+
+    const estabaDiario = await diario.isChecked();
+    await duracion.fill("90");
+    await diario.click();
+    await page.getByRole("button", { name: /guardar cambios/i }).click();
+    await expect(page.getByText(/configuración guardada/i)).toBeVisible({ timeout: 15_000 });
+
+    await page.reload();
+    await expect(page.getByLabel("Duración de cada reserva (minutos)")).toHaveValue("90", { timeout: 15_000 });
+    await expect(page.getByRole("switch", { name: "Resumen diario" })).toBeChecked({ checked: !estabaDiario });
+
+    // Deja todo como estaba para las próximas corridas.
+    await page.getByLabel("Duración de cada reserva (minutos)").fill(valorPrevio);
+    await page.getByRole("switch", { name: "Resumen diario" }).click();
+    await page.getByRole("button", { name: /guardar cambios/i }).click();
+    await expect(page.getByText(/configuración guardada/i).first()).toBeVisible({ timeout: 15_000 });
+  });
+
   test("plan BÁSICO: la opción de Reservas está deshabilitada", async ({ page }) => {
     await login(page, CUENTAS.adminCentro, /\/admin\/dashboard/);
     await page.goto("/admin/configuracion");

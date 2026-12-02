@@ -13,7 +13,6 @@ import com.dioburger.model.enums.EstadoReserva;
 import com.dioburger.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,7 +30,8 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>La reserva guarda su local (V15); el aislamiento por tenant se hace con esa columna.</li>
  *   <li>Una reserva ocupa sus mesas durante una franja {@code [hora, hora + duración)}; la
- *       duración es configurable ({@code app.reservas.duracion-minutos}, por defecto 120).
+ *       duración es de cada local ({@code configuracion_local.duracion_reserva_minutos}, V18,
+ *       por defecto 120; ADR-015). Solo se valida que el inicio caiga en el horario.
  *       Una mesa está libre para una franja si no tiene reservas activas (CONFIRMADA u
  *       OCUPADA) que se solapen. {@code Mesa.disponible} ya no se toca: significa "mesa
  *       habilitada para reservar".</li>
@@ -49,8 +49,12 @@ import java.util.stream.Collectors;
 @Slf4j
 public class ReservaService {
 
-    /** Duración por defecto de una reserva si la propiedad no está o es inválida. */
+    /** Duración de respaldo si el local no tiene configuración o el valor es inválido. */
     public static final int DURACION_DEFAULT_MINUTOS = 120;
+
+    /** Rango válido de la duración por local (mismo CHECK que V18 y que el DTO). */
+    public static final int DURACION_MIN_MINUTOS = 15;
+    public static final int DURACION_MAX_MINUTOS = 480;
 
     /** Estados desde los que se puede cancelar o registrar el gasto. */
     private static final Set<EstadoReserva> ESTADOS_ABIERTOS =
@@ -62,13 +66,21 @@ public class ReservaService {
     private final ReservaMapper reservaMapper;
     private final LocalService localService;
 
-    /** Minutos que una reserva ocupa sus mesas. */
-    @Value("${app.reservas.duracion-minutos:" + DURACION_DEFAULT_MINUTOS + "}")
-    private int duracionMinutos = DURACION_DEFAULT_MINUTOS;
+    /**
+     * Duración efectiva de una reserva en el local: {@code configuracion_local.duracion_reserva_minutos}
+     * (ADR-015). Si no hay configuración o el valor está fuera de [15, 480], 120 minutos.
+     */
+    public static Duration duracionReserva(ConfiguracionLocal config) {
+        Integer minutos = config != null ? config.getDuracionReservaMinutos() : null;
+        if (minutos == null || minutos < DURACION_MIN_MINUTOS || minutos > DURACION_MAX_MINUTOS) {
+            minutos = DURACION_DEFAULT_MINUTOS;
+        }
+        return Duration.ofMinutes(minutos);
+    }
 
-    /** Duración efectiva de una reserva. */
-    public Duration duracionReserva() {
-        return Duration.ofMinutes(duracionMinutos > 0 ? duracionMinutos : DURACION_DEFAULT_MINUTOS);
+    /** Duración efectiva de una reserva en el local (ver {@link #duracionReserva(ConfiguracionLocal)}). */
+    public static Duration duracionReserva(Local local) {
+        return duracionReserva(local != null ? local.getConfiguracion() : null);
     }
 
     // ==================== CREAR ====================
@@ -130,7 +142,7 @@ public class ReservaService {
         }
 
         // 6. Mesas libres en la franja (sin reservas activas que se solapen)
-        Duration duracion = duracionReserva();
+        Duration duracion = duracionReserva(config);
         Set<Long> ocupadas = reservaRepository.findMesasOcupadasEntre(
                 local, ReservaRepository.ESTADOS_ACTIVOS, hora.minus(duracion), hora.plus(duracion));
         List<Mesa> libres = habilitadas.stream()
@@ -338,7 +350,7 @@ public class ReservaService {
     private ReservaResponseDTO toDTO(Reserva reserva) {
         ReservaResponseDTO dto = reservaMapper.toResponseDTO(reserva);
         if (dto != null && reserva.getHoraReserva() != null) {
-            dto.setHoraFin(reserva.getHoraReserva().plus(duracionReserva()));
+            dto.setHoraFin(reserva.getHoraReserva().plus(duracionReserva(reserva.getLocal())));
         }
         return dto;
     }

@@ -48,6 +48,14 @@ public class ConfiguracionLocalDTO {
     @Min(0) @Max(1440)
     private Integer minutosAnticipacionCancelacion;
 
+    /** Minutos que una reserva ocupa sus mesas (ADR-015). */
+    @Min(15) @Max(480)
+    private Integer duracionReservaMinutos;
+
+    // === Resúmenes por email (ADR-015) ===
+    private Boolean resumenDiarioActivo;
+    private Boolean resumenSemanalActivo;
+
     // === Modalidades ===
     private Boolean permiteDelivery;
     private Boolean permiteTakeAway;

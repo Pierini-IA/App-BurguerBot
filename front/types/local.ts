@@ -66,6 +66,12 @@ export interface MiConfiguracion {
   intervaloMinutosReservas?: number | null;
   maxReservasPorIntervalo?: number | null;
   minutosAnticipacionCancelacion?: number | null;
+  /** Minutos que una reserva ocupa sus mesas (15 a 480, default 120; ADR-015). */
+  duracionReservaMinutos?: number | null;
+  /** Resumen diario por email (no se manda si el día no tuvo pedidos). */
+  resumenDiarioActivo?: boolean | null;
+  /** Resumen semanal por email (además requiere el plan Premium). */
+  resumenSemanalActivo?: boolean | null;
   permiteDelivery?: boolean | null;
   permiteTakeAway?: boolean | null;
   permiteReservas?: boolean | null;

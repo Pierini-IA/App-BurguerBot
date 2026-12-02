@@ -63,6 +63,8 @@ const RUTAS: Ruta[] = [
     },
   },
   { ruta: "/admin/configuracion", nombre: "admin · configuración en plan Básico", rol: "ROLE_ADMIN", plan: "BASICO" },
+  // La API simulada responde 402 en /local/reservas sin SISTEMA_RESERVAS (como el backend, ADR-015).
+  { ruta: "/admin/reservas", nombre: "admin · reservas sin el plan (402)", rol: "ROLE_ADMIN", plan: "BASICO" },
 
   // Operación
   { ruta: "/cocina", nombre: "cocina", rol: "ROLE_COCINA" },

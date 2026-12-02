@@ -296,9 +296,40 @@ class ReservaServiceTest {
     }
 
     @Test
-    @DisplayName("duración por defecto 120' si la propiedad es inválida")
+    @DisplayName("duración de respaldo 120' sin configuración o con un valor fuera de [15, 480]")
     void duracionDefault() {
-        assertThat(reservaService.duracionReserva()).isEqualTo(Duration.ofMinutes(120));
+        assertThat(ReservaService.duracionReserva((ConfiguracionLocal) null)).isEqualTo(Duration.ofMinutes(120));
+        config.setDuracionReservaMinutos(null);
+        assertThat(ReservaService.duracionReserva(config)).isEqualTo(Duration.ofMinutes(120));
+        config.setDuracionReservaMinutos(5);
+        assertThat(ReservaService.duracionReserva(config)).isEqualTo(Duration.ofMinutes(120));
+        config.setDuracionReservaMinutos(600);
+        assertThat(ReservaService.duracionReserva(config)).isEqualTo(Duration.ofMinutes(120));
+        config.setDuracionReservaMinutos(90);
+        assertThat(ReservaService.duracionReserva(local)).isEqualTo(Duration.ofMinutes(90));
+    }
+
+    @Test
+    @DisplayName("duración por local: la ventana de solapamiento y horaFin usan la del local (ADR-015)")
+    void duracionPorLocal() {
+        config.setDuracionReservaMinutos(90);
+
+        ReservaResponseDTO res = reservaService.crearReserva(TEL, dto);
+
+        verify(reservaRepository).findMesasOcupadasEntre(local, ReservaRepository.ESTADOS_ACTIVOS,
+                hora.minusMinutes(90), hora.plusMinutes(90));
+        assertThat(res.getHoraFin()).isEqualTo(hora.plusMinutes(90));
+    }
+
+    @Test
+    @DisplayName("duración por local: solo se valida el inicio (22:30 con cierre 23:00 y 3 h de duración)")
+    void duracionSoloValidaInicio() {
+        config.setDuracionReservaMinutos(180);
+        dto.setHoraReserva(hora.withHour(22).withMinute(30));
+
+        ReservaResponseDTO res = reservaService.crearReserva(TEL, dto);
+
+        assertThat(res.getHoraFin()).isEqualTo(hora.withHour(22).withMinute(30).plusMinutes(180));
     }
 
     // ==================== ESTADO ====================
