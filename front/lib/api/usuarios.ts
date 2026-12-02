@@ -9,6 +9,8 @@ export interface UsuarioUpdateData {
   password?: string;
   rol?: Rol;
   telefonoLocal?: string;
+  /** undefined = no se toca; "" = se borra */
+  email?: string;
 }
 
 /**

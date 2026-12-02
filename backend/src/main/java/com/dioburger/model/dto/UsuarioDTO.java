@@ -48,4 +48,9 @@ public class UsuarioDTO {
      * Teléfono del local asociado (puede ser null para SUPERADMIN).
      */
     private String telefonoLocal;
+
+    /**
+     * Email del usuario (puede ser null).
+     */
+    private String email;
 }

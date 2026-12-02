@@ -1,6 +1,7 @@
 package com.dioburger.model.dto;
 
 import com.dioburger.model.enums.PlanSuscripcion;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -78,4 +79,11 @@ public class LocalDTO {
      * Fecha de fin del plan (vencimiento). Null = indefinido.
      */
     private LocalDate fechaFinPlan;
+
+    /**
+     * Email de contacto del local (opcional). Si viene al crear el local, recibe la bienvenida.
+     */
+    @Email(message = "El email no es válido")
+    @Size(max = 255, message = "El email no puede superar 255 caracteres")
+    private String email;
 }

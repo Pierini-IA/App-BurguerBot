@@ -51,6 +51,23 @@ app:
   gemini:
     api-key: ${GOOGLE_AI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-2.5-flash}
+  # Emails transaccionales (ADR-011). Sin SMTP_HOST: en dev solo se loguean; con el perfil
+  # prod la app no arranca. No se usan las claves spring.mail.* a propósito (ver MailConfig).
+  mail:
+    smtp:
+      host: ${SMTP_HOST:}
+      port: ${SMTP_PORT:587}
+      username: ${SMTP_USER:}
+      password: ${SMTP_PASSWORD:}
+    from: ${SMTP_FROM:Platto <no-reply@platto.local>}
+    reintento:
+      max-intentos: ${MAIL_MAX_INTENTOS:5}
+      intervalo-ms: ${MAIL_REINTENTO_MS:300000}
+  # URL pública del front: arma los links de los emails (login, restablecer contraseña).
+  front-url: ${APP_FRONT_URL:http://localhost:3000}
+  auth:
+    reset:
+      minutos-vigencia: ${RESET_PASSWORD_MINUTOS:30}
 
 server:
   port: 8080

@@ -39,6 +39,7 @@ const localSchema = z.object({
     .string()
     .regex(/^\+[1-9]\d{1,14}$/, "Formato internacional requerido (ej: +5491187654321)")
     .min(10, "El teléfono debe tener al menos 10 caracteres"),
+  email: z.union([z.literal(""), z.string().trim().email("El email no es válido")]).nullable().optional(),
   planSuscripcion: z.nativeEnum(PlanSuscripcion).optional(),
   planActivo: z.boolean().optional(),
   fechaInicioPlan: z.string().optional(),
@@ -78,6 +79,7 @@ export const LocalFormDialog: React.FC<LocalFormDialogProps> = ({
       nombre: "",
       direccion: "",
       telefono: "",
+      email: "",
       planSuscripcion: PlanSuscripcion.PREMIUM,
       planActivo: true,
       fechaInicioPlan: new Date().toISOString().split("T")[0],
@@ -158,6 +160,16 @@ export const LocalFormDialog: React.FC<LocalFormDialogProps> = ({
               placeholder="+5491187654321"
               fullWidth
               required
+              disabled={isLoading}
+            />
+
+            <TextField
+              {...register("email")}
+              label="Email de contacto (opcional)"
+              type="email"
+              error={!!errors.email}
+              helperText={errors.email?.message || "Si lo cargás al crear el local, recibe un email de bienvenida."}
+              fullWidth
               disabled={isLoading}
             />
 

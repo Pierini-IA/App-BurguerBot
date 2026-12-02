@@ -111,6 +111,23 @@ services:
       - key: GOOGLE_AI_API_KEY
         sync: false
 
+      # --- Emails transaccionales (ADR-011) ---
+      # Con SPRING_PROFILES_ACTIVE=prod la app NO arranca sin SMTP_HOST:
+      # cargar los cinco SMTP_* en el dashboard antes del primer deploy con L11.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      # Links de los emails (login, /restablecer?token=...)
+      - key: APP_FRONT_URL
+        value: https://dioburger-front.onrender.com
+
   # --------------------------------------------------------------------------
   # Frontend — Next.js 16 / React 19 / MUI 7
   # --------------------------------------------------------------------------

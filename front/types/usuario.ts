@@ -18,6 +18,7 @@ export interface Usuario {
   localId?: number; // Solo para roles de un local (ADMIN, COCINA, MOSTRADOR)
   localNombre?: string; // Solo para roles de un local
   telefonoLocal?: string; // Solo para roles de un local
+  email?: string | null; // Opcional: bienvenida y recuperar contraseña
 }
 
 /**
@@ -47,4 +48,5 @@ export interface UsuarioCreateData {
   password: string;
   rol: Rol;
   telefonoLocal?: string; // Requerido si rol no es SUPERADMIN
+  email?: string; // Opcional; si viene, recibe la bienvenida por email
 }

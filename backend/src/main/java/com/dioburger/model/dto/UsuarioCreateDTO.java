@@ -1,6 +1,7 @@
 package com.dioburger.model.dto;
 
 import com.dioburger.model.enums.Rol;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -54,4 +55,12 @@ public class UsuarioCreateDTO {
         message = "El teléfono debe estar en formato internacional"
     )
     private String telefonoLocal;
+
+    /**
+     * Email del usuario (opcional). Si viene al crear, recibe la bienvenida; también se usa
+     * para recuperar la contraseña. Único entre usuarios.
+     */
+    @Email(message = "El email no es válido")
+    @Size(max = 255, message = "El email no puede superar 255 caracteres")
+    private String email;
 }

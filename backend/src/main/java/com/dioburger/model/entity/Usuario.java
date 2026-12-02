@@ -58,4 +58,11 @@ public class Usuario {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private Rol rol;
+
+    /**
+     * Email del usuario (opcional, único sin distinguir mayúsculas). Se usa para la
+     * bienvenida y para recuperar la contraseña (ADR-011). Siempre se guarda en minúsculas.
+     */
+    @Column(length = 255)
+    private String email;
 }

@@ -1,5 +1,6 @@
 package com.dioburger.controller;
 
+import com.dioburger.mail.EmailsTransaccionales;
 import com.dioburger.model.dto.CambiarPlanDTO;
 import com.dioburger.model.dto.LocalDTO;
 import com.dioburger.model.dto.PlanInfoDTO;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -54,6 +56,7 @@ public class SuperAdminController extends BaseController {
     private final LocalService localService;
     private final PasswordEncoder passwordEncoder;
     private final PlanService planService;
+    private final EmailsTransaccionales emails;
 
     // ========================================
     // GESTIÓN DE LOCALES
@@ -120,6 +123,7 @@ public class SuperAdminController extends BaseController {
                 .nombre(localDTO.getNombre())
                 .direccion(localDTO.getDireccion())
                 .telefono(localDTO.getTelefono())
+                .email(normalizarEmail(localDTO.getEmail()))
                 .build();
 
             // Un local sin ConfiguracionLocal queda inutilizable: no hay ningun
@@ -143,6 +147,9 @@ public class SuperAdminController extends BaseController {
             config.setLocal(nuevoLocal);
 
             Local localGuardado = localRepository.save(nuevoLocal);
+            // Bienvenida al email de contacto (si vino). Sale en segundo plano: un SMTP caído
+            // no rompe el alta, queda FALLIDO y se reintenta (ADR-011).
+            emails.bienvenidaLocal(localGuardado);
             LocalDTO responseDTO = convertirLocalADTO(localGuardado);
             
             logOperacionExito("Local creado", localGuardado.getNombre());
@@ -178,6 +185,10 @@ public class SuperAdminController extends BaseController {
         local.setNombre(localDTO.getNombre());
         local.setDireccion(localDTO.getDireccion());
         local.setTelefono(localDTO.getTelefono());
+        // email: null = no se toca (clientes viejos no lo mandan); "" = se borra.
+        if (localDTO.getEmail() != null) {
+            local.setEmail(normalizarEmail(localDTO.getEmail()));
+        }
         
         // Actualizar campos del plan de suscripción
         if (localDTO.getPlanSuscripcion() != null) {
@@ -305,8 +316,14 @@ public class SuperAdminController extends BaseController {
                 );
             }
 
+            String email = normalizarEmail(usuarioDTO.getEmail());
+            if (email != null && usuarioRepository.existsByEmailIgnoreCase(email)) {
+                throw new IllegalArgumentException("Ya existe un usuario con ese email");
+            }
+
             Usuario nuevoUsuario = new Usuario();
             nuevoUsuario.setUsername(usuarioDTO.getUsername());
+            nuevoUsuario.setEmail(email);
             nuevoUsuario.setPassword(passwordEncoder.encode(usuarioDTO.getPassword()));
             nuevoUsuario.setRol(usuarioDTO.getRol());
 
@@ -317,6 +334,7 @@ public class SuperAdminController extends BaseController {
             }
 
             Usuario usuarioGuardado = usuarioRepository.save(nuevoUsuario);
+            emails.bienvenidaUsuario(usuarioGuardado);
             
             logOperacionExito("Usuario creado", usuarioGuardado.getUsername());
             return ResponseEntity.status(HttpStatus.CREATED).body(convertirUsuarioADTO(usuarioGuardado));
@@ -364,8 +382,15 @@ public class SuperAdminController extends BaseController {
             );
         }
 
+        // email: null = no se toca (clientes viejos no lo mandan); "" = se borra.
+        String email = usuarioDTO.getEmail() == null ? usuario.getEmail() : normalizarEmail(usuarioDTO.getEmail());
+        if (email != null && usuarioRepository.existsByEmailIgnoreCaseAndIdNot(email, id)) {
+            throw new IllegalArgumentException("Ya existe un usuario con ese email");
+        }
+
         // Actualizar campos
         usuario.setUsername(usuarioDTO.getUsername());
+        usuario.setEmail(email);
         usuario.setRol(usuarioDTO.getRol());
         
         // Actualizar password solo si se proporcionó uno nuevo
@@ -446,6 +471,14 @@ public class SuperAdminController extends BaseController {
     // MÉTODOS AUXILIARES
     // ========================================
 
+    /** Email en minúsculas y sin espacios; vacío → null (sin email). */
+    static String normalizarEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return null;
+        }
+        return email.trim().toLowerCase(Locale.ROOT);
+    }
+
     /**
      * Convierte una entidad Local a LocalDTO.
      * 
@@ -458,6 +491,7 @@ public class SuperAdminController extends BaseController {
             .nombre(local.getNombre())
             .direccion(local.getDireccion())
             .telefono(local.getTelefono())
+            .email(local.getEmail())
             .planSuscripcion(local.getPlanSuscripcion())
             .planActivo(local.getPlanActivo())
             .fechaInicioPlan(local.getFechaInicioPlan())
@@ -475,6 +509,7 @@ public class SuperAdminController extends BaseController {
         UsuarioDTO.UsuarioDTOBuilder builder = UsuarioDTO.builder()
             .id(usuario.getId())
             .username(usuario.getUsername())
+            .email(usuario.getEmail())
             .rol(usuario.getRol());
         
         // Agregar datos del local si existe
