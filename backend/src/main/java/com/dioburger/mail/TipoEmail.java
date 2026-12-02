@@ -7,5 +7,12 @@ package com.dioburger.mail;
 public enum TipoEmail {
     BIENVENIDA_USUARIO,
     BIENVENIDA_LOCAL,
-    RECUPERAR_PASSWORD
+    RECUPERAR_PASSWORD,
+    // P1 (ADR-014)
+    STOCK_BAJO,
+    ERROR_BOT,
+    RESUMEN_DIARIO,
+    RESUMEN_SEMANAL,
+    CONTACTO,
+    CONTACTO_ACUSE
 }

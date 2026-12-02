@@ -86,6 +86,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/webhooks/meta/**").permitAll()
                         .requestMatchers("/api", "/api/status", "/api/ping", "/api/health", "/api/locales").permitAll()
                         .requestMatchers("/actuator/**").permitAll()
+                        // Formulario de contacto de la landing (ADR-014): rate limit propio.
+                        .requestMatchers(HttpMethod.POST, "/api/public/contacto").permitAll()
                         // Menú del local: público (lo ve el cliente, ej. desde un QR).
                         .requestMatchers(HttpMethod.GET, "/api/menu/**").permitAll()
                         // Handshake de WebSocket/SockJS: público. La autenticación del

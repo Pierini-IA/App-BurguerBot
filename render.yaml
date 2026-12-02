@@ -127,6 +127,9 @@ services:
       # Links de los emails (login, /restablecer?token=...)
       - key: APP_FRONT_URL
         value: https://dioburger-front.onrender.com
+      # Buzón del formulario de contacto de la landing (ADR-014)
+      - key: APP_CONTACTO_DESTINO
+        sync: false
 
   # --------------------------------------------------------------------------
   # Frontend — Next.js 16 / React 19 / MUI 7

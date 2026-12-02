@@ -3,12 +3,15 @@ package com.dioburger.ai;
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
 import com.dioburger.ai.personalizacion.PersonalizacionBotService;
 import com.dioburger.channels.NormalizedMessage;
+import com.dioburger.config.ZonaHoraria;
+import com.dioburger.event.BotErrorEvent;
 import com.dioburger.model.dto.MenuCompletoDTO;
 import com.dioburger.model.entity.Local;
 import com.dioburger.service.CatalogoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -42,6 +45,7 @@ public class AgentEngineService {
     private final CatalogoService catalogoService;
     private final MemoriaConversacionService memoriaConversacionService;
     private final PersonalizacionBotService personalizacionBotService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Value("${app.openai.model:gpt-4.1-mini}")
     private String model;
@@ -92,6 +96,11 @@ public class AgentEngineService {
         // guardarlo ensuciaria el contexto de los mensajes siguientes.
         if (resultado.ok() && !commentMode) {
             memoriaConversacionService.guardarTurno(local, message.senderId(), message.text(), resultado.respuesta());
+        }
+        if (!resultado.ok()) {
+            // Aviso al ADMIN (ADR-014): el motor solo publica el evento, el email lo arma otro.
+            avisarError(local, message, resultado.respuesta() == null
+                    ? BotErrorEvent.Tipo.MAX_ITERACIONES : BotErrorEvent.Tipo.MODELO_NO_RESPONDE);
         }
         if (!resultado.ok() && resultado.respuesta() == null) {
             log.warn("⚠️ Se alcanzó el máximo de iteraciones de tool-calling ({}) para el mensaje de {}",
@@ -161,6 +170,14 @@ public class AgentEngineService {
         } catch (Exception e) {
             log.warn("⚠️ No se pudo cargar el menú para el prompt del bot: {}", e.getMessage());
             return null;
+        }
+    }
+
+    private void avisarError(Local local, NormalizedMessage message, BotErrorEvent.Tipo tipo) {
+        try {
+            eventPublisher.publishEvent(new BotErrorEvent(local.getId(), message.channel(), tipo, ZonaHoraria.ahora()));
+        } catch (Exception e) {
+            log.warn("⚠️ No se pudo publicar el aviso de error del bot: {}", e.getMessage());
         }
     }
 

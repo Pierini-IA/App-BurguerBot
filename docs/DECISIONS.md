@@ -406,3 +406,93 @@ reserva FINALIZADA podía cancelarse), y la tool `crear_reserva` del bot no cheq
 4. **Fin de la última reserva**: ¿debe terminar antes del cierre? Hoy solo se valida el inicio.
 5. `HorarioService.getHorariosSugeridosReservas` (sin uso) no contempla franjas que cruzan la
    medianoche ni la ocupación; quedó como estaba.
+
+## ADR-014 — Emails P1: avisos al local, resúmenes y contacto de la landing
+
+**Contexto.** ADR-011 dejó el servicio de emails (registro con dedupe, envío después del
+commit, reintento) y los emails P0. Faltaban los avisos que el dueño necesita sin entrar al
+panel (stock bajo, el bot caído), un resumen de ventas y que el formulario de la landing
+llegara a algún lado (abría WhatsApp).
+
+**Decisión.**
+- **Destinatarios** (`DestinatariosLocal`): email del local + usuarios `ROLE_ADMIN` del local
+  con email (COCINA y MOSTRADOR no reciben). Direcciones repetidas salen una vez. La
+  `dedupe_key` lleva una clave corta del destinatario (`local` o `u{id}`), no el email (la
+  columna tiene 200 caracteres).
+- **Stock bajo**: `AvisosLocalListener.onStockBajo` escucha `StockBajoEvent` (ADR-008) en
+  `AFTER_COMMIT` (rollback = no hubo descuento = no se avisa). Va al local y sus ADMIN con
+  ingrediente, stock actual, mínimo y link a `APP_FRONT_URL/admin/ingredientes`. Dedupe
+  `stock-bajo:{local}:{ingrediente}:{día}:{destinatario}`: un email por día aunque el
+  ingrediente cruce el mínimo varias veces (reponen y se vuelve a gastar).
+- **Errores del bot**: evento nuevo `BotErrorEvent(localId, canal, tipo, momento)`, publicado
+  donde se captura el error, sin acoplar el motor al mail:
+  - `AgentEngineService.processMessage`: el loop terminó sin respuesta válida →
+    `MODELO_NO_RESPONDE` (OpenAI devolvió `finishReason=error`: sin API key, HTTP, timeout,
+    respuesta vacía) o `MAX_ITERACIONES`. El simulador del panel no publica.
+  - `MetaWebhookController.responder`: excepción inesperada → `PROCESAMIENTO` (inyección del
+    publisher por campo para no tocar el constructor).
+  Va a los ADMIN con email; si ninguno tiene, al email del local. Dedupe
+  `error-bot:{local}:{tipo}:{yyyy-MM-ddTHH}:{destinatario}`: una caída de OpenAI que afecta a
+  cien mensajes manda un email por hora y tipo. El evento y el email **no** llevan datos del
+  cliente (ni teléfono, ni nombre, ni texto): solo canal y hora; el detalle técnico queda en el log.
+- **Listeners en transacción nueva**: en `AFTER_COMMIT` la conexión de la transacción ya
+  confirmada sigue atada al hilo; un INSERT ahí no se confirmaría y la sincronización
+  "después del commit" de `EmailService` no correría. `AvisosLocalListener` abre
+  `REQUIRES_NEW` con un `TransactionTemplate` (el try/catch envuelve también el commit) y
+  nunca propaga excepciones al pedido ni al bot. Con `fallbackExecution = true` también
+  corre si el evento se publica sin transacción (el hilo del webhook).
+- **Resúmenes** (`ResumenesProgramados`, `@Scheduled` con `zone = America/Argentina/Buenos_Aires`):
+  - diario `app.mail.resumen.diario.cron` (`MAIL_RESUMEN_DIARIO_CRON`, default 08:00): el día
+    anterior, a todos los locales con plan activo (`PlanService.isPlanActivo`);
+  - semanal `app.mail.resumen.semanal.cron` (`MAIL_RESUMEN_SEMANAL_CRON`, default lunes 08:30):
+    lunes a domingo de la semana anterior, solo locales con `REPORTES_AVANZADOS` (PREMIUM),
+    mismo gating que `/api/reportes`;
+  - `app.mail.resumen.habilitado` (`MAIL_RESUMEN_HABILITADO`, default `true`) los apaga; en
+    `src/test/resources/application.properties` están apagados y con cron `-`.
+  - Contenido: pedidos con ingreso, ingresos, ticket promedio y cancelados con la definición
+    única de L8 (`ReportesService.ESTADOS_CON_INGRESO`, `sumarIngresos`, `pedidosDelPeriodo`),
+    top 5 productos por unidades e ingredientes hoy en o bajo su mínimo.
+  - Los números se arman en `ResumenLocalService` (transacción read-only, los items son lazy) y
+    el email se encola **afuera** (un INSERT en una transacción read-only falla). Dedupe
+    `resumen-{diario|semanal}:{local}:{fecha de inicio}:{destinatario}`: si el cron corre dos
+    veces (o en dos instancias) sale uno solo. Un local que falla no corta al resto.
+- **Contacto de la landing**: `POST /api/public/contacto` (`permitAll`), body
+  `{nombre ≤100, email ≤255, telefono? ≤30 [0-9+()- ], negocio? ≤120, mensaje 10–2000, sitioWeb?}`.
+  - Inválido → 400 (validación estándar). Rate limit en memoria (`ContactoRateLimiter`, misma
+    ventana que el login): 5 por IP y 3 por email cada 60 min → 429. El tope por email existe
+    porque cada envío manda un acuse a esa dirección.
+  - `sitioWeb` es un honeypot: si viene con algo → 200 y no se manda nada.
+  - Mensaje al buzón `APP_CONTACTO_DESTINO` (`app.contacto.destino`, en `.env.example` y
+    `render.yaml` con `sync: false`) y acuse al remitente. El acuse **no repite** nombre ni
+    mensaje: así el formulario no sirve para mandarle texto arbitrario a un tercero.
+  - Cualquier otro caso (buzón sin configurar, error al encolar) → 200 con el mismo mensaje y
+    error en el log.
+  - Front: `components/landing/contact.tsx` deja de abrir WhatsApp y postea con
+    react-hook-form + zod (mismos límites), honeypot fuera de pantalla y fuera del orden de
+    tabulación, errores con `aria-invalid`/`aria-describedby`, error de envío en `role="alert"`
+    y foco al mensaje de éxito. WhatsApp queda como alternativa.
+- `TipoEmail` suma `STOCK_BAJO`, `ERROR_BOT`, `RESUMEN_DIARIO`, `RESUMEN_SEMANAL`, `CONTACTO`,
+  `CONTACTO_ACUSE` (sin migración). Esta capa no agrega migraciones.
+
+**Consecuencias.**
+- En Render hay que cargar `APP_CONTACTO_DESTINO`; sin eso el formulario "funciona" pero no
+  llega nada.
+- Rate limit y scheduler asumen una instancia (como ADR-005/011); el dedupe por base sí
+  sirve con varias. Detrás del proxy de Render `getRemoteAddr` puede ser la IP del proxy (igual
+  que login y recuperar): el tope por IP sería global. Si molesta, configurar
+  `server.forward-headers-strategy` confiando solo en el proxy de Render.
+- Tests: `mail/EmailsP1IntegrationTest` (GreenMail + Postgres).
+
+**Decisiones abiertas.**
+1. **Apagar resúmenes por local**: hoy no hay campo; un local no puede darse de baja salvo
+   que el ADMIN borre su email. Propuesta: `V17__preferencias_email.sql` con
+   `configuracion_local.resumen_diario BOOLEAN NOT NULL DEFAULT TRUE` y
+   `resumen_semanal BOOLEAN NOT NULL DEFAULT TRUE`, editable en `/admin/configuracion`, y un
+   link "dejar de recibir" en el pie del resumen. No se agregó sin migración acordada.
+2. **Fallas al enviar por Meta**: los adapters (`WhatsAppAdapter`, comentarios) capturan el
+   error del Graph API y solo loguean; no avisan. Para cubrirlo, `send` tendría que devolver
+   un resultado o lanzar, y el webhook publicar `BotErrorEvent` (tipo `ENVIO_META`). Se dejó
+   fuera para no chocar con la capa de inbox, que está rehaciendo canales.
+3. **Destinatario del error del bot**: ¿también el email del local aunque haya ADMIN con email?
+   Hoy solo cae al local si ningún ADMIN tiene.
+4. **Resumen diario sin pedidos**: se manda igual ("0 pedidos"). ¿Conviene omitirlo?

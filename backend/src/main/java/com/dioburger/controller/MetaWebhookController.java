@@ -18,10 +18,14 @@ import com.dioburger.model.entity.Local;
 import com.dioburger.model.enums.Feature;
 import com.dioburger.service.LocalService;
 import com.dioburger.service.PlanService;
+import com.dioburger.config.ZonaHoraria;
+import com.dioburger.event.BotErrorEvent;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -62,6 +66,10 @@ public class MetaWebhookController {
 
     @Value("${app.meta.webhook-verify-token:}")
     private String verifyToken;
+
+    // Inyección por campo a propósito: no toca el constructor (menos conflictos con otras capas).
+    @Autowired
+    private ApplicationEventPublisher eventPublisher;
 
     // Constructor explícito (no @RequiredArgsConstructor): Spring WebSocket ya registra sus propios
     // beans Executor internos (clientInboundChannelExecutor, etc.), así que hace falta @Qualifier
@@ -196,6 +204,13 @@ public class MetaWebhookController {
         } catch (Exception e) {
             log.error("❌ Error procesando mensaje de {} para local {}: {}",
                     message.channel(), local.getTelefono(), e.getMessage(), e);
+            // Aviso al ADMIN (ADR-014). Sin datos del cliente: solo canal y hora.
+            try {
+                eventPublisher.publishEvent(new BotErrorEvent(local.getId(), message.channel(),
+                        BotErrorEvent.Tipo.PROCESAMIENTO, ZonaHoraria.ahora()));
+            } catch (Exception ignorada) {
+                log.warn("⚠️ No se pudo publicar el aviso de error del bot: {}", ignorada.getMessage());
+            }
         }
     }
 
