@@ -275,7 +275,7 @@ public class EmailsTransaccionales {
     }
 
     private static String unidad(UnidadMedida u) {
-        return u == null ? "" : u.name().toLowerCase(Locale.ROOT);
+        return u == null ? "" : u.getSimbolo();
     }
 
     private static String canal(ChannelName canal) {

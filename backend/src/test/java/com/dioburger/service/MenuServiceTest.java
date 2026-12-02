@@ -5,8 +5,10 @@ import com.dioburger.mapper.ProductoMapper;
 import com.dioburger.model.dto.MenuResponseDTO;
 import com.dioburger.model.dto.ProductoDTO;
 import com.dioburger.model.entity.ConfiguracionLocal;
+import com.dioburger.model.entity.Extra;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.entity.Producto;
+import com.dioburger.model.entity.ProductoExtra;
 import com.dioburger.model.enums.TipoProducto;
 import com.dioburger.repository.ProductoRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -303,7 +305,7 @@ class MenuServiceTest {
     }
 
     @Test
-    @DisplayName("obtenerHamburguesasConStock - Local con stock retorna hamburguesas disponibles")
+    @DisplayName("obtenerProductosConStock - Local con stock retorna hamburguesas disponibles")
     void testObtenerHamburguesasConStock_ConStock_RetornaDisponibles() {
         // Arrange
         List<Producto> productos = Arrays.asList(productoHamburguesa, productoBebida);
@@ -316,22 +318,22 @@ class MenuServiceTest {
         when(promocionService.esPromocionActiva(any())).thenReturn(false);
 
         // Act
-        Map<String, Object> result = menuService.obtenerHamburguesasConStock("549349366512");
+        Map<String, Object> result = menuService.obtenerProductosConStock("549349366512");
 
         // Assert
         assertThat(result).isNotNull();
-        assertThat(result).containsKey("hamburguesas");
-        assertThat(result).containsKey("totalHamburguesas");
-        assertThat(result).containsKey("hamburguesasConStock");
-        assertThat(result).containsKey("hamburguesasAgotadas");
+        assertThat(result).containsKey("productos");
+        assertThat(result).containsKey("totalProductos");
+        assertThat(result).containsKey("productosConStock");
+        assertThat(result).containsKey("productosAgotados");
 
         @SuppressWarnings("unchecked")
-        List<Map<String, Object>> hamburguesas = (List<Map<String, Object>>) result.get("hamburguesas");
+        List<Map<String, Object>> hamburguesas = (List<Map<String, Object>>) result.get("productos");
         assertThat(hamburguesas).hasSize(2);
 
-        assertThat(result.get("totalHamburguesas")).isEqualTo(2L);
-        assertThat(result.get("hamburguesasConStock")).isEqualTo(2L);
-        assertThat(result.get("hamburguesasAgotadas")).isEqualTo(0L);
+        assertThat(result.get("totalProductos")).isEqualTo(2L);
+        assertThat(result.get("productosConStock")).isEqualTo(2L);
+        assertThat(result.get("productosAgotados")).isEqualTo(0L);
 
         verify(localService).buscarPorTelefono("549349366512");
         verify(productoRepository).findByLocal(local);
@@ -341,7 +343,7 @@ class MenuServiceTest {
     }
 
     @Test
-    @DisplayName("obtenerHamburguesasConStock - Productos con promoción activa incluyen descuento")
+    @DisplayName("obtenerProductosConStock - Productos con promoción activa incluyen descuento")
     void testObtenerHamburguesasConStock_ConPromocion_IncluyeDescuento() {
         // Arrange
         List<Producto> productos = Arrays.asList(productoHamburguesa);
@@ -355,11 +357,11 @@ class MenuServiceTest {
         when(promocionService.obtenerInfoPromocion(productoHamburguesa)).thenReturn("Happy Hour");
 
         // Act
-        Map<String, Object> result = menuService.obtenerHamburguesasConStock("549349366512");
+        Map<String, Object> result = menuService.obtenerProductosConStock("549349366512");
 
         // Assert
         @SuppressWarnings("unchecked")
-        List<Map<String, Object>> hamburguesas = (List<Map<String, Object>>) result.get("hamburguesas");
+        List<Map<String, Object>> hamburguesas = (List<Map<String, Object>>) result.get("productos");
         Map<String, Object> hamburguesa = hamburguesas.get(0);
 
         assertThat(hamburguesa).containsEntry("enPromocion", true);
@@ -372,7 +374,7 @@ class MenuServiceTest {
     }
 
     @Test
-    @DisplayName("obtenerHamburguesasConStock - Productos sin stock cuentan como agotados")
+    @DisplayName("obtenerProductosConStock - Productos sin stock cuentan como agotados")
     void testObtenerHamburguesasConStock_SinStock_CuentaComoAgotados() {
         // Arrange
         List<Producto> productos = Arrays.asList(productoHamburguesa, productoBebida);
@@ -385,16 +387,16 @@ class MenuServiceTest {
         when(promocionService.esPromocionActiva(any())).thenReturn(false);
 
         // Act
-        Map<String, Object> result = menuService.obtenerHamburguesasConStock("549349366512");
+        Map<String, Object> result = menuService.obtenerProductosConStock("549349366512");
 
         // Assert
-        assertThat(result.get("totalHamburguesas")).isEqualTo(2L);
-        assertThat(result.get("hamburguesasConStock")).isEqualTo(0L);
-        assertThat(result.get("hamburguesasAgotadas")).isEqualTo(2L);
+        assertThat(result.get("totalProductos")).isEqualTo(2L);
+        assertThat(result.get("productosConStock")).isEqualTo(0L);
+        assertThat(result.get("productosAgotados")).isEqualTo(2L);
     }
 
     @Test
-    @DisplayName("obtenerHamburguesasConStock - Descripción null se convierte en string vacío")
+    @DisplayName("obtenerProductosConStock - Descripción null se convierte en string vacío")
     void testObtenerHamburguesasConStock_DescripcionNull_RetornaStringVacio() {
         // Arrange
         productoHamburguesa.setDescripcion(null);
@@ -407,18 +409,18 @@ class MenuServiceTest {
         when(promocionService.esPromocionActiva(any())).thenReturn(false);
 
         // Act
-        Map<String, Object> result = menuService.obtenerHamburguesasConStock("549349366512");
+        Map<String, Object> result = menuService.obtenerProductosConStock("549349366512");
 
         // Assert
         @SuppressWarnings("unchecked")
-        List<Map<String, Object>> hamburguesas = (List<Map<String, Object>>) result.get("hamburguesas");
+        List<Map<String, Object>> hamburguesas = (List<Map<String, Object>>) result.get("productos");
         Map<String, Object> hamburguesa = hamburguesas.get(0);
 
         assertThat(hamburguesa).containsEntry("descripcion", "");
     }
 
     @Test
-    @DisplayName("obtenerHamburguesasConStock - Incluye información del local en la respuesta")
+    @DisplayName("obtenerProductosConStock - Incluye información del local en la respuesta")
     void testObtenerHamburguesasConStock_IncluyeInfoLocal() {
         // Arrange
         List<Producto> productos = Arrays.asList(productoHamburguesa);
@@ -430,7 +432,7 @@ class MenuServiceTest {
         when(promocionService.esPromocionActiva(any())).thenReturn(false);
 
         // Act
-        Map<String, Object> result = menuService.obtenerHamburguesasConStock("549349366512");
+        Map<String, Object> result = menuService.obtenerProductosConStock("549349366512");
 
         // Assert
         assertThat(result).containsKey("local");
@@ -442,7 +444,7 @@ class MenuServiceTest {
     }
 
     @Test
-    @DisplayName("obtenerHamburguesasConStock - Producto sin precioBase usa precio")
+    @DisplayName("obtenerProductosConStock - Producto sin precioBase usa precio")
     void testObtenerHamburguesasConStock_SinPrecioBase_UsaPrecio() {
         // Arrange
         productoHamburguesa.setPrecioBase(null);
@@ -455,13 +457,47 @@ class MenuServiceTest {
         when(promocionService.esPromocionActiva(any())).thenReturn(false);
 
         // Act
-        Map<String, Object> result = menuService.obtenerHamburguesasConStock("549349366512");
+        Map<String, Object> result = menuService.obtenerProductosConStock("549349366512");
 
         // Assert
         @SuppressWarnings("unchecked")
-        List<Map<String, Object>> hamburguesas = (List<Map<String, Object>>) result.get("hamburguesas");
+        List<Map<String, Object>> hamburguesas = (List<Map<String, Object>>) result.get("productos");
         Map<String, Object> hamburguesa = hamburguesas.get(0);
 
         assertThat(hamburguesa).containsEntry("precioBase", new BigDecimal("1500.00"));
+    }
+
+    @Test
+    @DisplayName("obtenerProductosConStock - Cada producto trae sus extras activos con id, nombre, precio y obligatorio (H1, ADR-017)")
+    void testObtenerProductosConStock_IncluyeExtrasHabilitados() {
+        Extra cheddar = Extra.builder().id(10L).nombre("Cheddar extra")
+                .precioAdicional(new BigDecimal("900.00")).activo(true).build();
+        Extra punto = Extra.builder().id(11L).nombre("Punto de la carne")
+                .precioAdicional(BigDecimal.ZERO).activo(true).build();
+        Extra inactivo = Extra.builder().id(12L).nombre("Huevo")
+                .precioAdicional(new BigDecimal("700.00")).activo(false).build();
+        productoHamburguesa.setExtras(new java.util.ArrayList<>(List.of(
+                new ProductoExtra(productoHamburguesa, cheddar, false),
+                new ProductoExtra(productoHamburguesa, punto, true),
+                new ProductoExtra(productoHamburguesa, inactivo, false))));
+
+        when(localService.buscarPorTelefono("549349366512")).thenReturn(local);
+        when(productoRepository.findByLocal(local)).thenReturn(Arrays.asList(productoHamburguesa, productoBebida));
+        when(stockService.calcularCantidadMaximaDisponible(any())).thenReturn(5);
+        when(promocionService.calcularPrecioActual(any())).thenReturn(new BigDecimal("1500.00"));
+        when(promocionService.esPromocionActiva(any())).thenReturn(false);
+
+        Map<String, Object> result = menuService.obtenerProductosConStock("549349366512");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productos = (List<Map<String, Object>>) result.get("productos");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> extras = (List<Map<String, Object>>) productos.get(0).get("extras");
+        assertThat(extras).hasSize(2);
+        assertThat(extras.get(0)).containsEntry("id", 10L).containsEntry("nombre", "Cheddar extra")
+                .containsEntry("precio", new BigDecimal("900.00")).containsEntry("obligatorio", false);
+        assertThat(extras.get(1)).containsEntry("id", 11L).containsEntry("obligatorio", true);
+        // Un producto sin extras trae la lista vacía (no null)
+        assertThat(productos.get(1).get("extras")).isEqualTo(List.of());
     }
 }

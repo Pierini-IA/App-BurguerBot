@@ -7,6 +7,7 @@ import com.dioburger.ai.personalizacion.PersonalizacionBotDTO.LargoRespuesta;
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO.Registro;
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO.Tono;
 import com.dioburger.ai.personalizacion.PlantillaBot;
+import com.dioburger.model.dto.ExtraDTO;
 import com.dioburger.model.dto.MenuCompletoDTO;
 import com.dioburger.model.dto.ProductoDTO;
 import com.dioburger.model.entity.ConfiguracionLocal;
@@ -60,7 +61,16 @@ class PromptManagerServiceTest {
         menu.setCategorias(List.of(MenuCompletoDTO.CategoriaConProductosDTO.builder()
                 .nombre("Hamburguesas")
                 .productos(List.of(
-                        ProductoDTO.builder().id(1L).nombre("Clásica").precio(new BigDecimal("8500")).disponible(true).build(),
+                        ProductoDTO.builder().id(1L).nombre("Clásica").precio(new BigDecimal("8500")).disponible(true)
+                                .extrasDisponibles(List.of(
+                                        ExtraDTO.builder().id(10L).nombre("Cheddar extra")
+                                                .precioAdicional(new BigDecimal("900.00")).activo(true).esObligatorio(false).build(),
+                                        ExtraDTO.builder().id(11L).nombre("Punto de la carne")
+                                                .precioAdicional(BigDecimal.ZERO).activo(true).esObligatorio(true).build(),
+                                        // inactivo: no se muestra
+                                        ExtraDTO.builder().id(12L).nombre("Huevo")
+                                                .precioAdicional(new BigDecimal("700")).activo(false).build()))
+                                .build(),
                         ProductoDTO.builder().id(2L).nombre("Doble").precio(new BigDecimal("11000")).disponible(true).build(),
                         ProductoDTO.builder().id(3L).nombre("Agotada").precio(new BigDecimal("1")).disponible(false).build()))
                 .build()));
@@ -81,6 +91,24 @@ class PromptManagerServiceTest {
 
     private String prompt(PersonalizacionBotDTO p) {
         return service.buildSystemPrompt(local(), menu(), RouterService.Intent.PEDIDO, false, null, p);
+    }
+
+    @Test
+    @DisplayName("H1 (ADR-017): sin extras habilitados no aparece la línea de extras ni la indicación")
+    void sinExtras_sinLinea() {
+        MenuCompletoDTO sinExtras = new MenuCompletoDTO();
+        sinExtras.setCategorias(List.of(MenuCompletoDTO.CategoriaConProductosDTO.builder()
+                .nombre("Otros")
+                .productos(List.of(ProductoDTO.builder().id(5L).nombre("Café").precio(new BigDecimal("2000"))
+                        .disponible(true)
+                        .extrasDisponibles(List.of(ExtraDTO.builder().id(9L).nombre("Leche de almendras")
+                                .precioAdicional(new BigDecimal("500")).activo(false).build()))
+                        .build()))
+                .build()));
+        String p = service.buildSystemPrompt(local(), sinExtras, RouterService.Intent.PEDIDO, false, null,
+                PersonalizacionBotDTO.defaults());
+        assertThat(p).contains("[id=5] Café - $2000").doesNotContain("extras:").doesNotContain("extras_ids");
+        assertThat(PromptManagerService.lineaExtras(List.of())).isNull();
     }
 
     @Test

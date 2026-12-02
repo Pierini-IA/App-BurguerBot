@@ -66,9 +66,10 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
      * @param horaFin hora de fin del intervalo
      * @return número de pedidos en el intervalo
      */
+    // Hora efectiva: la programada si el cliente pidió "para las 21:30" (ADR-017), si no, la de registro.
     @Query("SELECT COUNT(p) FROM Pedido p " +
            "WHERE p.local = :local " +
-           "AND p.horaPedido BETWEEN :horaInicio AND :horaFin " +
+           "AND COALESCE(p.horaProgramada, p.horaPedido) BETWEEN :horaInicio AND :horaFin " +
            "AND p.estado NOT IN ('CANCELADO', 'ENTREGADO')")
     Long countPedidosEnIntervalo(
         @Param("local") Local local,

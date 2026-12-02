@@ -35,7 +35,7 @@ public class OpenApiConfig {
                         .title("Dio Burger API")
                         .version(appVersion)
                         .description("""
-                                API REST para gestión de hamburguesería con:
+                                API REST de Platto para locales gastronómicos con:
                                 
                                 - 🔐 Autenticación JWT
                                 - 🏪 Multi-tenancy (múltiples locales)

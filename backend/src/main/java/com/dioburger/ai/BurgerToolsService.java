@@ -34,7 +34,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Define las tools del "vertical" hamburguesería y las ejecuta llamando a los
+ * Define las tools del bot gastronómico (sirven para cualquier rubro) y las ejecuta llamando a los
  * servicios de dominio ya existentes ({@link PedidoService}, {@link MenuService},
  * {@link ReservaService}) in-process — sin pasar por HTTP ni por n8n.
  *
@@ -130,7 +130,7 @@ public class BurgerToolsService {
     // ==================== Implementaciones ====================
 
     private String consultarDisponibilidad(ToolExecutionContext context) {
-        Map<String, Object> disponibilidad = menuService.obtenerHamburguesasConStock(context.local().getTelefono());
+        Map<String, Object> disponibilidad = menuService.obtenerProductosConStock(context.local().getTelefono());
         return toJson(disponibilidad);
     }
 
@@ -178,12 +178,15 @@ public class BurgerToolsService {
                 .build();
 
         Pedido pedido = pedidoService.crearPedido(dto, context.local().getTelefono());
-        return toJson(Map.of(
-                "pedidoId", pedido.getId(),
-                "estado", pedido.getEstado().name(),
-                "total", pedido.getTotal(),
-                "modalidad", pedido.getModalidad().name()
-        ));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pedidoId", pedido.getId());
+        out.put("estado", pedido.getEstado().name());
+        out.put("total", pedido.getTotal());
+        out.put("modalidad", pedido.getModalidad().name());
+        if (pedido.getHoraProgramada() != null) {
+            out.put("horaProgramada", pedido.getHoraProgramada().toLocalTime().toString());
+        }
+        return toJson(out);
     }
 
     private String modificarPedido(Map<String, Object> args, ToolExecutionContext context) {
@@ -250,13 +253,18 @@ public class BurgerToolsService {
 
     private String consultarEstadoPedido(ToolExecutionContext context) {
         return pedidoService.obtenerUltimoPedidoCliente(context.local().getTelefono(), context.telefonoCliente())
-                .map(pedido -> toJson(Map.of(
-                        "pedidoId", pedido.getId(),
-                        "estado", pedido.getEstado().name(),
-                        "modalidad", pedido.getModalidad().name(),
-                        "total", pedido.getTotal(),
-                        "horaPedido", pedido.getHoraPedido().toString()
-                )))
+                .map(pedido -> {
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("pedidoId", pedido.getId());
+                    out.put("estado", pedido.getEstado().name());
+                    out.put("modalidad", pedido.getModalidad().name());
+                    out.put("total", pedido.getTotal());
+                    out.put("horaPedido", pedido.getHoraPedido().toString());
+                    if (pedido.getHoraProgramada() != null) {
+                        out.put("horaProgramada", pedido.getHoraProgramada().toString());
+                    }
+                    return toJson(out);
+                })
                 .orElseGet(() -> toJson(Map.of("mensaje", "No encontré ningún pedido reciente para este número")));
     }
 
@@ -514,8 +522,11 @@ public class BurgerToolsService {
             return result;
         }
         for (Map<String, Object> item : items) {
-            List<Long> extrasIds = new ArrayList<>();
+            // Sin la clave extras_ids queda null ("no vino"): al modificar, el servicio conserva los
+            // extras que ya tenía el ítem (H2, ADR-017). [] explícito = sin extras.
+            List<Long> extrasIds = null;
             if (item.get("extras_ids") instanceof List<?> rawExtras) {
+                extrasIds = new ArrayList<>();
                 for (Object extraId : rawExtras) {
                     if (extraId instanceof Number number) {
                         extrasIds.add(number.longValue());
@@ -592,7 +603,8 @@ public class BurgerToolsService {
                         "producto_id", Map.of("type", "integer", "description", "ID del producto (según el menú)"),
                         "cantidad", Map.of("type", "integer", "description", "Cantidad de unidades"),
                         "observaciones", Map.of("type", "string", "description", "Ej: sin cebolla, bien cocida"),
-                        "extras_ids", Map.of("type", "array", "items", Map.of("type", "integer"))
+                        "extras_ids", Map.of("type", "array", "items", Map.of("type", "integer"),
+                                "description", "IDs de los extras de ESE producto, según el menú o consultar_disponibilidad")
                 ),
                 "required", List.of("producto_id", "cantidad")
         );
@@ -603,7 +615,9 @@ public class BurgerToolsService {
                 "medio_pago", Map.of("type", "string", "enum",
                         mediosPago.stream().map(Enum::name).toList()),
                 "items", Map.of("type", "array", "items", itemSchema),
-                "hora_pedido", Map.of("type", "string", "description", "Hora deseada, formato HH:mm (opcional)")
+                "hora_pedido", Map.of("type", "string", "description",
+                        "Solo si el cliente lo pide para más tarde: hora de HOY, formato HH:mm, dentro del horario "
+                                + "de atención. No se toman pedidos para otro día.")
         );
 
         return new ToolDefinition(
@@ -619,7 +633,10 @@ public class BurgerToolsService {
                 "properties", Map.of(
                         "producto_id", Map.of("type", "integer"),
                         "cantidad", Map.of("type", "integer"),
-                        "observaciones", Map.of("type", "string")
+                        "observaciones", Map.of("type", "string"),
+                        "extras_ids", Map.of("type", "array", "items", Map.of("type", "integer"),
+                                "description", "IDs de los extras de ese producto. Si no lo mandás, se conservan los "
+                                        + "que ya tenía ese producto en el pedido; [] los quita.")
                 ),
                 "required", List.of("producto_id", "cantidad")
         );
@@ -627,7 +644,8 @@ public class BurgerToolsService {
         Map<String, Object> properties = Map.of(
                 "pedido_id", Map.of("type", "integer", "description", "ID del pedido a modificar (debe estar PENDIENTE)"),
                 "items", Map.of("type", "array", "items", itemSchema, "description", "Reemplaza todos los items anteriores"),
-                "hora_pedido", Map.of("type", "string"),
+                "hora_pedido", Map.of("type", "string", "description",
+                        "Nueva hora de HOY, formato HH:mm, dentro del horario de atención (opcional)"),
                 "direccion_envio", Map.of("type", "string"),
                 "observaciones", Map.of("type", "string")
         );

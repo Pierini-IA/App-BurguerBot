@@ -4,7 +4,6 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -42,8 +41,11 @@ public class PedidoItemDTO {
 
     /**
      * Lista de IDs de extras seleccionados para este item.
-     * Ejemplo: [1, 3, 5] para agregar "Queso Extra", "Bacon" y "Huevo"
+     * Ejemplo: [1, 3, 5] para agregar "Queso Extra", "Bacon" y "Huevo".
+     *
+     * <p>{@code null} (no vino) y {@code []} significan lo mismo al crear: sin extras. Al
+     * <b>modificar</b> un pedido no: {@code null} conserva los extras que ya tenía ese producto en
+     * el pedido y {@code []} los quita (H2, ADR-017).</p>
      */
-    @Builder.Default
-    private List<Long> extrasIds = new ArrayList<>();
+    private List<Long> extrasIds;
 }

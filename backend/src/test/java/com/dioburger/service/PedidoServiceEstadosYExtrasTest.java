@@ -279,6 +279,157 @@ class PedidoServiceEstadosYExtrasTest {
             Pedido pedido = pedidoService.modificarPedido(50L, dto(item(10L, 1)), TEL_LOCAL, TEL_CLIENTE);
             assertThat(pedido.getTotal()).isEqualByComparingTo("5000");
         }
+
+        PedidoItemDTO itemSinExtras(Long productoId, int cantidad) {
+            // extras_ids no vino (null): distinto de [] explícito
+            return PedidoItemDTO.builder().productoId(productoId).cantidad(cantidad).extrasIds(null).build();
+        }
+
+        @Test
+        @DisplayName("H2: sin extras_ids conserva los extras que tenía el mismo producto")
+        void sinExtrasIdsConservaExtras() {
+            Pedido existente = pedidoExistente(EstadoPedido.PENDIENTE, Modalidad.RETIRAR);
+            existente.getItems().get(0).agregarExtra(cheddar);
+            existente.getItems().get(0).agregarExtra(bacon);
+
+            Pedido pedido = pedidoService.modificarPedido(50L, dto(itemSinExtras(10L, 3)), TEL_LOCAL, TEL_CLIENTE);
+
+            assertThat(pedido.getItems().get(0).getExtrasSeleccionados())
+                    .extracting(pie -> pie.getExtra().getId())
+                    .containsExactly(100L, 101L);
+            assertThat(pedido.getTotal()).isEqualByComparingTo("19500"); // (5000 + 1000 + 500) × 3
+        }
+
+        @Test
+        @DisplayName("H2: extras_ids [] explícito quita los extras")
+        void extrasVaciosLosQuita() {
+            Pedido existente = pedidoExistente(EstadoPedido.PENDIENTE, Modalidad.RETIRAR);
+            existente.getItems().get(0).agregarExtra(cheddar);
+
+            Pedido pedido = pedidoService.modificarPedido(50L, dto(item(10L, 2)), TEL_LOCAL, TEL_CLIENTE);
+
+            assertThat(pedido.getItems().get(0).getExtrasSeleccionados()).isEmpty();
+            assertThat(pedido.getTotal()).isEqualByComparingTo("10000");
+        }
+
+        @Test
+        @DisplayName("H2: extras_ids nuevos reemplazan a los anteriores")
+        void extrasNuevosReemplazan() {
+            Pedido existente = pedidoExistente(EstadoPedido.PENDIENTE, Modalidad.RETIRAR);
+            existente.getItems().get(0).agregarExtra(cheddar);
+
+            Pedido pedido = pedidoService.modificarPedido(50L, dto(item(10L, 1, 101L)), TEL_LOCAL, TEL_CLIENTE);
+
+            assertThat(pedido.getItems().get(0).getExtrasSeleccionados())
+                    .extracting(pie -> pie.getExtra().getId())
+                    .containsExactly(101L);
+        }
+
+        @Test
+        @DisplayName("H2: un producto que no estaba en el pedido no hereda extras de otro")
+        void otroProductoNoHereda() {
+            Pedido existente = pedidoExistente(EstadoPedido.PENDIENTE, Modalidad.RETIRAR);
+            existente.getItems().get(0).agregarExtra(cheddar);
+            Producto papas = Producto.builder().id(11L).nombre("Papas").precio(new BigDecimal("3000")).local(local).build();
+            when(productoRepository.findById(11L)).thenReturn(Optional.of(papas));
+
+            Pedido pedido = pedidoService.modificarPedido(50L, dto(itemSinExtras(11L, 1)), TEL_LOCAL, TEL_CLIENTE);
+
+            assertThat(pedido.getItems().get(0).getExtrasSeleccionados()).isEmpty();
+            assertThat(pedido.getTotal()).isEqualByComparingTo("3000");
+        }
+
+        @Test
+        @DisplayName("H2: al conservar se caen los extras que el local desactivó (no bloquea la modificación)")
+        void conservaSoloHabilitados() {
+            Pedido existente = pedidoExistente(EstadoPedido.PENDIENTE, Modalidad.RETIRAR);
+            existente.getItems().get(0).agregarExtra(cheddar);
+            existente.getItems().get(0).agregarExtra(bacon);
+            when(extraRepository.findExtrasDisponiblesParaProducto(10L)).thenReturn(List.of(bacon));
+
+            Pedido pedido = pedidoService.modificarPedido(50L, dto(itemSinExtras(10L, 1)), TEL_LOCAL, TEL_CLIENTE);
+
+            assertThat(pedido.getItems().get(0).getExtrasSeleccionados())
+                    .extracting(pie -> pie.getExtra().getId())
+                    .containsExactly(101L);
+        }
+
+        @Test
+        @DisplayName("H3: la hora nueva va a hora_programada; hora_pedido (registro) no cambia")
+        void horaVaAProgramada() {
+            org.junit.jupiter.api.Assumptions.assumeTrue(
+                    com.dioburger.config.ZonaHoraria.ahora().toLocalTime().isBefore(LocalTime.of(23, 0)),
+                    "cerca de medianoche no hay una hora 'más tarde hoy' para probar");
+            Pedido existente = pedidoExistente(EstadoPedido.PENDIENTE, Modalidad.RETIRAR);
+            LocalDateTime registro = existente.getHoraPedido();
+            LocalDateTime enUnRato = com.dioburger.config.ZonaHoraria.ahora().plusMinutes(30).withSecond(0).withNano(0);
+            ModificarPedidoDTO conHora = ModificarPedidoDTO.builder().requestId("MOD-H")
+                    .items(List.of(item(10L, 1))).horaPedido(enUnRato.toLocalTime().toString()).build();
+
+            Pedido pedido = pedidoService.modificarPedido(50L, conHora, TEL_LOCAL);
+
+            assertThat(pedido.getHoraProgramada()).isEqualTo(enUnRato);
+            assertThat(pedido.getHoraPedido()).isEqualTo(registro);
+        }
+    }
+
+    // ==================== Hora programada (H3, ADR-017) ====================
+
+    @Nested
+    @DisplayName("Hora programada (solo hoy)")
+    class HoraProgramada {
+
+        PedidoDTO conHora(String hora) {
+            PedidoDTO dto = pedidoDTO(item(10L, 1));
+            dto.setHoraPedido(hora);
+            return dto;
+        }
+
+        @Test
+        @DisplayName("hora_pedido de hoy se guarda como hora programada; hora_pedido es el registro")
+        void seGuarda() {
+            org.junit.jupiter.api.Assumptions.assumeTrue(
+                    com.dioburger.config.ZonaHoraria.ahora().toLocalTime().isBefore(LocalTime.of(23, 0)),
+                    "cerca de medianoche no hay una hora 'más tarde hoy' para probar");
+            LocalDateTime enUnRato = com.dioburger.config.ZonaHoraria.ahora().plusMinutes(45).withSecond(0).withNano(0);
+
+            Pedido pedido = pedidoService.crearPedido(conHora(enUnRato.toLocalTime().toString()), TEL_LOCAL);
+
+            assertThat(pedido.getHoraProgramada()).isEqualTo(enUnRato);
+            assertThat(pedido.getHoraPedido()).isBefore(enUnRato);
+        }
+
+        @Test
+        @DisplayName("Sin hora_pedido no hay hora programada (lo antes posible)")
+        void sinHora() {
+            Pedido pedido = pedidoService.crearPedido(pedidoDTO(item(10L, 1)), TEL_LOCAL);
+            assertThat(pedido.getHoraProgramada()).isNull();
+        }
+
+        @Test
+        @DisplayName("Para mañana → 400 claro y no se guarda nada")
+        void maniana() {
+            String maniana = com.dioburger.config.ZonaHoraria.hoy().plusDays(1) + " 12:00";
+
+            assertThatThrownBy(() -> pedidoService.crearPedido(conHora(maniana), TEL_LOCAL))
+                    .isInstanceOf(com.dioburger.exception.HorarioNoDisponibleException.class)
+                    .hasMessageContaining("solo se toman pedidos programados para hoy");
+            verify(pedidoRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Franja llena → 400 aunque la hora sea válida")
+        void franjaLlena() {
+            org.junit.jupiter.api.Assumptions.assumeTrue(
+                    com.dioburger.config.ZonaHoraria.ahora().toLocalTime().isBefore(LocalTime.of(23, 0)));
+            when(pedidoRepository.countPedidosEnIntervalo(any(), any(), any())).thenReturn(5L);
+            String enUnRato = com.dioburger.config.ZonaHoraria.ahora().plusMinutes(30).toLocalTime()
+                    .withSecond(0).withNano(0).toString();
+
+            assertThatThrownBy(() -> pedidoService.crearPedido(conHora(enUnRato), TEL_LOCAL))
+                    .isInstanceOf(com.dioburger.exception.HorarioNoDisponibleException.class)
+                    .hasMessageContaining("ya está completo");
+        }
     }
 
     // ==================== Cancelar (bot) ====================

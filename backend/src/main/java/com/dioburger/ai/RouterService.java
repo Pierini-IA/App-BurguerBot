@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
  *
  * A diferencia del router de ben-decon (keyword-first + fallback a un modelo
  * "mini"), acá alcanza con keywords: el dominio es acotado (pedidos de una
- * hamburguesería) y no vale la pena un round-trip extra a OpenAI solo para
+ * local gastronómico) y no vale la pena un round-trip extra a OpenAI solo para
  * clasificar.
  *
  * @author Dio Burger Team

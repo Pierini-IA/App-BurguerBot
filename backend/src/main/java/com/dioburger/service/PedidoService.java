@@ -2,6 +2,7 @@ package com.dioburger.service;
 
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
 import com.dioburger.ai.personalizacion.PersonalizacionBotService;
+import com.dioburger.config.ZonaHoraria;
 import com.dioburger.exception.EstadoPedidoInvalidoException;
 import com.dioburger.exception.HorarioNoDisponibleException;
 import com.dioburger.exception.NotFoundException;
@@ -21,9 +22,13 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -91,7 +96,7 @@ public class PedidoService {
      */
     @Transactional
     public Pedido crearPedido(PedidoDTO dto, String telefonoLocal, OrigenPedido origen) {
-        log.info("🍔 Creando pedido con requestId: {} para local: {} (origen: {})",
+        log.info("Creando pedido con requestId: {} para local: {} (origen: {})",
                 dto.getRequestId(), telefonoLocal, origen);
 
         // 1. Verificar idempotencia
@@ -113,9 +118,10 @@ public class PedidoService {
         // 4. Obtener o crear cliente (único por local + teléfono, ADR-015)
         Cliente cliente = obtenerOCrearCliente(dto.getCliente(), local);
 
-        // 5. Validar horario si se especificó
+        // 5. Hora programada: si el cliente lo pidió "para las 21:30" (solo hoy, ADR-017)
+        LocalDateTime horaProgramada = null;
         if (dto.getHoraPedido() != null && !dto.getHoraPedido().isBlank()) {
-            validarHorario(dto.getHoraPedido(), local);
+            horaProgramada = validarHorario(dto.getHoraPedido(), local);
         }
 
         // 6. Crear items del pedido (con extras) y calcular total
@@ -154,6 +160,7 @@ public class PedidoService {
                 .total(total)
                 .direccionEnvio(dto.getDireccionEnvio())
                 .horaPedido(LocalDateTime.now())
+                .horaProgramada(horaProgramada)
                 .requestId(dto.getRequestId())
                 .build();
 
@@ -310,29 +317,25 @@ public class PedidoService {
     }
 
     /**
-     * Valida que el horario solicitado esté disponible.
+     * Valida la hora pedida y la devuelve como fecha y hora programada.
+     * Reglas en {@link HorarioPedidos}: horario de atención (también si cierra después de
+     * medianoche, H4) y solo la jornada de hoy (H3, ADR-017). Después verifica el cupo de la franja.
      *
-     * @param horaPedido Hora solicitada (formato "HH:mm")
+     * @param horaPedido Hora solicitada ("HH:mm", o con fecha)
      * @param local Local donde se hace el pedido
-     * @throws HorarioNoDisponibleException si el horario no está disponible
+     * @return la fecha y hora programada
+     * @throws HorarioNoDisponibleException (400) si está fuera de horario, no es de hoy o la franja está llena
+     * @throws IllegalArgumentException (400) si el formato no es válido
      */
-    private void validarHorario(String horaPedido, Local local) {
+    private LocalDateTime validarHorario(String horaPedido, Local local) {
         ConfiguracionLocal config = local.getConfiguracion();
 
-        // Parsear hora
-        LocalTime hora = LocalTime.parse(horaPedido, TIME_FORMATTER);
-
-        // Verificar que esté dentro del horario de atención
-        if (hora.isBefore(config.getHoraApertura()) || hora.isAfter(config.getHoraCierre())) {
-            throw new HorarioNoDisponibleException(
-                    String.format("El horario %s está fuera del horario de atención (%s - %s)",
-                            horaPedido,
-                            config.getHoraApertura().format(TIME_FORMATTER),
-                            config.getHoraCierre().format(TIME_FORMATTER)));
-        }
+        LocalDateTime programada = HorarioPedidos.resolverHoraProgramada(horaPedido,
+                config.getHoraApertura(), config.getHoraCierre(), ZonaHoraria.ahora());
+        String hora = programada.format(TIME_FORMATTER);
 
         // Verificar cuántos pedidos hay en ese slot
-        LocalDateTime inicioSlot = LocalDateTime.now().with(hora);
+        LocalDateTime inicioSlot = programada;
         LocalDateTime finSlot = inicioSlot.plusMinutes(config.getIntervaloMinutosPedidos());
 
         Long pedidosEnSlot = pedidoRepository.countPedidosEnIntervalo(
@@ -341,8 +344,9 @@ public class PedidoService {
         if (pedidosEnSlot >= config.getMaxPedidosPorIntervalo()) {
             throw new HorarioNoDisponibleException(
                     String.format("El horario %s ya está completo (%d/%d pedidos)",
-                            horaPedido, pedidosEnSlot, config.getMaxPedidosPorIntervalo()));
+                            hora, pedidosEnSlot, config.getMaxPedidosPorIntervalo()));
         }
+        return programada;
     }
 
     /**
@@ -373,6 +377,10 @@ public class PedidoService {
      *                                  al producto o viene repetido (400)
      */
     private PedidoItem construirItem(PedidoItemDTO itemDTO, Producto producto, Local local) {
+        return construirItem(itemDTO.getExtrasIds(), itemDTO, producto, local);
+    }
+
+    private PedidoItem construirItem(List<Long> extrasIds, PedidoItemDTO itemDTO, Producto producto, Local local) {
         PedidoItem item = PedidoItem.builder()
                 .producto(producto)
                 .cantidad(itemDTO.getCantidad())
@@ -381,7 +389,6 @@ public class PedidoService {
                 .observaciones(itemDTO.getObservaciones())
                 .build();
 
-        List<Long> extrasIds = itemDTO.getExtrasIds();
         if (extrasIds == null || extrasIds.isEmpty()) {
             return item;
         }
@@ -517,6 +524,9 @@ public class PedidoService {
         log.info("♻️ Restaurando stock de items anteriores");
         restaurarStockDelPedido(pedido);
 
+        // Extras de los items actuales, por producto y en orden, para conservarlos (H2, ADR-017)
+        ExtrasAnteriores extrasAnteriores = new ExtrasAnteriores(pedido.getItems());
+
         // 4. Validar y crear nuevos items
         List<PedidoItem> nuevosItems = new ArrayList<>();
         BigDecimal nuevoTotal = BigDecimal.ZERO;
@@ -530,7 +540,10 @@ public class PedidoService {
                         "Stock insuficiente para el producto: " + producto.getNombre());
             }
 
-            PedidoItem nuevoItem = construirItem(itemDTO, producto, local);
+            List<Long> extrasIds = itemDTO.getExtrasIds() != null
+                    ? itemDTO.getExtrasIds()
+                    : extrasAnteriores.conservar(producto, extraRepository);
+            PedidoItem nuevoItem = construirItem(extrasIds, itemDTO, producto, local);
             nuevoItem.setPedido(pedido);
             nuevosItems.add(nuevoItem);
             nuevoTotal = nuevoTotal.add(nuevoItem.calcularSubtotal());
@@ -550,13 +563,10 @@ public class PedidoService {
         pedido.getItems().addAll(nuevosItems);
         pedido.setTotal(nuevoTotal);
 
-        // Actualizar otros campos si se proporcionaron
+        // Actualizar otros campos si se proporcionaron. La hora nueva es la programada (ADR-017):
+        // hora_pedido queda como el momento en que se registró el pedido.
         if (dto.getHoraPedido() != null && !dto.getHoraPedido().isBlank()) {
-            validarHorario(dto.getHoraPedido(), local);
-            pedido.setHoraPedido(LocalDateTime.of(
-                    LocalDateTime.now().toLocalDate(),
-                    LocalTime.parse(dto.getHoraPedido(), TIME_FORMATTER)
-            ));
+            pedido.setHoraProgramada(validarHorario(dto.getHoraPedido(), local));
         }
 
         if (dto.getDireccionEnvio() != null) {
@@ -631,7 +641,10 @@ public class PedidoService {
 
         if (anticipacionMinima != null && anticipacionMinima > 0) {
             LocalDateTime ahora = LocalDateTime.now();
-            long minutosAnticipacion = java.time.Duration.between(ahora, pedido.getHoraPedido()).toMinutes();
+            // Un pedido programado se mide contra su hora programada (ADR-017).
+            LocalDateTime referencia = pedido.getHoraProgramada() != null
+                    ? pedido.getHoraProgramada() : pedido.getHoraPedido();
+            long minutosAnticipacion = java.time.Duration.between(ahora, referencia).toMinutes();
 
             if (minutosAnticipacion < anticipacionMinima) {
                 throw new com.dioburger.exception.CancelacionNoPermitidaException(
@@ -699,5 +712,44 @@ public class PedidoService {
                             guardado.getNombre(), guardado.getTelefono());
                     return guardado;
                 });
+    }
+
+    /**
+     * Regla de conservación de extras al modificar (H2, ADR-017): si un ítem nuevo no trae
+     * {@code extras_ids} (null: la clave no vino), se le pasan los extras del primer ítem anterior
+     * <b>del mismo producto</b> que todavía no se usó, en el orden en que estaban. Si no había
+     * ítem de ese producto, va sin extras. {@code []} explícito los quita. De los extras
+     * anteriores se conservan solo los que siguen habilitados para el producto (un extra que el
+     * local desactivó en el medio se cae en silencio en vez de bloquear la modificación).
+     */
+    private static final class ExtrasAnteriores {
+        private final Map<Long, Deque<List<Long>>> porProducto = new HashMap<>();
+
+        ExtrasAnteriores(List<PedidoItem> items) {
+            for (PedidoItem item : items) {
+                if (item.getProducto() == null) {
+                    continue;
+                }
+                List<Long> ids = item.getExtrasSeleccionados().stream()
+                        .map(pie -> pie.getExtra().getId())
+                        .toList();
+                porProducto.computeIfAbsent(item.getProducto().getId(), k -> new ArrayDeque<>()).add(ids);
+            }
+        }
+
+        List<Long> conservar(Producto producto, ExtraRepository extraRepository) {
+            Deque<List<Long>> cola = porProducto.get(producto.getId());
+            if (cola == null || cola.isEmpty()) {
+                return List.of();
+            }
+            List<Long> anteriores = cola.poll();
+            if (anteriores.isEmpty()) {
+                return List.of();
+            }
+            Set<Long> habilitados = new HashSet<>();
+            extraRepository.findExtrasDisponiblesParaProducto(producto.getId())
+                    .forEach(e -> habilitados.add(e.getId()));
+            return anteriores.stream().filter(habilitados::contains).toList();
+        }
     }
 }

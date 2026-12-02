@@ -115,6 +115,14 @@ public class Pedido {
     private LocalDateTime horaPedido;
 
     /**
+     * Para cuándo lo quiere el cliente, si lo pidió "para más tarde" (H3, ADR-017). Solo de la
+     * jornada de hoy; {@code null} = lo antes posible. {@link #horaPedido} sigue siendo el momento
+     * en que se registró el pedido.
+     */
+    @Column(name = "hora_programada")
+    private LocalDateTime horaProgramada;
+
+    /**
      * ID de la petición (idempotencia).
      * Evita duplicación de pedidos en caso de reintentos.
      */

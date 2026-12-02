@@ -235,7 +235,7 @@ class PedidosMenuIntegrationTest {
                 });
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> conStock =
-                (List<Map<String, Object>>) menuService.obtenerHamburguesasConStock(TEL_PALERMO).get("hamburguesas");
+                (List<Map<String, Object>>) menuService.obtenerProductosConStock(TEL_PALERMO).get("productos");
         assertThat(conStock)
                 .filteredOn(m -> coca.getId().equals(m.get("id")))
                 .singleElement()

@@ -404,6 +404,66 @@ class AdminControllerTest {
         verify(productoRepository, times(1)).save(any(Producto.class));
     }
 
+    private org.springframework.test.web.servlet.ResultActions crearConReceta(String recetasJson) throws Exception {
+        when(tenantGuard.resolverLocal(any())).thenReturn(local);
+        return mockMvc.perform(post("/api/admin/productos")
+                .param("telefonoLocal", "+5491187654321")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nombre\":\"Doble cheddar\",\"precio\":6000,\"recetas\":" + recetasJson + "}"));
+    }
+
+    @Test
+    @DisplayName("POST /api/admin/productos - Línea de receta sin ingrediente → 400 (antes se descartaba en silencio)")
+    @WithMockUser(roles = "ADMIN")
+    void testCrearProductoRecetaSinIngrediente() throws Exception {
+        when(ingredienteRepository.findById(1L)).thenReturn(Optional.of(ingrediente));
+
+        crearConReceta("[{\"ingrediente\":{\"id\":1},\"cantidadRequerida\":2},{\"cantidadRequerida\":1}]")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("línea 2")));
+
+        verify(productoRepository, never()).save(any(Producto.class));
+    }
+
+    @Test
+    @DisplayName("POST /api/admin/productos - Ingrediente inexistente en la receta → 400")
+    @WithMockUser(roles = "ADMIN")
+    void testCrearProductoRecetaIngredienteInexistente() throws Exception {
+        when(ingredienteRepository.findById(99L)).thenReturn(Optional.empty());
+
+        crearConReceta("[{\"ingrediente\":{\"id\":99},\"cantidadRequerida\":1}]")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Ingrediente no encontrado")));
+
+        verify(productoRepository, never()).save(any(Producto.class));
+    }
+
+    @Test
+    @DisplayName("POST /api/admin/productos - Ingrediente de otro local en la receta → 400")
+    @WithMockUser(roles = "ADMIN")
+    void testCrearProductoRecetaIngredienteDeOtroLocal() throws Exception {
+        Local otro = Local.builder().id(999L).nombre("Otro").telefono("+5491100000999").build();
+        Ingrediente ajeno = Ingrediente.builder().id(5L).nombre("Ajeno").local(otro).build();
+        when(ingredienteRepository.findById(5L)).thenReturn(Optional.of(ajeno));
+
+        crearConReceta("[{\"ingrediente\":{\"id\":5},\"cantidadRequerida\":1}]")
+                .andExpect(status().isBadRequest());
+
+        verify(productoRepository, never()).save(any(Producto.class));
+    }
+
+    @Test
+    @DisplayName("POST /api/admin/productos - Receta con cantidad 0 → 400")
+    @WithMockUser(roles = "ADMIN")
+    void testCrearProductoRecetaCantidadCero() throws Exception {
+        when(ingredienteRepository.findById(1L)).thenReturn(Optional.of(ingrediente));
+
+        crearConReceta("[{\"ingrediente\":{\"id\":1},\"cantidadRequerida\":0}]")
+                .andExpect(status().isBadRequest());
+
+        verify(productoRepository, never()).save(any(Producto.class));
+    }
+
     @Test
     @DisplayName("PUT /api/admin/productos/{id} - Reemplaza la receta existente")
     @WithMockUser(roles = "ADMIN")

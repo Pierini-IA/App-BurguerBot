@@ -399,60 +399,70 @@ public class BotController {
     }
 
     /**
-     * Obtiene las hamburguesas disponibles según el stock actual de ingredientes.
-     * Este endpoint es consumido por el bot para mostrar SOLO las hamburguesas
-     * que se pueden preparar en este momento, con la cantidad máxima disponible.
+     * Productos del local con la cantidad que se puede preparar según el stock, el precio vigente
+     * y sus extras habilitados (ADR-017, H1).
      *
-     * Endpoint: GET /api/bot/hamburguesas-disponibles/{telefonoLocal}
+     * Endpoint: GET /api/bot/productos-disponibles/{telefonoLocal}
      *
      * @param telefonoLocal Teléfono único del local (Multi-Tenant ID)
-     * @return Lista de hamburguesas con nombre, descripción, precio y cantidad disponible
+     * @return productos con nombre, descripción, precio, cantidad disponible y extras
      *
-     * @apiNote Ejemplo de uso:
-     * GET /api/bot/hamburguesas-disponibles/+5491187654321
-     *
-     * Response:
+     * @apiNote Ejemplo de respuesta:
+     * <pre>
      * {
-     *   "local": {
-     *     "nombre": "Dio Burger Palermo",
-     *     "telefono": "+5491187654321"
-     *   },
-     *   "hamburguesas": [
+     *   "local": { "nombre": "Dio Burger Palermo", "telefono": "+5491187654321" },
+     *   "productos": [
      *     {
-     *       "id": 1,
-     *       "nombre": "Clásica",
-     *       "descripcion": "Burger simple con doble cheddar...",
-     *       "precio": 9500.0,
-     *       "cantidadDisponible": 22
-     *     },
-     *     {
-     *       "id": 6,
-     *       "nombre": "BBQ",
-     *       "descripcion": "Burger con panceta...",
-     *       "precio": 11500.0,
-     *       "cantidadDisponible": 0
+     *       "id": 1, "nombre": "Clásica", "descripcion": "...",
+     *       "precioBase": 9500.0, "precioActual": 9500.0, "enPromocion": false,
+     *       "cantidadDisponible": 22,
+     *       "extras": [ { "id": 3, "nombre": "Bacon", "precio": 1200.0, "obligatorio": false } ]
      *     }
      *   ],
-     *   "totalHamburguesas": 10,
-     *   "hamburguesasConStock": 9,
-     *   "hamburguesasAgotadas": 1
+     *   "totalProductos": 10,
+     *   "productosConStock": 9,
+     *   "productosAgotados": 1
      * }
+     * </pre>
      */
+    @GetMapping("/productos-disponibles/{telefonoLocal}")
+    @RequiresFeature(Feature.BOT_WHATSAPP)
+    public ResponseEntity<java.util.Map<String, Object>> obtenerProductosDisponibles(
+            @PathVariable String telefonoLocal) {
+
+        log.info("Bot consulta productos disponibles para local: {}", telefonoLocal);
+        var response = menuService.obtenerProductosConStock(telefonoLocal);
+        log.info("✅ {} productos con stock de {} totales",
+                response.get("productosConStock"), response.get("totalProductos"));
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Alias viejo de {@link #obtenerProductosDisponibles(String)}, con las claves de antes
+     * ({@code hamburguesas}, {@code totalHamburguesas}, {@code hamburguesasConStock},
+     * {@code hamburguesasAgotadas}) para no romper integraciones existentes.
+     *
+     * @deprecated usar {@code GET /api/bot/productos-disponibles/{telefonoLocal}} (ADR-017).
+     */
+    @Deprecated
+    @io.swagger.v3.oas.annotations.Operation(deprecated = true,
+            summary = "Alias deprecado de /api/bot/productos-disponibles")
     @GetMapping("/hamburguesas-disponibles/{telefonoLocal}")
     @RequiresFeature(Feature.BOT_WHATSAPP)
     public ResponseEntity<java.util.Map<String, Object>> obtenerHamburguesasDisponibles(
             @PathVariable String telefonoLocal) {
 
-        log.info("🍔 Bot consulta hamburguesas disponibles para local: {}", telefonoLocal);
-
-
-        var response = menuService.obtenerHamburguesasConStock(telefonoLocal);
-
-        log.info("✅ {} hamburguesas disponibles de {} totales", 
-                response.get("hamburguesasConStock"), 
-                response.get("totalHamburguesas"));
-
-        return ResponseEntity.ok(response);
+        log.warn("Uso del endpoint deprecado /api/bot/hamburguesas-disponibles (local {})", telefonoLocal);
+        var nuevo = menuService.obtenerProductosConStock(telefonoLocal);
+        var viejo = new java.util.LinkedHashMap<String, Object>();
+        viejo.put("local", nuevo.get("local"));
+        viejo.put("hamburguesas", nuevo.get("productos"));
+        viejo.put("totalHamburguesas", nuevo.get("totalProductos"));
+        viejo.put("hamburguesasConStock", nuevo.get("productosConStock"));
+        viejo.put("hamburguesasAgotadas", nuevo.get("productosAgotados"));
+        return ResponseEntity.ok()
+                .header("Deprecation", "true")
+                .body(viejo);
     }
 
     /**

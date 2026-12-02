@@ -10,6 +10,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -84,6 +86,24 @@ class PlanGatingTest {
     void bot_menu_estandar_ok() throws Exception {
         mvc.perform(get("/api/bot/menu/" + TEL_PALERMO).header("X-Bot-Api-Key", BOT_KEY))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("ADR-017: /api/bot/productos-disponibles (genérico) y el alias deprecado con las claves viejas")
+    void bot_productosDisponibles_yAliasDeprecado() throws Exception {
+        mvc.perform(get("/api/bot/productos-disponibles/" + TEL_PALERMO).header("X-Bot-Api-Key", BOT_KEY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.productos").isArray())
+                .andExpect(jsonPath("$.totalProductos").exists())
+                .andExpect(jsonPath("$.hamburguesas").doesNotExist());
+        mvc.perform(get("/api/bot/hamburguesas-disponibles/" + TEL_PALERMO).header("X-Bot-Api-Key", BOT_KEY))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Deprecation", "true"))
+                .andExpect(jsonPath("$.hamburguesas").isArray())
+                .andExpect(jsonPath("$.totalHamburguesas").exists());
+        // Mismo gating que antes: plan BÁSICO → 402 en los dos
+        mvc.perform(get("/api/bot/productos-disponibles/" + TEL_CENTRO).header("X-Bot-Api-Key", BOT_KEY))
+                .andExpect(status().isPaymentRequired());
     }
 
     @Test

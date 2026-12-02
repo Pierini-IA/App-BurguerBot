@@ -25,7 +25,7 @@ import java.util.Map;
 public class GeminiImageAnalysisService {
 
     private static final String PROMPT = """
-            Esta imagen fue enviada por un cliente al WhatsApp de una hamburguesería para hacer un pedido.
+            Esta imagen fue enviada por un cliente al chat de un local gastronómico (WhatsApp, Instagram o Messenger) para hacer un pedido.
             Puede ser una foto de una nota escrita a mano, una captura de un chat, o una foto del menú con marcas.
             Describí en texto plano y en español qué productos y cantidades pidió el cliente, con la mayor precisión posible.
             Si hay alguna aclaración (sin cebolla, para retirar, etc.) inclínala también.

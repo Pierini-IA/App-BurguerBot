@@ -163,7 +163,7 @@ cors:
 info:
   app:
     name: Dio Burger API
-    description: Sistema de gestión de hamburguesería
+    description: Sistema de gestión para locales gastronómicos (Platto)
     version: 1.4.0
     encoding: UTF-8
     java:

@@ -44,9 +44,9 @@ public class RootController {
     @Operation(
         summary = "Información de la aplicación",
         description = """
-            **Bienvenido a Dio Burger API** 🍔
+            **Bienvenido a la API de Platto**
             
-            Sistema completo de gestión para hamburgueserías con arquitectura multi-tenancy.
+            Sistema completo de gestión para locales gastronómicos (Platto) con arquitectura multi-tenancy.
             
             Esta API permite:
             - Gestionar múltiples locales desde una única instancia
@@ -72,7 +72,7 @@ public class RootController {
                             {
                               "application": "Dio Burger API",
                               "version": "1.0.0",
-                              "description": "Sistema de gestión para hamburgueserías con multi-tenancy",
+                              "description": "Sistema de gestión para locales gastronómicos con multi-tenancy",
                               "timestamp": "2025-10-22T10:30:00",
                               "features": [
                                 "Multi-tenancy por teléfono de local",
@@ -123,7 +123,7 @@ public class RootController {
         // Información básica
         info.put("application", appName);
         info.put("version", appVersion);
-        info.put("description", "Sistema de gestión para hamburgueserías con multi-tenancy");
+        info.put("description", "Sistema de gestión para locales gastronómicos con multi-tenancy");
         info.put("timestamp", LocalDateTime.now());
         
         // Características principales
