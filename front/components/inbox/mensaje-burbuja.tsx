@@ -21,7 +21,7 @@ export function MensajeBurbuja({
   if (mensaje.autor === "SISTEMA") {
     return (
       <li className="flex justify-center" data-testid="mensaje" data-autor="SISTEMA">
-        <p className="inline-flex max-w-[90%] items-start gap-1.5 rounded-full border border-border bg-muted/60 px-3 py-1 text-xs text-muted-foreground">
+        <p className="inline-flex max-w-[90%] items-start gap-1.5 rounded-sm border border-border bg-muted/60 px-3 py-1 text-xs text-muted-foreground">
           <Info className="mt-px size-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
           <span>
             <span className="sr-only">Aviso del sistema: </span>

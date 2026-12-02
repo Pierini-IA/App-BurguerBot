@@ -57,6 +57,35 @@ test.describe("Landing — hero", () => {
     await context.close();
   });
 
+  test("con 'reducir movimiento' todo queda quieto y legible (sin sección fijada)", async ({ browser }) => {
+    const context = await browser.newContext({ reducedMotion: "reduce" });
+    const page = await context.newPage();
+    await page.goto("/");
+    await expect(page.getByText("Pizzería de ejemplo")).toBeVisible();
+    // Los cuatro pasos se ven apilados, cada uno con su título.
+    await expect(page.locator("#como-funciona")).not.toHaveAttribute("data-pin", "on");
+    await expect(page.getByRole("heading", { level: 3, name: /El bot arma el pedido/ })).toBeVisible();
+    // Los carruseles no rotan solos: no hay botón de pausa.
+    await expect(page.getByRole("button", { name: "Pausar la rotación" })).toHaveCount(0);
+    await context.close();
+  });
+
+  test("carruseles: flechas, puntos, teclado y pausa", async ({ page }) => {
+    await page.goto("/");
+    const rubros = page.getByRole("region", { name: "Rubros gastronómicos" });
+    await rubros.scrollIntoViewIfNeeded();
+    const pausa = rubros.getByRole("button", { name: "Pausar la rotación" });
+    await pausa.click();
+    await expect(rubros.getByRole("button", { name: "Reanudar la rotación" })).toBeVisible();
+    await rubros.getByRole("button", { name: "Ver Cafés" }).click();
+    await expect(rubros.getByRole("button", { name: "Ver Cafés" })).toHaveAttribute("aria-current", "true");
+    await rubros.getByRole("button", { name: "Siguiente" }).click();
+    await expect(rubros.getByRole("button", { name: "Ver Pizzerías" })).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("ArrowLeft");
+    await expect(rubros.getByRole("button", { name: "Ver Cafés" })).toHaveAttribute("aria-current", "true");
+    await expect(rubros.getByRole("group", { name: "1 de 8: Cafés" })).toHaveAttribute("data-active", "true");
+  });
+
   test("metadata multicanal para buscadores y redes", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle(/WhatsApp, Instagram y Messenger/);

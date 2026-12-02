@@ -657,7 +657,7 @@ function Segmentado<T extends string>({
             {o.count !== undefined ? (
               <span
                 className={cn(
-                  "min-w-5 rounded-full px-1.5 text-xs tabular-nums",
+                  "min-w-5 rounded-sm px-1.5 text-xs tabular-nums",
                   activo ? "bg-primary-foreground/15" : "bg-background text-foreground"
                 )}
               >

@@ -52,7 +52,8 @@
   --chart-4: oklch(0.45 0.03 80);
   --chart-5: oklch(0.88 0.08 88);
 
-  --radius: 0.5rem;
+  /* Esquinas casi rectas en todo el producto (2–6 px): estética técnica, no "pastilla". */
+  --radius: 0.25rem;
 
   --sidebar: oklch(0.17 0.01 80);
   --sidebar-foreground: oklch(0.97 0.006 85);
@@ -62,6 +63,18 @@
   --sidebar-accent-foreground: oklch(0.97 0.006 85);
   --sidebar-border: oklch(0.28 0.012 80);
   --sidebar-ring: oklch(0.8 0.15 85);
+
+  /* Landing (`lp-*`): papel claro con líneas finas; en oscuro, carbón. El dorado es solo acento. */
+  --lp-bg: oklch(0.985 0.003 85);
+  --lp-panel: oklch(1 0 0);
+  --lp-raise: oklch(0.965 0.005 85);
+  --lp-line: oklch(0.89 0.007 85);
+  --lp-line-strong: oklch(0.8 0.01 85);
+  --lp-fg: oklch(0.17 0.01 80);
+  --lp-muted: oklch(0.46 0.008 80);
+  --lp-gold: oklch(0.8 0.15 85);
+  --lp-gold-ink: oklch(0.5 0.115 80);
+  --lp-on-gold: oklch(0.17 0.01 80);
 }
 
 .dark {
@@ -112,12 +125,35 @@
   --sidebar-accent-foreground: oklch(0.97 0.006 85);
   --sidebar-border: oklch(0.25 0.015 80);
   --sidebar-ring: oklch(0.84 0.15 85);
+
+  --lp-bg: oklch(0.155 0.006 80);
+  --lp-panel: oklch(0.185 0.008 80);
+  --lp-raise: oklch(0.215 0.009 80);
+  --lp-line: oklch(0.275 0.01 80);
+  --lp-line-strong: oklch(0.36 0.012 80);
+  --lp-fg: oklch(0.96 0.005 85);
+  --lp-muted: oklch(0.72 0.006 85);
+  --lp-gold: oklch(0.84 0.15 85);
+  --lp-gold-ink: oklch(0.84 0.15 85);
+  --lp-on-gold: oklch(0.17 0.01 80);
 }
 
 @theme inline {
   --font-sans: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
   --font-condensed: var(--font-barlow-condensed), ui-sans-serif, sans-serif;
+  --font-display: var(--font-schibsted), ui-sans-serif, system-ui, sans-serif;
+
+  --color-lp-bg: var(--lp-bg);
+  --color-lp-panel: var(--lp-panel);
+  --color-lp-raise: var(--lp-raise);
+  --color-lp-line: var(--lp-line);
+  --color-lp-line-strong: var(--lp-line-strong);
+  --color-lp-fg: var(--lp-fg);
+  --color-lp-muted: var(--lp-muted);
+  --color-lp-gold: var(--lp-gold);
+  --color-lp-gold-ink: var(--lp-gold-ink);
+  --color-lp-on-gold: var(--lp-on-gold);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -156,13 +192,15 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  /* Escala comprimida: ningún contenedor pasa de 6 px. Los círculos (avatares, puntos de estado,
+     switches) usan `rounded-full` a propósito. */
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: calc(var(--radius) - 1px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 16px);
-  --radius-4xl: calc(var(--radius) + 24px);
+  --radius-xl: calc(var(--radius) + 1px);
+  --radius-2xl: calc(var(--radius) + 2px);
+  --radius-3xl: calc(var(--radius) + 2px);
+  --radius-4xl: calc(var(--radius) + 2px);
 }
 
 @layer base {
@@ -190,6 +228,83 @@
   }
   :where(button:disabled, select:disabled, input:disabled, [aria-disabled="true"], [data-disabled]) {
     cursor: not-allowed;
+  }
+}
+
+/*
+ * Landing: mini animaciones de las tarjetas de los carruseles. Arrancan cuando la tarjeta pasa
+ * a ser la activa (`data-active="true"`). Solo transform/opacity; con "reducir movimiento" no
+ * corren y todo queda en su estado final.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  [data-active="true"] .lp-in {
+    animation: lp-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--i, 0) * 260ms + 200ms);
+  }
+  [data-active="true"] .lp-grow-y {
+    transform-origin: bottom;
+    animation: lp-grow-y 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--i, 0) * 120ms + 200ms);
+  }
+  [data-active="true"] .lp-grow-x {
+    transform-origin: left;
+    animation: lp-grow-x 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--i, 0) * 200ms + 200ms);
+  }
+  [data-active="true"] .lp-drain {
+    transform-origin: left;
+    animation: lp-drain 2.2s cubic-bezier(0.5, 0, 0.3, 1) 0.3s both;
+  }
+  [data-active="true"] .lp-slide {
+    animation: lp-slide 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--i, 0) * 260ms + 300ms);
+  }
+  .lp-typing > span {
+    animation: lp-dot 1.2s ease-in-out infinite;
+  }
+  .lp-typing > span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .lp-typing > span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+
+/* Sin opacidad: el texto entra recortado y nunca pasa por un contraste intermedio. */
+@keyframes lp-in {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(6px);
+  }
+}
+@keyframes lp-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes lp-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes lp-drain {
+  from {
+    transform: scaleX(1);
+  }
+}
+@keyframes lp-slide {
+  from {
+    transform: translateY(-110%);
+  }
+}
+@keyframes lp-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
   }
 }
 

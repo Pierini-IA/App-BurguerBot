@@ -115,7 +115,7 @@ export function AccionCard({ accion }: { accion: AccionSimulada }) {
         <p className="font-medium text-foreground">
           {d.titulo}
           {accion.simulada ? (
-            <span className="ml-1.5 inline-flex items-center rounded-full border border-border bg-muted px-1.5 py-px align-middle text-[10px] font-semibold uppercase tracking-wide text-foreground">
+            <span className="ml-1.5 inline-flex items-center rounded-sm border border-border bg-muted px-1.5 py-px align-middle text-[10px] font-semibold uppercase tracking-wide text-foreground">
               <span className="sr-only"> — </span>simulado
             </span>
           ) : null}

@@ -34,7 +34,7 @@ export function SectionHeader({
             <p className="text-[11px] font-semibold uppercase tracking-[.16em] text-brand-ink">{eyebrow}</p>
           </div>
           <h1 className="mt-4 break-words text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">{title}</h1>
-          <div aria-hidden="true" className="mt-3 h-[3px] w-9 rounded-full bg-primary" />
+          <div aria-hidden="true" className="mt-3 h-[3px] w-9 bg-primary" />
           {description ? <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{description}</p> : null}
         </div>
         {actions ? <div className="flex shrink-0 flex-wrap gap-2 sm:pb-1">{actions}</div> : null}

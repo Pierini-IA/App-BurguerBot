@@ -134,7 +134,7 @@ export function AppShell({ children, sections, area, account, onLogout }: AppShe
                 {item.badge && !compact ? (
                   <span
                     className={cn(
-                      "ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-semibold tracking-wide",
+                      "ml-auto rounded-sm px-1.5 py-0.5 text-[10px] font-semibold tracking-wide",
                       active ? "bg-sidebar-primary-foreground/15" : "bg-sidebar-accent text-frame-muted"
                     )}
                   >
@@ -232,7 +232,7 @@ export function AppShell({ children, sections, area, account, onLogout }: AppShe
           onClick={() => writeCollapsed(!collapsed)}
           aria-label={collapsed ? "Expandir menú" : "Contraer menú"}
           aria-expanded={!collapsed}
-          className="absolute right-0 top-1/2 z-30 grid size-6 -translate-y-1/2 translate-x-1/2 place-items-center rounded-full border border-sidebar-border bg-sidebar text-frame-muted shadow-md transition hover:bg-sidebar-primary hover:text-sidebar-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
+          className="absolute right-0 top-1/2 z-30 grid size-6 -translate-y-1/2 translate-x-1/2 place-items-center rounded-sm border border-sidebar-border bg-sidebar text-frame-muted shadow-md transition hover:bg-sidebar-primary hover:text-sidebar-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
         >
           {collapsed ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
         </button>
