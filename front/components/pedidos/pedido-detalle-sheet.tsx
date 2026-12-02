@@ -23,6 +23,7 @@ import { transicionesAdmin, type TransicionAdmin } from "@/lib/pedidos/transicio
 import { estaSalteada, faseDe, nombreCanal, nombreEstado } from "@/lib/pedidos/flujo";
 import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
 import { cn } from "@/lib/utils";
+import { telefonoVisible } from "@/lib/pedidos/nuevo-pedido";
 
 const ETIQUETA_MEDIO_PAGO: Record<MedioPago, string> = {
   [MedioPago.EFECTIVO]: "Efectivo",
@@ -144,7 +145,7 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
               {pedido.cliente?.nombre ? (
                 <p className="font-medium">
                   {pedido.cliente.nombre}
-                  {pedido.cliente.telefono ? (
+                  {telefonoVisible(pedido.cliente.telefono) ? (
                     <span className="font-normal text-muted-foreground"> · {pedido.cliente.telefono}</span>
                   ) : null}
                 </p>

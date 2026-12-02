@@ -24,6 +24,7 @@ import {
   ChevronRight,
   ClipboardList,
   Eye,
+  Plus,
   MessageCircle,
   RefreshCw,
   Search,
@@ -37,6 +38,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { TableRowsSkeleton } from "@/components/skeletons/view-skeletons";
 import { EstadoPedidoBadge } from "@/components/pedidos/estado-pedido-badge";
 import { PedidoDetalleSheet } from "@/components/pedidos/pedido-detalle-sheet";
+import { NuevoPedidoDialog } from "@/components/pedidos/nuevo-pedido-dialog";
 import { pedidosApi } from "@/lib/api/pedidos";
 import { cocinaApi } from "@/lib/api/cocina";
 import { getErrorMessage } from "@/lib/api/axios";
@@ -127,6 +129,7 @@ export default function PedidosPage() {
   const { telefonoLocal } = useLocal();
 
   const [preset, setPreset] = useState<RangoPreset>("HOY");
+  const [nuevoPedido, setNuevoPedido] = useState(false);
   const [desde, setDesde] = useState(() => rangoDe("HOY").desde);
   const [hasta, setHasta] = useState(() => rangoDe("HOY").hasta);
 
@@ -362,11 +365,26 @@ export default function PedidosPage() {
         title="Pedidos"
         description="Historial y seguimiento de los pedidos del local. Tocá un pedido para ver el detalle y cambiar su estado."
         actions={
-          <Button variant="outline" onClick={() => void cargar()} disabled={cargando} aria-label="Actualizar pedidos">
-            <RefreshCw className={cn(cargando && "animate-spin motion-reduce:animate-none")} aria-hidden="true" />
-            Actualizar
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => void cargar()} disabled={cargando} aria-label="Actualizar pedidos">
+              <RefreshCw className={cn(cargando && "animate-spin motion-reduce:animate-none")} aria-hidden="true" />
+              Actualizar
+            </Button>
+            <Button onClick={() => setNuevoPedido(true)}>
+              <Plus aria-hidden="true" />
+              Nuevo pedido
+            </Button>
+          </>
         }
+      />
+
+      <NuevoPedidoDialog
+        open={nuevoPedido}
+        onOpenChange={setNuevoPedido}
+        telefonoLocal={telefonoLocal}
+        onCreado={(p) => {
+          if (rangoIncluyeHoy) upsert(p);
+        }}
       />
 
       {/* Período */}

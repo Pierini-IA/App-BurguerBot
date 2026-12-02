@@ -2,7 +2,7 @@ import { CarruselFunciones, CarruselRubros } from "./tarjetas";
 import { Encabezado, Seccion } from "./ui";
 
 const tambien = [
-  ["Mostrador y comandas", "Pedidos del salón o para llevar, con la comanda impresa desde el panel."],
+  ["Mostrador y comandas", "Cargá pedidos para retirar o con delivery desde el mostrador, con la comanda impresa desde el panel."],
   ["Menú, extras y promos", "Promos por día y horario: la vigente se cobra al precio de promo."],
   ["Un usuario para cada rol", "Administración, mostrador y cocina ven solo lo que les toca."],
 ] as const;

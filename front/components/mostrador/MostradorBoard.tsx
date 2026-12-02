@@ -12,6 +12,9 @@ import { TableroOperativo } from "@/components/operativo/TableroOperativo";
 import { columnasMostrador } from "@/lib/cocina/columnas";
 import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
 import { ConfirmarCancelacion } from "@/components/operativo/ConfirmarCancelacion";
+import { NuevoPedidoDialog } from "@/components/pedidos/nuevo-pedido-dialog";
+import { Rol } from "@/types/usuario";
+import { Plus } from "lucide-react";
 import { TicketComanda } from "./TicketComanda";
 
 /**
@@ -26,6 +29,9 @@ export function MostradorBoard() {
   const [imprimir, setImprimir] = useState<{ pedido: Pedido; reimpresion: boolean } | null>(null);
   const [aCancelar, setACancelar] = useState<{ pedido: Pedido; accion: AccionPedido } | null>(null);
   const yaImpresos = useRef<Set<number>>(new Set());
+  const [nuevoPedido, setNuevoPedido] = useState(false);
+  // COCINA ve el mostrador en solo lectura: cargar pedidos es de MOSTRADOR y ADMIN.
+  const puedeCargar = user?.rol === Rol.MOSTRADOR || user?.rol === Rol.ADMIN || user?.rol === Rol.SUPERADMIN;
 
   const { pedidos, cargando, error, conectado, procesando, recien, cargar, ejecutar } = usePedidosEnVivo({
     telefonoLocal,
@@ -63,6 +69,18 @@ export function MostradorBoard() {
           { numero: String(listos), etiqueta: "listos" },
           { numero: String(enCamino), etiqueta: "en camino" },
         ]}
+        acciones={
+          puedeCargar ? (
+            <button
+              type="button"
+              onClick={() => setNuevoPedido(true)}
+              className="mr-2 inline-flex h-14 items-center gap-2 rounded-md bg-primary px-4 font-medium text-primary-foreground transition-colors hover:bg-primary/85 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/50 [&_svg]:size-5"
+            >
+              <Plus aria-hidden="true" />
+              Nuevo pedido
+            </button>
+          ) : null
+        }
       />
       {!conectado && !cargando && <AvisoSinConexion />}
 
@@ -91,6 +109,10 @@ export function MostradorBoard() {
           setACancelar(null);
         }}
       />
+
+      {puedeCargar && (
+        <NuevoPedidoDialog open={nuevoPedido} onOpenChange={setNuevoPedido} telefonoLocal={telefonoLocal} />
+      )}
 
       {/* Comanda oculta en pantalla (0 de alto). Al imprimir, `.comanda-print` de globals.css la muestra. */}
       {imprimir && (
