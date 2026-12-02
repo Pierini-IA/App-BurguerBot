@@ -1,6 +1,7 @@
 package com.dioburger.security;
 
 import com.dioburger.model.entity.Local;
+import com.dioburger.model.enums.Rol;
 import com.dioburger.repository.LocalRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,7 +27,9 @@ import java.security.Principal;
  *   <li><b>CONNECT</b>: exige el header nativo {@code Authorization: Bearer <jwt>}. Se valida con
  *       {@link JwtTokenProvider} y se carga el {@link UsuarioPrincipal}, que queda como usuario de
  *       la sesión WebSocket. Sin token o inválido → ERROR y se cierra la conexión.</li>
- *   <li><b>SUBSCRIBE</b>: solo a {@code /topic/pedidos/{telefonoLocal}[/...]}. Un usuario de local
+ *   <li><b>SUBSCRIBE</b>: solo a {@code /topic/pedidos/{telefonoLocal}[/...]} y, para ADMIN y
+ *       SUPERADMIN, a {@code /topic/inbox/{telefonoLocal}} (ADR-013: lleva texto de los clientes,
+ *       MOSTRADOR y COCINA no lo ven). Un usuario de local
  *       únicamente a los topics de SU local; SUPERADMIN a cualquiera. Comodines de Ant
  *       ({@code *}, {@code ?}, {@code {}}) se rechazan para roles de local: el broker simple los
  *       interpreta como patrones y permitirían escuchar varios locales.</li>
@@ -42,6 +45,7 @@ import java.security.Principal;
 public class StompAuthChannelInterceptor implements ChannelInterceptor {
 
     static final String PREFIJO_PEDIDOS = "/topic/pedidos/";
+    static final String PREFIJO_INBOX = "/topic/inbox/";
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserDetailsService userDetailsService;
@@ -100,7 +104,16 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
 
     /** Package-private para poder testearlo sin levantar el broker. */
     void autorizarSuscripcion(UsuarioPrincipal usuario, String destino) {
-        if (destino == null || !destino.startsWith(PREFIJO_PEDIDOS)) {
+        String prefijo;
+        if (destino != null && destino.startsWith(PREFIJO_PEDIDOS)) {
+            prefijo = PREFIJO_PEDIDOS;
+        } else if (destino != null && destino.startsWith(PREFIJO_INBOX)) {
+            // El inbox muestra conversaciones con clientes: solo ADMIN o SUPERADMIN (ADR-013).
+            if (usuario.rol() != Rol.ROLE_ADMIN && !usuario.esSuperadmin()) {
+                throw new MessageDeliveryException("El inbox es solo para administradores");
+            }
+            prefijo = PREFIJO_INBOX;
+        } else {
             throw new MessageDeliveryException("Destino no permitido: " + destino);
         }
         if (usuario.esSuperadmin()) {
@@ -110,7 +123,7 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
         if (destino.matches(".*[*?{}].*") || destino.contains("..")) {
             throw new MessageDeliveryException("Destino no permitido: " + destino);
         }
-        String resto = destino.substring(PREFIJO_PEDIDOS.length());
+        String resto = destino.substring(prefijo.length());
         int barra = resto.indexOf('/');
         String telefono = barra >= 0 ? resto.substring(0, barra) : resto;
 

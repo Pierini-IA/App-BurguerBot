@@ -6,6 +6,7 @@ import {
   Carrot,
   ChefHat,
   CirclePlus,
+  Inbox,
   ConciergeBell,
   LayoutDashboard,
   ReceiptText,
@@ -32,6 +33,7 @@ const adminSections: { label: string; items: AdminNavItem[] }[] = [
     items: [
       { name: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
       { name: "Pedidos", href: "/admin/pedidos", icon: ReceiptText },
+      { name: "Inbox", href: "/admin/inbox", icon: Inbox, requiredFeature: "BOT_WHATSAPP" },
       { name: "Panel de cocina", href: "/cocina", icon: ChefHat },
       { name: "Mostrador", href: "/mostrador", icon: ConciergeBell },
     ],

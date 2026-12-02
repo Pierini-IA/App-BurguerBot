@@ -161,6 +161,16 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Conversación del inbox en un estado que no admite la operación (ADR-013): responder
+     * sin haberla tomado o tomar una que atiende otra persona.
+     */
+    @ExceptionHandler(EstadoConversacionInvalidoException.class)
+    public ResponseEntity<ErrorResponse> handleEstadoConversacionInvalido(EstadoConversacionInvalidoException ex) {
+        log.warn("⚠️ Estado de conversación inválido: {}", ex.getMessage());
+        return error(HttpStatus.CONFLICT, "Estado De Conversación Inválido", ex.getMessage());
+    }
+
+    /**
      * Transición válida pero el rol no tiene permiso para ejecutarla (ADR-007).
      */
     @ExceptionHandler(TransicionNoPermitidaException.class)

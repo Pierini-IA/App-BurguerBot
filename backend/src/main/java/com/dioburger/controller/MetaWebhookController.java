@@ -13,6 +13,8 @@ import com.dioburger.channels.PostContext;
 import com.dioburger.exception.FeatureNotAvailableException;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.exception.PlanInactivoException;
+import com.dioburger.inbox.EstadoConversacion;
+import com.dioburger.inbox.InboxService;
 import com.dioburger.model.entity.ConfiguracionLocal;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.enums.Feature;
@@ -63,6 +65,7 @@ public class MetaWebhookController {
     private final MetaSignatureVerifier signatureVerifier;
     private final MensajesProcesados mensajesProcesados;
     private final ObjectMapper objectMapper;
+    private final InboxService inboxService;
 
     @Value("${app.meta.webhook-verify-token:}")
     private String verifyToken;
@@ -84,7 +87,8 @@ public class MetaWebhookController {
             @Qualifier("metaTaskExecutor") Executor metaTaskExecutor,
             MetaSignatureVerifier signatureVerifier,
             MensajesProcesados mensajesProcesados,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            InboxService inboxService) {
         this.localService = localService;
         this.channelRegistry = channelRegistry;
         this.agentEngineService = agentEngineService;
@@ -95,6 +99,7 @@ public class MetaWebhookController {
         this.signatureVerifier = signatureVerifier;
         this.mensajesProcesados = mensajesProcesados;
         this.objectMapper = objectMapper;
+        this.inboxService = inboxService;
     }
 
     /**
@@ -160,11 +165,6 @@ public class MetaWebhookController {
             return ResponseEntity.ok().build();
         }
 
-        if (local.getConfiguracion() != null && Boolean.FALSE.equals(local.getConfiguracion().getBotActivo())) {
-            log.info("⏸️ Bot pausado en local {}: evento de {} recibido sin responder", telefonoLocal, channelName);
-            return ResponseEntity.ok().build();
-        }
-
         ChannelAdapter adapter = channelRegistry.getAdapter(channelName);
         NormalizedMessage normalized = adapter.parse(payload);
 
@@ -175,6 +175,21 @@ public class MetaWebhookController {
 
         if (!mensajesProcesados.primeraVez(channelName.name(), normalized.externalMessageId())) {
             log.info("↩️ Evento de Meta repetido, se ignora (canal={}, id={})", channelName, normalized.externalMessageId());
+            return ResponseEntity.ok().build();
+        }
+
+        // Inbox (ADR-013): el mensaje se guarda siempre, aunque el bot esté pausado o la
+        // conversación la atienda una persona; así el panel la ve igual.
+        EstadoConversacion estado = registrarEnInbox(local, normalized);
+
+        if (local.getConfiguracion() != null && Boolean.FALSE.equals(local.getConfiguracion().getBotActivo())) {
+            log.info("⏸️ Bot pausado en local {}: evento de {} recibido sin responder", telefonoLocal, channelName);
+            return ResponseEntity.ok().build();
+        }
+
+        if (estado == EstadoConversacion.HUMANO) {
+            log.info("🙋 Conversación de {} atendida por una persona en local {}: el bot no responde",
+                    channelName, telefonoLocal);
             return ResponseEntity.ok().build();
         }
 
@@ -197,10 +212,24 @@ public class MetaWebhookController {
 
     private void responder(ChannelAdapter adapter, Local local, NormalizedMessage message, boolean commentMode) {
         try {
+            // Entre que llegó el mensaje y ahora (buffer de WhatsApp, cola de comentarios)
+            // alguien pudo haber tomado la conversación desde el panel.
+            if (enManoHumana(local, message)) {
+                log.info("🙋 Conversación tomada por una persona antes de responder: el bot no contesta");
+                return;
+            }
             NormalizedMessage enriquecido = commentMode ? message : enriquecerConDescripcionDeImagen(message, local);
             String respuesta = agentEngineService.processMessage(enriquecido, local, commentMode);
+            if (respuesta == null || respuesta.isBlank()) {
+                return;
+            }
+            if (enManoHumana(local, message)) {
+                log.info("🙋 Conversación tomada mientras el bot pensaba: se descarta su respuesta");
+                return;
+            }
             String destinatario = commentMode ? message.externalMessageId() : message.senderId();
             adapter.send(destinatario, respuesta, local.getConfiguracion());
+            registrarRespuestaEnInbox(local, message, respuesta);
         } catch (Exception e) {
             log.error("❌ Error procesando mensaje de {} para local {}: {}",
                     message.channel(), local.getTelefono(), e.getMessage(), e);
@@ -240,6 +269,37 @@ public class MetaWebhookController {
 
         String textoFinal = message.hasText() ? message.text() + "\n" + descripciones : descripciones.toString();
         return message.withText(textoFinal);
+    }
+
+    /**
+     * Guarda el mensaje entrante en el inbox. Nunca corta el webhook: si el inbox falla,
+     * el bot responde como si la conversación estuviera en BOT.
+     */
+    private EstadoConversacion registrarEnInbox(Local local, NormalizedMessage message) {
+        try {
+            return inboxService.registrarEntrante(local, message);
+        } catch (Exception e) {
+            log.warn("⚠️ No se pudo registrar el mensaje en el inbox del local {}: {}", local.getTelefono(), e.getMessage());
+            return EstadoConversacion.BOT;
+        }
+    }
+
+    private boolean enManoHumana(Local local, NormalizedMessage message) {
+        try {
+            return inboxService.estaEnManoHumana(local, message);
+        } catch (Exception e) {
+            log.warn("⚠️ No se pudo consultar el inbox del local {}: {}", local.getTelefono(), e.getMessage());
+            return false;
+        }
+    }
+
+    private void registrarRespuestaEnInbox(Local local, NormalizedMessage message, String respuesta) {
+        try {
+            inboxService.registrarRespuestaBot(local, message, respuesta);
+        } catch (Exception e) {
+            log.warn("⚠️ No se pudo registrar la respuesta del bot en el inbox del local {}: {}",
+                    local.getTelefono(), e.getMessage());
+        }
     }
 
     private Map<String, Object> parsear(byte[] body) {
