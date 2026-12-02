@@ -1,7 +1,7 @@
 "use client";
 
 import { Modalidad, OrigenPedido, type Pedido } from "@/types/api";
-import { precioAR, horaCorta, ETIQUETA_MODALIDAD } from "@/lib/pedidos/formato";
+import { precioAR, horaCorta, ETIQUETA_MODALIDAD, textoHoraProgramada } from "@/lib/pedidos/formato";
 import { extrasDeItem, subtotalItem } from "@/lib/cocina/items";
 
 interface TicketComandaProps {
@@ -36,6 +36,11 @@ export function TicketComanda({ pedido, nombreLocal, reimpresion }: TicketComand
         <span>PEDIDO #{pedido.id}</span>
         <span>{horaCorta(pedido.horaPedido)}</span>
       </div>
+      {textoHoraProgramada(pedido) && (
+        <div className="my-0.5 border border-black text-center text-sm font-bold uppercase">
+          {textoHoraProgramada(pedido)}
+        </div>
+      )}
       <div className="flex justify-between">
         <span>{ETIQUETA_MODALIDAD[pedido.modalidad]}</span>
         {pedido.origenPedido === OrigenPedido.BOT && <span>WhatsApp</span>}
@@ -62,7 +67,9 @@ export function TicketComanda({ pedido, nombreLocal, reimpresion }: TicketComand
                 {e.precio != null && e.precio > 0 && <span>({precioAR.format(e.precio)} c/u)</span>}
               </div>
             ))}
-            {item.observaciones && <div className="pl-4 font-bold">* {item.observaciones}</div>}
+            {item.observaciones && (
+              <div className="ml-4 border-l-2 border-black pl-1.5">Nota: {item.observaciones}</div>
+            )}
           </div>
         );
       })}

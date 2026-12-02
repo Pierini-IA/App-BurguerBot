@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bike, Loader2, MessageCircle, Store, X } from "lucide-react";
+import { Bike, Clock, Loader2, MessageCircle, Store, X } from "lucide-react";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   AlertDialog,
@@ -16,7 +16,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { EstadoPedidoBadge } from "@/components/pedidos/estado-pedido-badge";
 import { EstadoPedido, MedioPago, Modalidad, OrigenPedido, type Pedido, type PedidoItem } from "@/types/api";
-import { ETIQUETA_ESTADO, ETIQUETA_MODALIDAD, horaCorta, precioAR, tiempoRelativo } from "@/lib/pedidos/formato";
+import {
+  ETIQUETA_ESTADO,
+  ETIQUETA_MODALIDAD,
+  horaCorta,
+  precioAR,
+  textoHoraProgramada,
+  tiempoRelativo,
+} from "@/lib/pedidos/formato";
+import { NotaItem } from "@/components/pedidos/nota-item";
 import { transicionesAdmin, type TransicionAdmin } from "@/lib/pedidos/transiciones";
 import { cn } from "@/lib/utils";
 
@@ -112,6 +120,15 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <EstadoPedidoBadge estado={pedido.estado} />
+                {textoHoraProgramada(pedido) ? (
+                  <span
+                    data-testid="detalle-hora-programada"
+                    className="inline-flex h-6 items-center gap-1.5 rounded-sm border border-foreground/60 px-2.5 text-xs font-semibold"
+                  >
+                    <Clock className="size-3.5" aria-hidden="true" />
+                    {textoHoraProgramada(pedido)}
+                  </span>
+                ) : null}
                 {pedido.origenPedido === OrigenPedido.BOT ? (
                   <span className="inline-flex h-6 items-center gap-1.5 rounded-sm border border-border px-2.5 text-xs font-medium">
                     <MessageCircle className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
@@ -172,9 +189,7 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
                           ))}
                         </ul>
                       ) : null}
-                      {item.observaciones ? (
-                        <p className="mt-1 pl-8 text-xs italic text-destructive">{item.observaciones}</p>
-                      ) : null}
+                      {item.observaciones ? <NotaItem texto={item.observaciones} className="mt-1 ml-8" /> : null}
                     </li>
                   ))}
                 </ul>

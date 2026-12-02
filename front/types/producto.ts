@@ -12,6 +12,10 @@ export enum UnidadMedida {
   RODAJA = "RODAJA",
   PORCION = "PORCION",
   PUNADO = "PUNADO",
+  GRAMO = "GRAMO",
+  KILOGRAMO = "KILOGRAMO",
+  MILILITRO = "MILILITRO",
+  LITRO = "LITRO",
 }
 
 /** Etiqueta legible (plural) para cada unidad. */
@@ -22,7 +26,44 @@ export const UNIDAD_MEDIDA_LABEL: Record<UnidadMedida, string> = {
   [UnidadMedida.RODAJA]: "Rodajas",
   [UnidadMedida.PORCION]: "Porciones",
   [UnidadMedida.PUNADO]: "Puñados",
+  [UnidadMedida.GRAMO]: "Gramos (g)",
+  [UnidadMedida.KILOGRAMO]: "Kilos (kg)",
+  [UnidadMedida.MILILITRO]: "Mililitros (ml)",
+  [UnidadMedida.LITRO]: "Litros (l)",
 };
+
+/** Texto corto para mostrar al lado de una cantidad ("12 unidades", "250 g", "1,5 l"). */
+export const UNIDAD_MEDIDA_CORTA: Record<UnidadMedida, string> = {
+  [UnidadMedida.UNIDAD]: "unidades",
+  [UnidadMedida.FETA]: "fetas",
+  [UnidadMedida.HOJA]: "hojas",
+  [UnidadMedida.RODAJA]: "rodajas",
+  [UnidadMedida.PORCION]: "porciones",
+  [UnidadMedida.PUNADO]: "puñados",
+  [UnidadMedida.GRAMO]: "g",
+  [UnidadMedida.KILOGRAMO]: "kg",
+  [UnidadMedida.MILILITRO]: "ml",
+  [UnidadMedida.LITRO]: "l",
+};
+
+/** Grupos del selector de unidad: las de cocina (se cuentan) y las de peso y volumen (ADR-017). */
+export const GRUPOS_UNIDAD_MEDIDA: { titulo: string; unidades: UnidadMedida[] }[] = [
+  {
+    titulo: "Por pieza",
+    unidades: [
+      UnidadMedida.UNIDAD,
+      UnidadMedida.PORCION,
+      UnidadMedida.FETA,
+      UnidadMedida.HOJA,
+      UnidadMedida.RODAJA,
+      UnidadMedida.PUNADO,
+    ],
+  },
+  {
+    titulo: "Peso y volumen",
+    unidades: [UnidadMedida.GRAMO, UnidadMedida.KILOGRAMO, UnidadMedida.MILILITRO, UnidadMedida.LITRO],
+  },
+];
 
 /**
  * Referencia mínima al local (el backend serializa el objeto completo,
