@@ -1,18 +1,21 @@
 /**
- * Acciones sobre un pedido desde Cocina y Mostrador, por rol (ADR-004 / ADR-007).
+ * Acciones sobre un pedido desde Cocina, Mostrador y el detalle del admin, por rol
+ * (ADR-004 / ADR-007 / ADR-017).
  *
- * `accionesDisponibles(rol, estado, modalidad)` es la única regla del front sobre
- * qué botones ve cada rol. Es una función pura y espeja la tabla de transiciones de
- * `docs/DECISIONS.md` (ADR-007), que en el backend vive en `PedidoStateMachine`.
- * El backend sigue siendo la autoridad: si la regla quedara desfasada, responde
+ * `accionesDisponibles(rol, estado, modalidad, flujo)` es la única regla del front sobre
+ * qué botones ve cada rol. Ya no copia la tabla de `PedidoStateMachine`: la lee de las
+ * transiciones efectivas del local (`GET /api/local/estados`, que respetan los pasos
+ * salteados). Sin flujo usa la plantilla Clásico. El backend sigue siendo la autoridad:
  * 403 (rol sin permiso) o 409 (transición inexistente) y el tablero lo informa.
  *
  * Módulo puro (sin React ni API) para poder testearlo sin navegador:
- * `e2e/acciones-pedido.spec.ts` (todas las combinaciones contra la tabla).
+ * `e2e/acciones-pedido.spec.ts` (todas las combinaciones contra la tabla de ADR-007).
  */
 
 import { EstadoPedido, Modalidad, type Pedido } from "@/types/api";
 import { Rol } from "@/types/usuario";
+import type { FlujoEstados } from "@/types/estados";
+import { FLUJO_CLASICO, esNombreClasico, nombreEstado, transicionesDesde } from "@/lib/pedidos/flujo";
 
 export type AccionTicket = "iniciar" | "listo" | "en-camino" | "entregar" | "cancelar";
 
@@ -29,34 +32,6 @@ export interface AccionPedido {
   /** Si hay que pedir confirmación antes de ejecutarla (cancelar). */
   confirmar: boolean;
 }
-
-interface Transicion {
-  desde: EstadoPedido;
-  hacia: EstadoPedido;
-  roles: readonly Rol[];
-  soloDelivery?: boolean;
-}
-
-const GESTION = [Rol.SUPERADMIN, Rol.ADMIN] as const;
-
-/**
- * Tabla de ADR-007 con los cambios de ADR-015 (sin la columna BOT, que no usa estas pantallas).
- * CONFIRMADO no es destino de nada: solo quedan sus salidas, para pedidos viejos.
- * El orden importa: dentro de un mismo estado, la primera es la acción principal.
- */
-export const TRANSICIONES: readonly Transicion[] = [
-  { desde: EstadoPedido.PENDIENTE, hacia: EstadoPedido.EN_PREPARACION, roles: [...GESTION, Rol.COCINA] },
-  { desde: EstadoPedido.CONFIRMADO, hacia: EstadoPedido.EN_PREPARACION, roles: [...GESTION, Rol.COCINA] },
-  { desde: EstadoPedido.EN_PREPARACION, hacia: EstadoPedido.LISTO, roles: [...GESTION, Rol.COCINA] },
-  { desde: EstadoPedido.LISTO, hacia: EstadoPedido.EN_CAMINO, roles: [...GESTION, Rol.MOSTRADOR], soloDelivery: true },
-  { desde: EstadoPedido.LISTO, hacia: EstadoPedido.ENTREGADO, roles: [...GESTION, Rol.MOSTRADOR] },
-  { desde: EstadoPedido.EN_CAMINO, hacia: EstadoPedido.ENTREGADO, roles: [...GESTION, Rol.MOSTRADOR] },
-  { desde: EstadoPedido.PENDIENTE, hacia: EstadoPedido.CANCELADO, roles: GESTION },
-  { desde: EstadoPedido.CONFIRMADO, hacia: EstadoPedido.CANCELADO, roles: GESTION },
-  { desde: EstadoPedido.EN_PREPARACION, hacia: EstadoPedido.CANCELADO, roles: GESTION },
-  // ADR-015: gestión cancela un LISTO (cliente que no retira); el stock no se devuelve.
-  { desde: EstadoPedido.LISTO, hacia: EstadoPedido.CANCELADO, roles: GESTION },
-];
 
 const ACCION_POR_DESTINO: Record<EstadoPedido, AccionTicket | null> = {
   [EstadoPedido.PENDIENTE]: null,
@@ -77,30 +52,43 @@ const LABEL: Record<AccionTicket, string> = {
 };
 
 /**
- * Acciones que el rol puede hacer sobre un pedido en `estado` con `modalidad`.
+ * Texto del botón: el de siempre si el local no renombró la fase destino; si la renombró,
+ * "Pasar a «nombre»" (ej. "Pasar a Armando tu pote"). Cancelar no cambia.
+ */
+export function labelAccion(accion: AccionTicket, destino: EstadoPedido, flujo: FlujoEstados = FLUJO_CLASICO): string {
+  if (accion === "cancelar" || esNombreClasico(flujo, destino)) return LABEL[accion];
+  return `Pasar a ${nombreEstado(flujo, destino)}`;
+}
+
+/**
+ * Acciones que el rol puede hacer sobre un pedido en `estado` con `modalidad`, según el flujo
+ * efectivo del local (`GET /api/local/estados`; sin flujo, la plantilla Clásico).
  * Orden: primero la principal, después las alternativas y al final cancelar.
  * Un rol desconocido (o sin sesión) no tiene acciones.
  */
 export function accionesDisponibles(
   rol: Rol | string | null | undefined,
   estado: EstadoPedido,
-  modalidad: Modalidad
+  modalidad: Modalidad,
+  flujo: FlujoEstados = FLUJO_CLASICO
 ): AccionPedido[] {
   if (!rol) return [];
-  const posibles = TRANSICIONES.filter(
-    (t) =>
-      t.desde === estado &&
-      (t.roles as readonly string[]).includes(rol) &&
-      (!t.soloDelivery || modalidad === Modalidad.DELIVERY)
+  const posibles = transicionesDesde(flujo, rol, estado, modalidad).filter(
+    (t) => ACCION_POR_DESTINO[t.hacia] !== null
   );
+  // Cancelar siempre al final, aunque el backend la mande antes de un atajo.
+  const ordenadas = [
+    ...posibles.filter((t) => t.hacia !== EstadoPedido.CANCELADO),
+    ...posibles.filter((t) => t.hacia === EstadoPedido.CANCELADO),
+  ];
 
   let primariaAsignada = false;
-  return posibles.map((t) => {
+  return ordenadas.map((t) => {
     const accion = ACCION_POR_DESTINO[t.hacia]!;
     const esCancelar = accion === "cancelar";
     const tono: TonoAccion = esCancelar ? "peligro" : primariaAsignada ? "secundaria" : "primaria";
     if (!esCancelar) primariaAsignada = true;
-    return { accion, destino: t.hacia, label: LABEL[accion], tono, confirmar: esCancelar };
+    return { accion, destino: t.hacia, label: labelAccion(accion, t.hacia, flujo), tono, confirmar: esCancelar };
   });
 }
 
@@ -124,8 +112,9 @@ export const ESTADOS_ACTIVOS: ReadonlySet<EstadoPedido> = new Set([
  */
 export function accionParaEstado(
   pedido: Pedido,
-  rol: Rol | string = Rol.ADMIN
+  rol: Rol | string = Rol.ADMIN,
+  flujo: FlujoEstados = FLUJO_CLASICO
 ): { accion: AccionTicket; label: string } | null {
-  const principal = accionesDisponibles(rol, pedido.estado, pedido.modalidad).find((a) => a.tono === "primaria");
+  const principal = accionesDisponibles(rol, pedido.estado, pedido.modalidad, flujo).find((a) => a.tono === "primaria");
   return principal ? { accion: principal.accion, label: principal.label } : null;
 }

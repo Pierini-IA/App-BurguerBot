@@ -1,22 +1,29 @@
+"use client";
+
 import { EstadoPedido } from "@/types/api";
-import { ETIQUETA_ESTADO } from "@/lib/pedidos/formato";
+import type { FlujoEstados } from "@/types/estados";
+import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
+import { nombreEstado, puntoEstado } from "@/lib/pedidos/flujo";
 import { cn } from "@/lib/utils";
 
 /**
- * Color del punto de cada estado. El texto va siempre en `foreground` (contraste AA en claro y
- * oscuro); el color solo vive en el punto, que es decorativo: la etiqueta ya dice el estado.
+ * Estado del pedido con el nombre y el color que eligió el local (ADR-017). El texto va siempre
+ * en `foreground` (contraste AA en claro y oscuro); el color solo vive en el punto, que es
+ * decorativo: la etiqueta ya dice el estado.
+ *
+ * Sin `flujo`, lee el del local del usuario (`useFlujoEstados`; mientras carga, Clásico).
  */
-const PUNTO: Record<EstadoPedido, string> = {
-  [EstadoPedido.PENDIENTE]: "bg-muted-foreground",
-  [EstadoPedido.CONFIRMADO]: "bg-sky-500",
-  [EstadoPedido.EN_PREPARACION]: "bg-primary",
-  [EstadoPedido.LISTO]: "bg-emerald-500",
-  [EstadoPedido.EN_CAMINO]: "bg-violet-500",
-  [EstadoPedido.ENTREGADO]: "bg-foreground/40",
-  [EstadoPedido.CANCELADO]: "bg-destructive",
-};
-
-export function EstadoPedidoBadge({ estado, className }: { estado: EstadoPedido; className?: string }) {
+export function EstadoPedidoBadge({
+  estado,
+  className,
+  flujo,
+}: {
+  estado: EstadoPedido;
+  className?: string;
+  flujo?: FlujoEstados;
+}) {
+  const delLocal = useFlujoEstados();
+  const f = flujo ?? delLocal;
   return (
     <span
       data-estado={estado}
@@ -26,8 +33,8 @@ export function EstadoPedidoBadge({ estado, className }: { estado: EstadoPedido;
         className
       )}
     >
-      <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", PUNTO[estado])} />
-      {ETIQUETA_ESTADO[estado] ?? estado}
+      <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", puntoEstado(f, estado))} />
+      {nombreEstado(f, estado)}
     </span>
   );
 }

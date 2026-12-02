@@ -2,7 +2,11 @@ import { test, expect } from "@playwright/test";
 import { accionesDisponibles, accionParaEstado, puedeImprimir } from "../lib/cocina/reglas";
 import { mensajeErrorAccion } from "../lib/cocina/errores";
 import { extrasDeItem, subtotalItem } from "../lib/cocina/items";
-import { EstadoPedido, Modalidad, type Pedido, type PedidoItem } from "../types/api";
+import { columnasCocina, columnasMostrador } from "../lib/cocina/columnas";
+import { FLUJO_CLASICO, nombreCanal, nombreEstado } from "../lib/pedidos/flujo";
+import { transicionesAdmin } from "../lib/pedidos/transiciones";
+import { EstadoPedido, Modalidad, OrigenPedido, type Pedido, type PedidoItem } from "../types/api";
+import type { FaseLocal, FlujoEstados } from "../types/estados";
 import { Rol } from "../types/usuario";
 
 /**
@@ -130,6 +134,98 @@ test.describe("accionesDisponibles: forma de las acciones", () => {
   test("ADMIN con un pedido PENDIENTE: empezar y cancelar", () => {
     const acciones = accionesDisponibles(Rol.ADMIN, EstadoPedido.PENDIENTE, Modalidad.RETIRAR);
     expect(acciones.map((a) => a.label)).toEqual(["Empezar", "Cancelar pedido"]);
+  });
+});
+
+/**
+ * ADR-017: el front arma los botones y las columnas con el flujo que manda el backend. Los
+ * flujos de abajo están escritos a mano como los devolvería `GET /api/local/estados`.
+ */
+const conFases = (cambios: Partial<Record<string, Partial<FaseLocal>>>, transiciones = FLUJO_CLASICO.transiciones): FlujoEstados => ({
+  ...FLUJO_CLASICO,
+  fases: FLUJO_CLASICO.fases.map((f) => ({ ...f, ...(cambios[f.fase] ?? {}) })),
+  transiciones,
+});
+
+/** Lo que manda el backend cuando el local saltea "Listo" (PedidoStateMachine.transiciones). */
+const SIN_LISTO = conFases({ [EstadoPedido.LISTO]: { salteado: true } }, [
+  ...FLUJO_CLASICO.transiciones.filter((t) => !(t.desde === EstadoPedido.EN_PREPARACION && t.hacia === EstadoPedido.LISTO)),
+  { desde: EstadoPedido.EN_PREPARACION, hacia: EstadoPedido.EN_CAMINO, roles: [Rol.SUPERADMIN, Rol.ADMIN, Rol.MOSTRADOR], soloDelivery: true },
+  { desde: EstadoPedido.EN_PREPARACION, hacia: EstadoPedido.ENTREGADO, roles: [Rol.SUPERADMIN, Rol.ADMIN, Rol.MOSTRADOR], soloDelivery: false },
+]);
+
+test.describe("flujo del local (ADR-017)", () => {
+  test("sin flujo o con el Clásico, las acciones son las mismas", () => {
+    for (const [, rol] of ROLES) {
+      for (const estado of ESTADOS) {
+        for (const m of MODALIDADES) {
+          expect(accionesDisponibles(rol, estado, m, FLUJO_CLASICO)).toEqual(accionesDisponibles(rol, estado, m));
+        }
+      }
+    }
+  });
+
+  test("saltear Listo: cocina no avanza un pedido en preparación; mostrador lo entrega o lo despacha directo", () => {
+    expect(accionesDisponibles(Rol.COCINA, EstadoPedido.EN_PREPARACION, Modalidad.RETIRAR, SIN_LISTO)).toEqual([]);
+    expect(accionesDisponibles(Rol.MOSTRADOR, EstadoPedido.EN_PREPARACION, Modalidad.RETIRAR, SIN_LISTO).map((a) => a.accion)).toEqual([
+      "entregar",
+    ]);
+    expect(
+      accionesDisponibles(Rol.MOSTRADOR, EstadoPedido.EN_PREPARACION, Modalidad.DELIVERY, SIN_LISTO).map((a) => [a.accion, a.tono])
+    ).toEqual([
+      ["en-camino", "primaria"],
+      ["entregar", "secundaria"],
+    ]);
+    // Cancelar sigue al final aunque el backend lo mande antes del atajo.
+    expect(accionesDisponibles(Rol.ADMIN, EstadoPedido.EN_PREPARACION, Modalidad.RETIRAR, SIN_LISTO).map((a) => a.accion)).toEqual([
+      "entregar",
+      "cancelar",
+    ]);
+  });
+
+  test("saltear Listo: la columna Listos desaparece de cocina y de mostrador, salvo que le queden pedidos", () => {
+    expect(columnasCocina(SIN_LISTO, []).map((c) => c.id)).toEqual(["nuevos", "preparacion"]);
+    expect(columnasMostrador(SIN_LISTO, []).map((c) => c.id)).toEqual(["en-cocina", "en-camino"]);
+    expect(columnasCocina(SIN_LISTO, [{ estado: EstadoPedido.LISTO }]).map((c) => c.id)).toEqual([
+      "nuevos",
+      "preparacion",
+      "listos",
+    ]);
+  });
+
+  test("Clásico: las columnas de siempre", () => {
+    expect(columnasCocina(FLUJO_CLASICO, []).map((c) => c.titulo)).toEqual(["Nuevos", "En preparación", "Listos"]);
+    expect(columnasMostrador(FLUJO_CLASICO, []).map((c) => c.titulo)).toEqual(["En cocina", "Listos para entregar", "En camino"]);
+  });
+
+  test("nombres del local en columnas, botones, badge y detalle", () => {
+    const heladeria = conFases({
+      [EstadoPedido.EN_PREPARACION]: { nombre: "Armando tu pote", color: "rosa" },
+      [EstadoPedido.LISTO]: { nombre: "Listo para retirar" },
+    });
+    expect(columnasCocina(heladeria, []).map((c) => c.titulo)).toEqual(["Nuevos", "Armando tu pote", "Listo para retirar"]);
+    expect(accionesDisponibles(Rol.ADMIN, EstadoPedido.PENDIENTE, Modalidad.RETIRAR, heladeria).map((a) => a.label)).toEqual([
+      "Pasar a Armando tu pote",
+      "Cancelar pedido",
+    ]);
+    expect(nombreEstado(heladeria, EstadoPedido.EN_PREPARACION)).toBe("Armando tu pote");
+    expect(nombreEstado(heladeria, EstadoPedido.CONFIRMADO)).toBe("Confirmado");
+    expect(transicionesAdmin({ estado: EstadoPedido.EN_PREPARACION, modalidad: Modalidad.RETIRAR }, heladeria).map((t) => t.label)).toEqual([
+      "Pasar a Listo para retirar",
+      "Cancelar pedido",
+    ]);
+    expect(transicionesAdmin({ estado: EstadoPedido.LISTO, modalidad: Modalidad.DELIVERY }).map((t) => t.label)).toEqual([
+      "Marcar en camino",
+      "Marcar entregado",
+      "Cancelar pedido",
+    ]);
+  });
+
+  test("canal del pedido: el real, WhatsApp para los viejos del bot, nada para el panel", () => {
+    expect(nombreCanal({ canal: "INSTAGRAM_DM", origenPedido: OrigenPedido.BOT })).toBe("Instagram");
+    expect(nombreCanal({ canal: "MESSENGER", origenPedido: OrigenPedido.BOT })).toBe("Messenger");
+    expect(nombreCanal({ canal: null, origenPedido: OrigenPedido.BOT })).toBe("WhatsApp");
+    expect(nombreCanal({ canal: null, origenPedido: OrigenPedido.LOCAL })).toBeNull();
   });
 });
 

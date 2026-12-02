@@ -9,6 +9,8 @@ interface ColumnaPedidosProps {
   vacio: string;
   /** Acento de la cabecera (el color nunca es la única señal: hay título y cantidad). */
   acento?: "neutro" | "marca" | "hecho";
+  /** Clase del punto de color del estado del local (ADR-017); decorativo, el título ya lo dice. */
+  punto?: string;
   children: ReactNode;
 }
 
@@ -22,14 +24,17 @@ const ACENTO = {
  * Columna de un tablero operativo (una por estado). Scrollea sola, y se puede
  * enfocar con Tab para scrollearla con el teclado.
  */
-export function ColumnaPedidos({ id, titulo, cantidad, vacio, acento = "neutro", children }: ColumnaPedidosProps) {
+export function ColumnaPedidos({ id, titulo, cantidad, vacio, acento = "neutro", punto, children }: ColumnaPedidosProps) {
   const tituloId = `columna-${id}`;
   return (
     <div
       className={cn("flex min-h-0 snap-start flex-col rounded-2xl border border-t-4 bg-muted/60", ACENTO[acento])}
     >
       <h2 id={tituloId} className="flex flex-none items-center justify-between gap-2 px-4 py-3 text-lg font-semibold">
-        <span>{titulo}</span>
+        <span className="inline-flex items-center gap-2">
+          {punto && <span aria-hidden="true" className={cn("size-2.5 shrink-0 rounded-full", punto)} />}
+          {titulo}
+        </span>
         <span
           className="inline-flex min-w-9 items-center justify-center rounded-sm bg-foreground px-2.5 py-0.5 text-base font-bold text-background tabular-nums"
           aria-hidden="true"

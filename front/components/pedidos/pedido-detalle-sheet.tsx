@@ -15,9 +15,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { EstadoPedidoBadge } from "@/components/pedidos/estado-pedido-badge";
-import { EstadoPedido, MedioPago, Modalidad, OrigenPedido, type Pedido, type PedidoItem } from "@/types/api";
-import { ETIQUETA_ESTADO, ETIQUETA_MODALIDAD, horaCorta, precioAR, tiempoRelativo } from "@/lib/pedidos/formato";
+import { EstadoPedido, MedioPago, Modalidad, type Pedido, type PedidoItem } from "@/types/api";
+import type { FlujoEstados } from "@/types/estados";
+import { ETIQUETA_MODALIDAD, horaCorta, precioAR, tiempoRelativo } from "@/lib/pedidos/formato";
 import { transicionesAdmin, type TransicionAdmin } from "@/lib/pedidos/transiciones";
+import { estaSalteada, faseDe, nombreCanal, nombreEstado } from "@/lib/pedidos/flujo";
+import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
 import { cn } from "@/lib/utils";
 
 const ETIQUETA_MEDIO_PAGO: Record<MedioPago, string> = {
@@ -83,7 +86,9 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
     }
   };
 
-  const transiciones = pedido ? transicionesAdmin(pedido) : [];
+  const flujo = useFlujoEstados();
+  const transiciones = pedido ? transicionesAdmin(pedido, flujo) : [];
+  const canal = pedido ? nombreCanal(pedido) : null;
   const avances = transiciones.filter((t) => !t.destructiva);
   const cancelar = transiciones.find((t) => t.destructiva);
 
@@ -111,18 +116,18 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
                 </SheetClose>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <EstadoPedidoBadge estado={pedido.estado} />
-                {pedido.origenPedido === OrigenPedido.BOT ? (
+                <EstadoPedidoBadge estado={pedido.estado} flujo={flujo} />
+                {canal ? (
                   <span className="inline-flex h-6 items-center gap-1.5 rounded-sm border border-border px-2.5 text-xs font-medium">
                     <MessageCircle className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                    Por WhatsApp
+                    Por {canal}
                   </span>
                 ) : null}
               </div>
             </SheetHeader>
 
             <div className="px-6 py-4">
-              <Recorrido estado={pedido.estado} modalidad={pedido.modalidad} />
+              <Recorrido estado={pedido.estado} modalidad={pedido.modalidad} flujo={flujo} />
             </div>
 
             <section aria-label="Cliente y entrega" className="border-t border-border px-6 py-4 text-sm">
@@ -269,8 +274,11 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
   );
 }
 
-/** Recorrido del pedido por sus estados. Si está cancelado se avisa en vez de mostrar el camino. */
-function Recorrido({ estado, modalidad }: { estado: EstadoPedido; modalidad: Modalidad }) {
+/**
+ * Recorrido del pedido por los estados del local (sin los pasos salteados, salvo el actual).
+ * Si está cancelado se avisa en vez de mostrar el camino.
+ */
+function Recorrido({ estado, modalidad, flujo }: { estado: EstadoPedido; modalidad: Modalidad; flujo: FlujoEstados }) {
   if (estado === EstadoPedido.CANCELADO) {
     return (
       <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-medium text-foreground">
@@ -278,9 +286,10 @@ function Recorrido({ estado, modalidad }: { estado: EstadoPedido; modalidad: Mod
       </p>
     );
   }
-  const pasos = CAMINO[modalidad];
   // CONFIRMADO salió del flujo (ADR-015) y solo aparece en datos viejos: se muestra como PENDIENTE.
-  const actual = pasos.indexOf(estado === EstadoPedido.CONFIRMADO ? EstadoPedido.PENDIENTE : estado);
+  const fase = faseDe(estado);
+  const pasos = CAMINO[modalidad].filter((p) => p === fase || !estaSalteada(flujo, p));
+  const actual = pasos.indexOf(fase);
 
   return (
     <ol className="flex items-start" aria-label="Recorrido del pedido">
@@ -313,7 +322,7 @@ function Recorrido({ estado, modalidad }: { estado: EstadoPedido; modalidad: Mod
                 esActual ? "font-semibold text-foreground" : "text-muted-foreground"
               )}
             >
-              {ETIQUETA_ESTADO[paso]}
+              {nombreEstado(flujo, paso)}
               {hecho ? <span className="sr-only"> (hecho)</span> : null}
             </span>
           </li>

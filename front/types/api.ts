@@ -278,6 +278,9 @@ export enum OrigenPedido {
   LOCAL = "LOCAL",
 }
 
+/** Canal de chat por el que entró un pedido del bot (ADR-016/017). */
+export type CanalPedido = "WHATSAPP" | "INSTAGRAM_DM" | "MESSENGER";
+
 export interface Pedido {
   id: number;
   cliente?: Cliente;
@@ -292,6 +295,11 @@ export interface Pedido {
   medioPago?: MedioPago;
   estadoPago?: EstadoPago;
   origenPedido?: OrigenPedido;
+  /**
+   * Canal por el que pidió el cliente (ADR-017): los avisos de estado salen por ahí.
+   * `null`/ausente = cargado en el panel o el mostrador.
+   */
+  canal?: CanalPedido | null;
   horaPedido: string; // ISO datetime
   horaEstimadaEntrega?: string;
   requestId?: string;

@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import type { EstadoPedido, Pedido } from "@/types/api";
 import type { Rol } from "@/types/usuario";
+import type { FlujoEstados } from "@/types/estados";
 import type { AccionPedido } from "@/lib/cocina/acciones";
 import { ColumnaPedidos } from "./ColumnaPedidos";
 import { PedidoCard } from "./PedidoCard";
@@ -13,6 +14,8 @@ export interface ColumnaTablero {
   estados: readonly EstadoPedido[];
   vacio: string;
   acento?: "neutro" | "marca" | "hecho";
+  /** Clase del punto de color del estado del local (ADR-017). */
+  punto?: string;
 }
 
 interface TableroOperativoProps {
@@ -22,6 +25,8 @@ interface TableroOperativoProps {
   pedidos: readonly Pedido[];
   variante: "cocina" | "mostrador";
   rol: Rol | undefined;
+  /** Flujo del local: transiciones efectivas para los botones (ADR-017). */
+  flujo?: FlujoEstados;
   ahoraMs: number;
   cargando: boolean;
   error: string | null;
@@ -42,6 +47,7 @@ export function TableroOperativo({
   pedidos,
   variante,
   rol,
+  flujo,
   ahoraMs,
   cargando,
   error,
@@ -93,12 +99,14 @@ export function TableroOperativo({
             cantidad={deColumna.length}
             vacio={col.vacio}
             acento={col.acento}
+            punto={col.punto}
           >
             {deColumna.map((pedido) => (
               <PedidoCard
                 key={pedido.id}
                 pedido={pedido}
                 rol={rol}
+                flujo={flujo}
                 ahoraMs={ahoraMs}
                 variante={variante}
                 procesando={procesando.has(pedido.id)}

@@ -149,6 +149,9 @@ export const useLocal = (): LocalContextValue => {
   return context;
 };
 
+/** Igual que `useLocal`, pero devuelve `null` fuera de `LocalProvider` (componentes compartidos). */
+export const useLocalOpcional = (): LocalContextValue | null => useContext(LocalContext);
+
 /**
  * HOC para proteger un componente detrás de una feature del plan.
  */

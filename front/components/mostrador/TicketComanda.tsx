@@ -1,6 +1,8 @@
 "use client";
 
-import { Modalidad, OrigenPedido, type Pedido } from "@/types/api";
+import { Modalidad, type Pedido } from "@/types/api";
+import { nombreCanal, nombreEstado } from "@/lib/pedidos/flujo";
+import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
 import { precioAR, horaCorta, ETIQUETA_MODALIDAD } from "@/lib/pedidos/formato";
 import { extrasDeItem, subtotalItem } from "@/lib/cocina/items";
 
@@ -20,6 +22,9 @@ const LINEA = "--------------------------------";
  * Solo se ve al imprimir (ver regla `.comanda-print` en `globals.css`).
  */
 export function TicketComanda({ pedido, nombreLocal, reimpresion }: TicketComandaProps) {
+  // Nombre del estado y canal del pedido como los ve el local (ADR-017).
+  const flujo = useFlujoEstados();
+  const canal = nombreCanal(pedido);
   return (
     <div
       className="comanda-print bg-white p-2 text-black"
@@ -38,8 +43,9 @@ export function TicketComanda({ pedido, nombreLocal, reimpresion }: TicketComand
       </div>
       <div className="flex justify-between">
         <span>{ETIQUETA_MODALIDAD[pedido.modalidad]}</span>
-        {pedido.origenPedido === OrigenPedido.BOT && <span>WhatsApp</span>}
+        {canal && <span>{canal}</span>}
       </div>
+      <div>Estado: {nombreEstado(flujo, pedido.estado)}</div>
       {pedido.cliente?.nombre && <div>Cliente: {pedido.cliente.nombre}</div>}
       {pedido.cliente?.telefono && <div>Tel: {pedido.cliente.telefono}</div>}
       {pedido.modalidad === Modalidad.DELIVERY && pedido.direccionEnvio && <div>Dirección: {pedido.direccionEnvio}</div>}

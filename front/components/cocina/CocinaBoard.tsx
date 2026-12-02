@@ -6,39 +6,17 @@ import { useAuth } from "@/lib/hooks/useAuth";
 import { useLocal } from "@/lib/context/LocalContext";
 import { EstadoPedido, type Pedido } from "@/types/api";
 import { tiempoTranscurrido } from "@/lib/cocina/tiempo";
+import { columnasCocina } from "@/lib/cocina/columnas";
+import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
 import { sonarPedidoNuevo } from "@/lib/cocina/sonido";
 import { usePedidosEnVivo } from "@/lib/cocina/usePedidosEnVivo";
 import { useReloj } from "@/lib/cocina/useReloj";
 import type { AccionPedido } from "@/lib/cocina/acciones";
 import { AvisoSinConexion, BarraOperativa, CLASE_BOTON_ICONO } from "@/components/operativo/BarraOperativa";
-import { TableroOperativo, type ColumnaTablero } from "@/components/operativo/TableroOperativo";
+import { TableroOperativo } from "@/components/operativo/TableroOperativo";
 import { ConfirmarCancelacion } from "@/components/operativo/ConfirmarCancelacion";
 
 const CLAVE_SONIDO = "cocina_sonido";
-
-const COLUMNAS: ColumnaTablero[] = [
-  {
-    id: "nuevos",
-    titulo: "Nuevos",
-    estados: [EstadoPedido.PENDIENTE, EstadoPedido.CONFIRMADO],
-    vacio: "No hay pedidos nuevos.",
-    acento: "marca",
-  },
-  {
-    id: "preparacion",
-    titulo: "En preparación",
-    estados: [EstadoPedido.EN_PREPARACION],
-    vacio: "Nada en la plancha.",
-    acento: "neutro",
-  },
-  {
-    id: "listos",
-    titulo: "Listos",
-    estados: [EstadoPedido.LISTO],
-    vacio: "Ningún pedido esperando retiro.",
-    acento: "hecho",
-  },
-];
 
 const EN_COLA = new Set<EstadoPedido>([EstadoPedido.PENDIENTE, EstadoPedido.CONFIRMADO, EstadoPedido.EN_PREPARACION]);
 
@@ -85,6 +63,8 @@ export function CocinaBoard() {
 
   // La cocina no sigue los pedidos que ya salieron (EN_CAMINO).
   const deCocina = useMemo(() => pedidos.filter((p) => p.estado !== EstadoPedido.EN_CAMINO), [pedidos]);
+  const flujo = useFlujoEstados(telefonoLocal);
+  const columnas = useMemo(() => columnasCocina(flujo, deCocina), [flujo, deCocina]);
 
   const enCola = deCocina.filter((p) => EN_COLA.has(p.estado));
   const masViejo = enCola.length ? tiempoTranscurrido(enCola[0].horaPedido, ahoraMs) : "—";
@@ -120,10 +100,11 @@ export function CocinaBoard() {
 
       <TableroOperativo
         titulo="Pedidos de cocina"
-        columnas={COLUMNAS}
+        columnas={columnas}
         pedidos={deCocina}
         variante="cocina"
         rol={user?.rol}
+        flujo={flujo}
         ahoraMs={ahoraMs}
         cargando={cargando}
         error={error}
