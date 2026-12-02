@@ -53,7 +53,7 @@ public class AgentEngineService {
     /**
      * Procesa un mensaje ya normalizado y devuelve el texto de respuesta a enviar por el canal.
      *
-     * @param message     mensaje normalizado (WhatsApp o comentario)
+     * @param message     mensaje normalizado (chat de WhatsApp/Instagram/Messenger o comentario)
      * @param local       local (tenant) al que pertenece la conversación
      * @param commentMode true si viene de un comentario público (tools de solo lectura)
      */
@@ -67,7 +67,8 @@ public class AgentEngineService {
         PersonalizacionBotDTO personalizacion = personalizacionBotService.obtener(local);
         RouterService.Intent intent = routerService.classify(message.text());
         String systemPrompt = promptManagerService.buildSystemPrompt(
-                local, cargarMenu(local), intent, commentMode, message.postCaption(), personalizacion);
+                local, cargarMenu(local), intent, commentMode, message.postCaption(), personalizacion,
+                message.channel());
         List<ToolDefinition> tools = burgerToolsService.getDefinitions(
                 commentMode, personalizacion.getNegocio().getMediosPago());
 
@@ -78,7 +79,8 @@ public class AgentEngineService {
                 commentMode,
                 message.externalMessageId(),
                 false,
-                personalizacion
+                personalizacion,
+                message.channel()
         );
 
         List<ChatMessage> messages = new ArrayList<>();

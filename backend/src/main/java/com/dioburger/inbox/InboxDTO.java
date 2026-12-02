@@ -23,7 +23,7 @@ public final class InboxDTO {
      * @param tomadaPorId id del usuario que la tomó, para que el front sepa si es suya
      *                    (HUMANO con {@code tomadaPorId} null = la derivó el bot y nadie la tomó)
      * @param ultimoMensajeClienteEn cuándo escribió el cliente por última vez (ADR-015)
-     * @param fueraDeVentana WhatsApp y pasaron más de 24 h desde el último mensaje del cliente:
+     * @param fueraDeVentana chat privado (WhatsApp, Instagram, Messenger) y pasaron más de 24 h desde el último mensaje del cliente:
      *                       Meta no acepta respuestas libres (ADR-015). Siempre false en comentarios.
      */
     public record Conversacion(

@@ -83,6 +83,12 @@ export interface MiConfiguracion {
   urlWebhookAsignacionDelivery?: string | null;
   waPhoneId?: string | null;
   fbPageId?: string | null;
+  /** ID de la cuenta profesional de Instagram (Instagram Direct, ADR-016). */
+  igAccountId?: string | null;
+  /** El bot atiende los mensajes directos de Instagram (apagado por defecto). */
+  instagramDmActivo?: boolean | null;
+  /** El bot atiende los mensajes de Messenger de la página (apagado por defecto). */
+  messengerActivo?: boolean | null;
   // solo escritura (no vienen en el GET)
   waAccessToken?: string | null;
   igToken?: string | null;

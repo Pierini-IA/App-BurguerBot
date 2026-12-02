@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
- * Agrupa mensajes seguidos de WhatsApp del mismo cliente (típico cuando alguien
+ * Agrupa mensajes seguidos de un chat privado (WhatsApp, Instagram, Messenger) del mismo cliente (típico cuando alguien
  * escribe su pedido en varios mensajes cortos) antes de invocar al agente de IA,
  * para no generar una respuesta fragmentada por cada mensaje individual.
  *
@@ -39,7 +39,7 @@ public class MessageBufferService {
     private final ConcurrentHashMap<String, BufferEntry> buffers = new ConcurrentHashMap<>();
 
     public void buffer(Local local, NormalizedMessage message, Consumer<NormalizedMessage> onFlush) {
-        String key = local.getTelefono() + "::" + message.senderId();
+        String key = local.getTelefono() + "::" + message.channel() + "::" + message.senderId();
 
         buffers.compute(key, (k, existing) -> {
             NormalizedMessage merged = (existing != null && existing.future.cancel(false))

@@ -350,14 +350,14 @@ export default function InboxPage() {
       });
       if (m.estadoEnvio === "FALLIDO") {
         // ADR-015: el mensaje queda en el historial marcado como no enviado.
-        toast.error("WhatsApp/Meta no aceptó el mensaje", {
+        toast.error("Meta no aceptó el mensaje", {
           description: "Quedó marcado como no enviado en la conversación. Revisá la conexión del canal o esperá a que el cliente vuelva a escribir.",
         });
       }
       return true;
     } catch (e) {
       toast.error(getErrorMessage(e) || "No se pudo enviar la respuesta");
-      // 409: la tomó otra persona o se cerró la ventana de 24 h de WhatsApp; se relee el estado.
+      // 409: la tomó otra persona o se cerró la ventana de 24 h de Meta; se relee el estado.
       if (isConflictError(e)) void refrescarDetalle(c.id);
       return false;
     }
@@ -375,7 +375,8 @@ export default function InboxPage() {
             </EmptyMedia>
             <EmptyTitle>Tu plan no incluye el bot</EmptyTitle>
             <EmptyDescription>
-              El inbox muestra las conversaciones del bot de WhatsApp, Instagram y Facebook. Pasate a un plan con bot para usarlo.
+              El inbox muestra las conversaciones del bot por WhatsApp, Instagram, Messenger y los comentarios de tus
+              publicaciones. Pasate a un plan con bot para usarlo.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -460,8 +461,10 @@ export default function InboxPage() {
               <NativeSelect id="inbox-canal" value={canal} onChange={(e) => setCanal(e.target.value as FiltroCanal)}>
                 <option value="TODOS">Todos los canales</option>
                 <option value="WHATSAPP">WhatsApp</option>
-                <option value="INSTAGRAM_COMMENT">Instagram</option>
-                <option value="FACEBOOK_COMMENT">Facebook</option>
+                <option value="INSTAGRAM_DM">Instagram Direct</option>
+                <option value="MESSENGER">Messenger</option>
+                <option value="INSTAGRAM_COMMENT">Comentarios de Instagram</option>
+                <option value="FACEBOOK_COMMENT">Comentarios de Facebook</option>
               </NativeSelect>
             </div>
           </div>

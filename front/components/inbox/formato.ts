@@ -1,7 +1,14 @@
 import { VENTANA_WHATSAPP_MS, type CanalInbox, type ConversacionInbox, type EstadoConversacion } from "@/types/inbox";
 
+/** Chats privados: el bot toma pedidos y aplica la ventana de 24 h de Meta (ADR-016). */
+export const CANALES_CONVERSACIONALES: readonly CanalInbox[] = ["WHATSAPP", "INSTAGRAM_DM", "MESSENGER"];
+
+export function esConversacional(canal: CanalInbox): boolean {
+  return CANALES_CONVERSACIONALES.includes(canal);
+}
+
 /**
- * WhatsApp fuera de la ventana de 24 h (ADR-015). Usa lo que calculó el backend y, si la
+ * Chat privado fuera de la ventana de 24 h (ADR-015/016). Usa lo que calculó el backend y, si la
  * conversación quedó abierta en el panel, lo recalcula con la fecha del último mensaje del
  * cliente para no esperar a la próxima recarga.
  */
@@ -9,7 +16,7 @@ export function fueraDeVentana(
   c: Pick<ConversacionInbox, "canal" | "fueraDeVentana" | "ultimoMensajeClienteEn">,
   ahoraMs: number = Date.now()
 ): boolean {
-  if (c.canal !== "WHATSAPP") return false;
+  if (!esConversacional(c.canal)) return false;
   if (c.fueraDeVentana) return true;
   if (!c.ultimoMensajeClienteEn) return false;
   const ultimo = new Date(c.ultimoMensajeClienteEn).getTime();
@@ -18,6 +25,17 @@ export function fueraDeVentana(
 
 export const ETIQUETA_CANAL: Record<CanalInbox, string> = {
   WHATSAPP: "WhatsApp",
+  INSTAGRAM_DM: "Instagram Direct",
+  MESSENGER: "Messenger",
+  INSTAGRAM_COMMENT: "Comentario de Instagram",
+  FACEBOOK_COMMENT: "Comentario de Facebook",
+};
+
+/** Nombre corto del canal para los avisos ("WhatsApp no deja responderle…"). */
+export const NOMBRE_CANAL: Record<CanalInbox, string> = {
+  WHATSAPP: "WhatsApp",
+  INSTAGRAM_DM: "Instagram",
+  MESSENGER: "Messenger",
   INSTAGRAM_COMMENT: "Instagram",
   FACEBOOK_COMMENT: "Facebook",
 };

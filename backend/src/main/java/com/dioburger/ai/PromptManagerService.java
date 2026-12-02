@@ -4,6 +4,7 @@ import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO.Mensajes;
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO.Negocio;
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO.Voz;
+import com.dioburger.channels.ChannelName;
 import com.dioburger.model.dto.MenuCompletoDTO;
 import com.dioburger.model.entity.ConfiguracionLocal;
 import com.dioburger.model.entity.Local;
@@ -42,13 +43,23 @@ public class PromptManagerService {
 
     public String buildSystemPrompt(Local local, MenuCompletoDTO menu, RouterService.Intent intent,
                                     boolean commentMode, String postCaption, PersonalizacionBotDTO personalizacion) {
+        return buildSystemPrompt(local, menu, intent, commentMode, postCaption, personalizacion, ChannelName.WHATSAPP);
+    }
+
+    /**
+     * Arma el prompt para un canal concreto (ADR-016): en los chats privados el contexto dice
+     * "Estás charlando por WhatsApp / Instagram / Messenger". Con WhatsApp el texto es el de siempre.
+     */
+    public String buildSystemPrompt(Local local, MenuCompletoDTO menu, RouterService.Intent intent,
+                                    boolean commentMode, String postCaption, PersonalizacionBotDTO personalizacion,
+                                    ChannelName canal) {
         PersonalizacionBotDTO p = (personalizacion != null ? personalizacion : new PersonalizacionBotDTO()).conDefaults();
 
         StringBuilder sb = new StringBuilder();
         capaBase(sb, local);
         capaPersonalizacion(sb, p);
         capaDatosNegocio(sb, local, p);
-        capaContexto(sb, local, menu, intent, commentMode, postCaption);
+        capaContexto(sb, local, menu, intent, commentMode, postCaption, canal);
         capaReglas(sb, commentMode);
         return sb.toString();
     }
@@ -166,7 +177,7 @@ public class PromptManagerService {
     // ==================== 4) Contexto dinámico ====================
 
     private void capaContexto(StringBuilder sb, Local local, MenuCompletoDTO menu, RouterService.Intent intent,
-                              boolean commentMode, String postCaption) {
+                              boolean commentMode, String postCaption, ChannelName canal) {
         sb.append("[CONTEXTO]\n");
         ConfiguracionLocal config = local.getConfiguracion();
         if (config != null) {
@@ -205,7 +216,9 @@ public class PromptManagerService {
                         .append("\"\n");
             }
         } else {
-            sb.append("Estás charlando por WhatsApp con un cliente. Ayudalo a armar su pedido usando las tools ")
+            String nombreCanal = canal != null && canal.esConversacional()
+                    ? canal.getNombreVisible() : ChannelName.WHATSAPP.getNombreVisible();
+            sb.append("Estás charlando por ").append(nombreCanal).append(" con un cliente. Ayudalo a armar su pedido usando las tools ")
                     .append("disponibles: consultá el menú/stock si hace falta y creá el pedido cuando tengas todos ")
                     .append("los datos (qué productos, cantidades, modalidad, dirección si es delivery, medio de pago).\n");
             sb.append("Tenés el historial de esta conversación: si el cliente ya te dijo algo antes ")

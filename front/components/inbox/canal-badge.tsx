@@ -1,13 +1,15 @@
-import { Bot, Camera, Hand, MessageCircle, MessageSquare } from "lucide-react";
+import { AtSign, Bot, Camera, Hand, MessageCircle, MessageSquare, MessagesSquare } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { CanalInbox, ConversacionInbox } from "@/types/inbox";
 import { ETIQUETA_CANAL } from "./formato";
 
 const ICONO_CANAL = {
   WHATSAPP: MessageCircle,
+  INSTAGRAM_DM: AtSign,
+  MESSENGER: MessagesSquare,
   INSTAGRAM_COMMENT: Camera,
   FACEBOOK_COMMENT: MessageSquare,
-} as const;
+} as const satisfies Record<CanalInbox, unknown>;
 
 /** Canal de Meta por el que escribió el cliente. */
 export function CanalBadge({ canal }: { canal: CanalInbox }) {

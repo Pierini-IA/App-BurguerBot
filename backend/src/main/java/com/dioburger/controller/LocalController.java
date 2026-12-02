@@ -530,6 +530,9 @@ public class LocalController extends BaseController {
                 .urlWebhookAsignacionDelivery(c.getUrlWebhookAsignacionDelivery())
                 .waPhoneId(c.getWaPhoneId())
                 .fbPageId(c.getFbPageId())
+                .igAccountId(c.getIgAccountId())
+                .instagramDmActivo(c.getInstagramDmActivo())
+                .messengerActivo(c.getMessengerActivo())
                 // tokens: nunca se devuelven, solo el flag
                 .waConfigurado(tiene(c.getWaAccessToken()))
                 .igConfigurado(tiene(c.getIgToken()))
@@ -560,6 +563,9 @@ public class LocalController extends BaseController {
         if (d.getUrlWebhookAsignacionDelivery() != null) c.setUrlWebhookAsignacionDelivery(emptyToNull(d.getUrlWebhookAsignacionDelivery()));
         if (d.getWaPhoneId() != null) c.setWaPhoneId(emptyToNull(d.getWaPhoneId()));
         if (d.getFbPageId() != null) c.setFbPageId(emptyToNull(d.getFbPageId()));
+        if (d.getIgAccountId() != null) c.setIgAccountId(emptyToNull(d.getIgAccountId()));
+        if (d.getInstagramDmActivo() != null) c.setInstagramDmActivo(d.getInstagramDmActivo());
+        if (d.getMessengerActivo() != null) c.setMessengerActivo(d.getMessengerActivo());
         // Secretos: solo se reemplazan si llega un valor no vacío.
         if (tiene(d.getWaAccessToken())) c.setWaAccessToken(d.getWaAccessToken().trim());
         if (tiene(d.getIgToken())) c.setIgToken(d.getIgToken().trim());

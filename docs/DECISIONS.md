@@ -726,3 +726,86 @@ las cerró el 2 de diciembre. Este ADR las registra; cada una la implementa la c
 - *Vaciar campos*: `PUT /api/admin/ingredientes/{id}` reemplaza `stockMinimo` (null = sin
   alerta). En el PUT parcial de productos, `quitarHorarioPromo: true` borra el horario de la
   promo (null sigue significando "no tocar"). La descripción de un extra ya se podía vaciar.
+
+## ADR-016 — Instagram Direct y Messenger como canales de pedido
+
+**Contexto.** El bot tomaba pedidos solo por WhatsApp. Instagram y Facebook existían únicamente
+como comentarios públicos (`commentMode`: tools de solo lectura, invita a escribir por
+WhatsApp). Muchos clientes de un local gastronómico escriben por mensaje directo de Instagram o
+por Messenger, y ahí el bot no los atendía.
+
+**Decisión.**
+- **Canales nuevos** en `ChannelName`: `INSTAGRAM_DM` (slug `instagram`) y `MESSENGER` (slug
+  `messenger`). El enum ahora sabe si un canal es **conversacional** (`esConversacional()`:
+  WhatsApp, Instagram Direct, Messenger) o un comentario público, y su nombre visible. Todo lo
+  que antes preguntaba `canal == WHATSAPP` (feature del plan, modo de tools, destinatario de la
+  respuesta a mano, ventana de 24 h) ahora pregunta eso; los `switch` sobre el enum quedaron
+  exhaustivos, sin `default`, para que un canal nuevo no compile hasta cubrirlo.
+- **Adapters** (`MessengerAdapter`, `InstagramDmAdapter`, base común `MetaMessagingAdapter`):
+  - Entrada: webhook con `object: "page"` / `object: "instagram"` y `entry[].messaging[]`.
+    `sender.id` = PSID / IGSID, `message.mid` = id para el dedupe, `message.text`; los adjuntos
+    de imagen viajan como URL del CDN de Meta y Gemini los describe como en WhatsApp (solo URLs
+    `https` de dominios de Meta). Se ignoran ecos (`is_echo`), borrados, no soportados y
+    eventos sin mensaje (leído, reacción, postback). Un mismo POST puede traer varios mensajes:
+    `ChannelAdapter.parseAll` los devuelve todos.
+  - Salida: `POST https://graph.facebook.com/{versión}/{page-id | me}/messages` con el **token
+    de la página** del local, `recipient.id`, `messaging_type: RESPONSE` y `message.text`.
+    Respeta dry-run, devuelve `ResultadoEnvio` y sin credenciales es fallido, igual que
+    WhatsApp. Textos largos se parten (2000 caracteres en Messenger, 1000 en Instagram) en
+    saltos de línea o espacios, sin cortar emojis.
+  - Meta no manda el nombre del cliente en el webhook: el inbox muestra el PSID/IGSID y el
+    pedido queda a nombre de "Cliente Instagram" / "Cliente Messenger" (consultar el perfil es
+    trabajo futuro).
+- **Webhook**: `/api/webhooks/meta/instagram/{telefonoLocal}` y
+  `/api/webhooks/meta/messenger/{telefonoLocal}`, mismo controller y misma seguridad que
+  WhatsApp (ADR-005): firma `X-Hub-Signature-256`, verificación GET con
+  `META_WEBHOOK_VERIFY_TOKEN`, dedupe por `(canal, mid)`, plan, bot pausado, inbox, toma humana,
+  buffer de mensajes y memoria de conversación. El bot usa las **tools completas** (crear,
+  consultar, modificar y cancelar pedidos, reservar, `derivar_a_humano`, que avisa por el mismo
+  canal). El cliente del pedido queda identificado por su PSID/IGSID en el campo teléfono (entra
+  en `VARCHAR(20)` y no choca con teléfonos de WhatsApp).
+- **Una Callback URL por objeto**: Meta permite una sola URL por objeto (`page`, `instagram`) y
+  por app, así que mensajes privados y comentarios llegan a la misma. El controller decide el
+  canal por la forma del payload (`messaging[]` = mensaje privado, `changes[]` = comentario):
+  la URL de Messenger también atiende los comentarios de Facebook y la de Instagram los de
+  Instagram. Las URLs viejas (`instagram-comment`, `facebook-comment`) siguen funcionando.
+- **Plan**: los chats privados usan la misma feature **`BOT_WHATSAPP`**. A futuro conviene
+  renombrarla (por ejemplo `BOT_CHAT`), pero eso toca el enum, la tabla de planes, el front y los
+  tests de gating: no se renombra ahora.
+- **Configuración** (migración **`V20__canales_instagram_messenger.sql`**): `ig_account_id` (ID
+  de la cuenta profesional, no secreto) y los interruptores `instagram_dm_activo` y
+  `messenger_activo`, **apagados por defecto**. El envío reutiliza `fb_page_id` y
+  `fb_page_access_token` (V9), que ya existían para los comentarios de Facebook; el token sigue
+  siendo de solo escritura (no sale en el GET, viaja `fbConfigurado`). Si el local cargó el ID de
+  su página o de su cuenta de Instagram, el webhook descarta eventos de otra (`entry.id`
+  distinto). La migración también amplía el `CHECK` de canal del inbox. En el panel, la sección
+  "Canales: Instagram y Messenger" de Configuración tiene los campos, los interruptores, una
+  ayuda breve y la Callback URL de cada canal.
+- **Prompt**: el contexto dice "Estás charlando por Instagram / Messenger con un cliente"; con
+  WhatsApp el texto no cambia (snapshots intactos).
+- **Inbox**: badge y filtro por canal ("Instagram Direct", "Messenger"; los comentarios pasan a
+  "Comentario de Instagram/Facebook"), la ventana de 24 h aplica también a los canales nuevos
+  (ventana estándar de Meta) y la respuesta a mano sale por el adapter del canal.
+- **Avisos por email**: el canal se nombra "Mensajes directos de Instagram" y "Messenger".
+
+**Para usarlo en producción (fuera del código).**
+- Cuenta de Instagram **profesional** (empresa o creador) **vinculada a la página** de Facebook
+  del local.
+- App de Meta con los productos Messenger e Instagram, y un token de la página con
+  `pages_messaging`, `instagram_manage_messages` (más `pages_manage_metadata`,
+  `pages_show_list` e `instagram_basic` para suscribir la página y leer la cuenta).
+- **Revisión de la app (App Review)** de esos permisos y verificación del negocio para hablar
+  con clientes que no son administradores ni testers de la app; mientras tanto solo funciona
+  con roles de la app.
+- En la app, suscribir el campo `messages` del objeto Page y del objeto Instagram, con la
+  Callback URL de cada canal y el verify token; y suscribir la página a la app.
+- Prender "Permitir acceso a los mensajes" en la configuración de Instagram de la cuenta.
+- **Demo**: funciona en **dry-run** (`DRY_RUN_META_SEND=true`): el bot procesa el mensaje, crea
+  el pedido y la respuesta sale por log, sin credenciales reales.
+
+**Consecuencias.** Un local con una página y una cuenta de Instagram suma dos canales de pedido
+sin código nuevo por local. Como el webhook enruta por teléfono en la URL, sigue haciendo falta
+una app de Meta por local (o, a futuro, enrutar por `entry.id`). La ventana de 24 h aplica
+también a Instagram y Messenger: fuera de ella no hay plantillas como en WhatsApp, solo
+etiquetas de mensaje (`HUMAN_AGENT`, hasta 7 días) que requieren otro permiso y quedan fuera
+de este alcance.

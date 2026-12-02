@@ -2,6 +2,7 @@ package com.dioburger.channels;
 
 import com.dioburger.model.entity.ConfiguracionLocal;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -24,9 +25,19 @@ public interface ChannelAdapter {
     NormalizedMessage parse(Map<String, Object> payload);
 
     /**
+     * Todos los mensajes útiles del payload. Messenger e Instagram pueden agrupar varios eventos
+     * en un mismo POST ({@code entry[].messaging[]}); el resto de los canales trae uno solo.
+     */
+    default List<NormalizedMessage> parseAll(Map<String, Object> payload) {
+        NormalizedMessage message = parse(payload);
+        return message != null ? List.of(message) : List.of();
+    }
+
+    /**
      * Envía la respuesta generada por el bot.
      *
-     * @param to        WhatsApp: teléfono del destinatario. Comentarios: comment_id (se responde AL comentario, no al autor).
+     * @param to        WhatsApp: teléfono del destinatario. Instagram Direct / Messenger: IGSID / PSID del cliente.
+     *                  Comentarios: comment_id (se responde AL comentario, no al autor).
      * @param responseText texto a enviar
      * @param config    credenciales Meta del local (nunca hardcodeadas)
      * @return si Meta aceptó el envío; nunca lanza por un rechazo de Graph API ni por falta de

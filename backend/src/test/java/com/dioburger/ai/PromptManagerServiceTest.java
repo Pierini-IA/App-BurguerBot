@@ -96,6 +96,30 @@ class PromptManagerServiceTest {
     }
 
     @Test
+    @DisplayName("ADR-016: el contexto nombra el canal (Instagram, Messenger) y con WhatsApp el prompt no cambia")
+    void contexto_porCanal() {
+        PersonalizacionBotDTO p = PersonalizacionBotDTO.defaults();
+        String porDefecto = prompt(p);
+        String whatsapp = service.buildSystemPrompt(local(), menu(), RouterService.Intent.PEDIDO, false, null, p,
+                com.dioburger.channels.ChannelName.WHATSAPP);
+        String instagram = service.buildSystemPrompt(local(), menu(), RouterService.Intent.PEDIDO, false, null, p,
+                com.dioburger.channels.ChannelName.INSTAGRAM_DM);
+        String messenger = service.buildSystemPrompt(local(), menu(), RouterService.Intent.PEDIDO, false, null, p,
+                com.dioburger.channels.ChannelName.MESSENGER);
+
+        assertThat(whatsapp).isEqualTo(porDefecto).contains("Estás charlando por WhatsApp con un cliente.");
+        assertThat(instagram).contains("Estás charlando por Instagram con un cliente.")
+                .doesNotContain("Estás charlando por WhatsApp")
+                .contains("derivar_a_humano");
+        assertThat(messenger).contains("Estás charlando por Messenger con un cliente.");
+        // Solo cambia el nombre del canal: mismas tools, reglas y memoria que WhatsApp.
+        assertThat(instagram.replace("por Instagram con un cliente", "por WhatsApp con un cliente"))
+                .isEqualTo(porDefecto);
+        assertThat(messenger.replace("por Messenger con un cliente", "por WhatsApp con un cliente"))
+                .isEqualTo(porDefecto);
+    }
+
+    @Test
     @DisplayName("Default (o JSON vacío, o plantilla Clásica) no emite el bloque de personalización")
     void default_sinBloque() {
         String porDefecto = prompt(PersonalizacionBotDTO.defaults());

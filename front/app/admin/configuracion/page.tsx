@@ -69,6 +69,9 @@ const schema = z.object({
   fbPageId: texto(100),
   fbPageAccessToken: texto(500),
   igToken: texto(500),
+  igAccountId: texto(100),
+  instagramDmActivo: z.boolean(),
+  messengerActivo: z.boolean(),
 
   impresionActiva: z.boolean(),
   urlWebhookImpresora: urlOpcional,
@@ -105,6 +108,9 @@ function aFormulario(c: MiConfiguracion): FormValues {
     fbPageId: c.fbPageId ?? "",
     fbPageAccessToken: "",
     igToken: "",
+    igAccountId: c.igAccountId ?? "",
+    instagramDmActivo: c.instagramDmActivo ?? false,
+    messengerActivo: c.messengerActivo ?? false,
     impresionActiva: c.impresionActiva ?? false,
     urlWebhookImpresora: c.urlWebhookImpresora ?? "",
     urlWebhookNotificaciones: c.urlWebhookNotificaciones ?? "",
@@ -136,6 +142,9 @@ function aPayload(v: FormValues): Partial<MiConfiguracion> {
     botActivo: v.botActivo,
     waPhoneId: v.waPhoneId.trim(),
     fbPageId: v.fbPageId.trim(),
+    igAccountId: v.igAccountId.trim(),
+    instagramDmActivo: v.instagramDmActivo,
+    messengerActivo: v.messengerActivo,
     impresionActiva: v.impresionActiva,
     urlWebhookImpresora: v.urlWebhookImpresora.trim(),
     urlWebhookNotificaciones: v.urlWebhookNotificaciones.trim(),
@@ -180,11 +189,14 @@ export default function ConfiguracionPage() {
     void cargar();
   }, [cargar]);
 
-  const webhookUrl = useMemo(() => {
-    if (!telefonoLocal) return "";
+  // Callback URL de cada canal para pegar en la app de Meta (una por objeto: whatsapp, page, instagram).
+  const webhookUrls = useMemo(() => {
+    if (!telefonoLocal) return { whatsapp: "", messenger: "", instagram: "" };
     const base = env.apiUrl.replace(/\/api\/?$/, "");
-    return `${base}/api/webhooks/meta/whatsapp/${telefonoLocal}`;
+    const url = (canal: string) => `${base}/api/webhooks/meta/${canal}/${telefonoLocal}`;
+    return { whatsapp: url("whatsapp"), messenger: url("messenger"), instagram: url("instagram") };
   }, [telefonoLocal]);
+  const webhookUrl = webhookUrls.whatsapp;
 
   const copiar = async (valor: string) => {
     try {
@@ -478,27 +490,61 @@ export default function ConfiguracionPage() {
           </div>
         </Seccion>
 
-        <Seccion titulo="Instagram y Facebook (opcional)" descripcion="Para que el bot responda comentarios en publicaciones.">
+        <Seccion
+          titulo="Canales: Instagram y Messenger"
+          descripcion="El bot toma pedidos también por mensaje directo de Instagram y por Messenger, igual que por WhatsApp. Con los mismos datos responde los comentarios de tus publicaciones."
+          acciones={botonVerTokens}
+        >
+          {!conBot ? (
+            <Aviso>
+              Instagram Direct y Messenger usan el mismo plan que el bot de WhatsApp (desde Estándar). Podés dejar todo
+              cargado: el bot empieza a responder cuando actives el plan.
+            </Aviso>
+          ) : null}
+          <div className="rounded-lg border border-border bg-muted/50 p-4 text-sm text-muted-foreground">
+            <p className="font-semibold text-foreground">Cómo conectarlos</p>
+            <ol className="mt-2 list-decimal space-y-1 pl-5">
+              <li>Pasá tu cuenta de Instagram a profesional y vinculala con la página de Facebook del local.</li>
+              <li>
+                En tu app de Meta sumá Messenger e Instagram, y generá un token de la página con los permisos{" "}
+                <code>pages_messaging</code> e <code>instagram_manage_messages</code>.
+              </li>
+              <li>
+                Pegá cada Callback URL de abajo en su webhook (objeto <em>Page</em> para Messenger e <em>Instagram</em>{" "}
+                para Instagram), con el mismo verify token que WhatsApp, y suscribí el campo <code>messages</code>.
+              </li>
+              <li>Cargá los datos acá y prendé cada canal.</li>
+            </ol>
+          </div>
+          <Interruptor
+            control={form.control}
+            name="messengerActivo"
+            id="cfg-messenger-activo"
+            label="Bot en Messenger"
+            descripcion="Responde los mensajes privados a la página de Facebook."
+          />
+          <Interruptor
+            control={form.control}
+            name="instagramDmActivo"
+            id="cfg-instagram-activo"
+            label="Bot en Instagram Direct"
+            descripcion="Responde los mensajes directos a la cuenta de Instagram."
+          />
           <Campo
-            id="cfg-ig-token"
-            label="Instagram — Access token"
-            descripcion={ayudaToken(config?.igConfigurado)}
-            error={errors.igToken?.message}
+            id="cfg-fb-page"
+            label="ID de la página de Facebook"
+            descripcion="Está en la página, en Información › Transparencia de la página, o en el panel de la app de Meta."
+            error={errors.fbPageId?.message}
           >
             <Input
-              type={tipoToken}
               autoComplete="off"
-              placeholder={placeholderToken(config?.igConfigurado)}
-              {...ariaCampo("cfg-ig-token", errors.igToken?.message, true)}
-              {...form.register("igToken")}
+              {...ariaCampo("cfg-fb-page", errors.fbPageId?.message, true)}
+              {...form.register("fbPageId")}
             />
-          </Campo>
-          <Campo id="cfg-fb-page" label="Facebook — Page ID" error={errors.fbPageId?.message}>
-            <Input autoComplete="off" {...ariaCampo("cfg-fb-page", errors.fbPageId?.message)} {...form.register("fbPageId")} />
           </Campo>
           <Campo
             id="cfg-fb-token"
-            label="Facebook — Page Access token"
+            label="Token de la página"
             descripcion={ayudaToken(config?.fbConfigurado)}
             error={errors.fbPageAccessToken?.message}
           >
@@ -510,6 +556,48 @@ export default function ConfiguracionPage() {
               {...form.register("fbPageAccessToken")}
             />
           </Campo>
+          <Campo
+            id="cfg-ig-account"
+            label="ID de la cuenta de Instagram"
+            descripcion="El ID de la cuenta profesional (no el @usuario). Lo ves en la app de Meta, en Instagram › Configuración de la API."
+            error={errors.igAccountId?.message}
+          >
+            <Input
+              autoComplete="off"
+              {...ariaCampo("cfg-ig-account", errors.igAccountId?.message, true)}
+              {...form.register("igAccountId")}
+            />
+          </Campo>
+          <Campo
+            id="cfg-ig-token"
+            label="Token de Instagram (comentarios)"
+            descripcion={ayudaToken(config?.igConfigurado)}
+            error={errors.igToken?.message}
+          >
+            <Input
+              type={tipoToken}
+              autoComplete="off"
+              placeholder={placeholderToken(config?.igConfigurado)}
+              {...ariaCampo("cfg-ig-token", errors.igToken?.message, true)}
+              {...form.register("igToken")}
+            />
+          </Campo>
+
+          <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/50 p-4">
+            <p className="text-sm font-semibold text-foreground">Callback URLs de Instagram y Messenger</p>
+            <UrlCallback
+              id="cfg-url-messenger"
+              etiqueta="Messenger (objeto Page)"
+              valor={webhookUrls.messenger}
+              onCopiar={copiar}
+            />
+            <UrlCallback
+              id="cfg-url-instagram"
+              etiqueta="Instagram"
+              valor={webhookUrls.instagram}
+              onCopiar={copiar}
+            />
+          </div>
         </Seccion>
 
         <Seccion titulo="Impresión y notificaciones" descripcion="Integración con impresora de comandas o webhooks externos.">
@@ -626,7 +714,9 @@ type CampoBooleano =
   | "botActivo"
   | "impresionActiva"
   | "resumenDiarioActivo"
-  | "resumenSemanalActivo";
+  | "resumenSemanalActivo"
+  | "instagramDmActivo"
+  | "messengerActivo";
 
 /** Switch con etiqueta asociada (`getByLabel` lo encuentra y el lector anuncia el estado). */
 function Interruptor({
@@ -672,6 +762,39 @@ function Interruptor({
         </div>
       )}
     />
+  );
+}
+
+/** Callback URL de solo lectura con botón para copiarla. */
+function UrlCallback({
+  id,
+  etiqueta,
+  valor,
+  onCopiar,
+}: {
+  id: string;
+  etiqueta: string;
+  valor: string;
+  onCopiar: (valor: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id} className="text-xs text-muted-foreground">
+        {etiqueta}
+      </Label>
+      <div className="flex items-center gap-2">
+        <Input id={id} readOnly value={valor} className="font-mono text-[13px]" />
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          onClick={() => onCopiar(valor)}
+          aria-label={`Copiar la Callback URL de ${etiqueta}`}
+        >
+          <Copy aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
   );
 }
 
