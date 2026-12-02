@@ -192,6 +192,37 @@ class ReportesServiceTest {
     }
 
     @Test
+    @DisplayName("Ingresos: cuentan todos los estados salvo PENDIENTE y CANCELADO")
+    void testEstadosConIngreso() {
+        assertThat(ReportesService.ESTADOS_CON_INGRESO).containsExactlyInAnyOrder(
+            EstadoPedido.CONFIRMADO, EstadoPedido.EN_PREPARACION, EstadoPedido.LISTO,
+            EstadoPedido.EN_CAMINO, EstadoPedido.ENTREGADO);
+
+        List<Pedido> pedidos = List.of(
+            Pedido.builder().estado(EstadoPedido.PENDIENTE).total(BigDecimal.valueOf(1000)).build(),
+            Pedido.builder().estado(EstadoPedido.CANCELADO).total(BigDecimal.valueOf(2000)).build(),
+            Pedido.builder().estado(EstadoPedido.CONFIRMADO).total(BigDecimal.valueOf(300)).build(),
+            Pedido.builder().estado(EstadoPedido.ENTREGADO).total(BigDecimal.valueOf(50)).build());
+
+        assertThat(ReportesService.sumarIngresos(pedidos)).isEqualByComparingTo("350");
+    }
+
+    @Test
+    @DisplayName("pedidosDelPeriodo - Excluye un pedido de las 00:00 exactas del día siguiente")
+    void testPedidosDelPeriodo_FinExclusivo() {
+        LocalDate dia = LocalDate.of(2026, 12, 2);
+        Pedido ultimoMinuto = Pedido.builder().id(1L).horaPedido(dia.atTime(23, 59, 59))
+            .estado(EstadoPedido.CONFIRMADO).total(BigDecimal.TEN).build();
+        Pedido diaSiguiente = Pedido.builder().id(2L).horaPedido(dia.plusDays(1).atStartOfDay())
+            .estado(EstadoPedido.CONFIRMADO).total(BigDecimal.ONE).build();
+
+        when(pedidoRepository.findByLocalAndHoraPedidoBetween(local, dia.atStartOfDay(), dia.plusDays(1).atStartOfDay()))
+            .thenReturn(List.of(ultimoMinuto, diaSiguiente));
+
+        assertThat(reportesService.pedidosDelPeriodo(local, dia, dia)).containsExactly(ultimoMinuto);
+    }
+
+    @Test
     @DisplayName("compararPeriodos - Calcula crecimiento y diferencia")
     void testCompararPeriodos_CalculaCrecimiento() {
         // Arrange: periodo1 tiene 2000 ventas, periodo2 tiene 1000

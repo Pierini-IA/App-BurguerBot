@@ -1,5 +1,6 @@
 package com.dioburger.controller;
 
+import com.dioburger.config.ZonaHoraria;
 import com.dioburger.model.dto.ConfiguracionLocalDTO;
 import com.dioburger.model.dto.MiLocalDTO;
 import com.dioburger.model.dto.PedidoDTO;
@@ -18,6 +19,7 @@ import com.dioburger.repository.PedidoRepository;
 import com.dioburger.repository.ReservaRepository;
 import com.dioburger.repository.UsuarioRepository;
 import com.dioburger.service.PedidoService;
+import com.dioburger.service.ReportesService;
 import com.dioburger.service.ReservaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -61,6 +63,7 @@ public class LocalController extends BaseController {
     private final ReservaRepository reservaRepository;
     private final UsuarioRepository usuarioRepository;
     private final LocalRepository localRepository;
+    private final ReportesService reportesService;
 
     // ========== PEDIDOS ==========
 
@@ -106,7 +109,7 @@ public class LocalController extends BaseController {
 
         var local = obtenerLocal(telefonoLocal);
 
-        LocalDateTime inicioDia = LocalDate.now().atStartOfDay();
+        LocalDateTime inicioDia = ZonaHoraria.hoy().atStartOfDay();
         LocalDateTime finDia = inicioDia.plusDays(1);
 
         List<Pedido> pedidosDelDia = pedidoRepository
@@ -214,7 +217,7 @@ public class LocalController extends BaseController {
 
         var local = obtenerLocal(telefonoLocal);
 
-        LocalDateTime inicioDia = LocalDate.now().atStartOfDay();
+        LocalDateTime inicioDia = ZonaHoraria.hoy().atStartOfDay();
         LocalDateTime finDia = inicioDia.plusDays(1);
 
         List<Reserva> reservasDelDia = reservaRepository
@@ -332,35 +335,42 @@ public class LocalController extends BaseController {
     // ========== ESTADÍSTICAS ==========
 
     /**
-     * Obtiene un resumen estadístico del día actual.
-     * Incluye: total de pedidos, total de reservas, ingresos estimados.
-     * 
+     * Obtiene un resumen estadístico del día actual (dashboard básico, todos los planes).
+     *
+     * <p>"Hoy" es el día de Argentina ({@link ZonaHoraria#hoy()}). {@code totalPedidos} cuenta
+     * todos los pedidos del día, en cualquier estado. {@code ingresosPedidos} solo suma los que
+     * generan ingreso — CONFIRMADO, EN_PREPARACION, LISTO, EN_CAMINO y ENTREGADO; no cuentan
+     * PENDIENTE ni CANCELADO — con la misma regla que los reportes
+     * ({@link ReportesService#ESTADOS_CON_INGRESO}), así que para el mismo día coincide con
+     * {@code totalVentas} de {@code /api/reportes}. Este endpoint no exige REPORTES_AVANZADOS.</p>
+     *
      * @param telefonoLocal Teléfono del local
      * @return Objeto con estadísticas del día
      */
     @GetMapping("/estadisticas/dia")
     public ResponseEntity<EstadisticasDelDia> obtenerEstadisticasDelDia(
             @RequestParam(required = false) String telefonoLocal) {
-        
+
         log.info("🏪 Panel web consulta estadísticas del día - Local: {}", telefonoLocal);
 
         var local = obtenerLocal(telefonoLocal);
 
-        LocalDateTime inicioDia = LocalDate.now().atStartOfDay();
+        LocalDate hoy = ZonaHoraria.hoy();
+        LocalDateTime inicioDia = hoy.atStartOfDay();
         LocalDateTime finDia = inicioDia.plusDays(1);
 
-        // Pedidos del día
-        List<Pedido> pedidosDelDia = pedidoRepository
-                .findByLocalAndHoraPedidoBetween(local, inicioDia, finDia);
+        // Pedidos del día (misma consulta que usan los reportes)
+        List<Pedido> pedidosDelDia = reportesService.pedidosDelPeriodo(local, hoy, hoy);
 
         // Reservas del día
         List<Reserva> reservasDelDia = reservaRepository
-                .findByMesas_LocalAndHoraReservaBetween(local, inicioDia, finDia);
+                .findByMesas_LocalAndHoraReservaBetween(local, inicioDia, finDia).stream()
+                .filter(r -> r.getHoraReserva() == null || r.getHoraReserva().isBefore(finDia))
+                .distinct() // el join con mesas repite la reserva si ocupa varias
+                .toList();
 
-        // Calcular ingresos
-        BigDecimal ingresosPedidos = pedidosDelDia.stream()
-                .map(Pedido::getTotal)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        // Ingresos: fuente única compartida con ReportesService
+        BigDecimal ingresosPedidos = ReportesService.sumarIngresos(pedidosDelDia);
 
         BigDecimal ingresosReservas = reservasDelDia.stream()
                 .map(Reserva::getGastoTotal)
