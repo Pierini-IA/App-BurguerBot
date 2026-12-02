@@ -210,6 +210,8 @@ export default function UsuariosPage() {
         return "primary";
       case Rol.COCINA:
         return "secondary";
+      case Rol.MOSTRADOR:
+        return "info";
       default:
         return "default";
     }
@@ -350,6 +352,7 @@ export default function UsuariosPage() {
                     <MenuItem value={Rol.SUPERADMIN}>SUPERADMIN</MenuItem>
                     <MenuItem value={Rol.ADMIN}>ADMIN</MenuItem>
                     <MenuItem value={Rol.COCINA}>COCINA</MenuItem>
+                    <MenuItem value={Rol.MOSTRADOR}>MOSTRADOR</MenuItem>
                   </TextField>
                 )}
               />

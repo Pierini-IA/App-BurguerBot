@@ -12,6 +12,7 @@ import type { ErrorLike } from "@/lib/api/axios";
 import { PlattoLogo } from "@/components/brand/platto-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
+import { homeForRole } from "@/lib/auth/route-access";
 
 // Schema de validación con Zod
 const loginSchema = z.object({
@@ -33,6 +34,8 @@ const inputClass =
  * - SUPERADMIN → /superadmin
  * - ADMIN → /admin/dashboard
  * - COCINA → /cocina
+ * - MOSTRADOR → /mostrador
+ * (la tabla vive en `lib/auth/route-access.ts`)
  */
 export default function LoginPage() {
   const router = useRouter();
@@ -66,19 +69,7 @@ export default function LoginPage() {
   const redirectByRole = () => {
     if (!user) return;
 
-    switch (user.rol) {
-      case "ROLE_SUPERADMIN":
-        router.push("/superadmin");
-        break;
-      case "ROLE_ADMIN":
-        router.push("/admin/dashboard");
-        break;
-      case "ROLE_COCINA":
-        router.push("/cocina");
-        break;
-      default:
-        router.push("/");
-    }
+    router.push(homeForRole(user.rol));
   };
 
   const onSubmit = async (data: LoginFormData) => {

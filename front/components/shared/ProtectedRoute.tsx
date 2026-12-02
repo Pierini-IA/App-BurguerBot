@@ -5,16 +5,21 @@ import { useRouter } from "next/navigation";
 import { Box, CircularProgress } from "@mui/material";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { Rol } from "@/types/usuario";
+import { homeForRole } from "@/lib/auth/route-access";
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
-  allowedRoles?: Rol[];
+  allowedRoles?: readonly Rol[];
   redirectTo?: string;
 }
 
 /**
  * Componente de Ruta Protegida
- * Valida autenticación y roles antes de renderizar el contenido
+ * Valida autenticación y roles antes de renderizar el contenido.
+ *
+ * Es la segunda línea: `proxy.ts` ya filtra en el servidor con la misma matriz
+ * (`lib/auth/route-access.ts`); este guard cubre la navegación del lado cliente
+ * y el caso en que la cookie y el store queden desalineados.
  *
  * @param children - Contenido a proteger
  * @param allowedRoles - Array de roles permitidos (opcional, por defecto permite cualquier rol autenticado)
@@ -61,19 +66,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
     if (!isChecking && !isLoading && isAuthenticated && user && allowedRoles) {
       if (!allowedRoles.includes(user.rol)) {
         // Redirigir a la página correspondiente según su rol
-        switch (user.rol) {
-          case Rol.SUPERADMIN:
-            router.push("/superadmin");
-            break;
-          case Rol.ADMIN:
-            router.push("/admin/dashboard");
-            break;
-          case Rol.COCINA:
-            router.push("/cocina");
-            break;
-          default:
-            router.push("/");
-        }
+        router.push(homeForRole(user.rol));
       }
     }
   }, [isChecking, isLoading, isAuthenticated, user, allowedRoles, redirectTo, router]);

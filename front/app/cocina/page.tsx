@@ -3,7 +3,7 @@
 import { ProtectedRoute } from "@/components/shared/ProtectedRoute";
 import { LocalProvider } from "@/lib/context/LocalContext";
 import { CocinaBoard } from "@/components/cocina/CocinaBoard";
-import { Rol } from "@/types/usuario";
+import { ROUTE_ROLES } from "@/lib/auth/route-access";
 
 /**
  * Panel de Cocina.
@@ -14,7 +14,7 @@ import { Rol } from "@/types/usuario";
  */
 export default function CocinaPage() {
   return (
-    <ProtectedRoute allowedRoles={[Rol.COCINA, Rol.ADMIN, Rol.SUPERADMIN]}>
+    <ProtectedRoute allowedRoles={ROUTE_ROLES["/cocina"]}>
       <LocalProvider>
         <CocinaBoard />
       </LocalProvider>

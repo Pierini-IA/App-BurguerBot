@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { ProtectedRoute } from "@/components/shared/ProtectedRoute";
 import { Box, Grid, Paper, Typography, Stack } from "@mui/material";
 import { Store, People, TrendingUp, CheckCircle } from "@mui/icons-material";
-import { Rol } from "@/types/usuario";
+import { ROUTE_ROLES } from "@/lib/auth/route-access";
 import { useLocalesStore } from "@/lib/stores/localesStore";
 import { useUsuariosStore } from "@/lib/stores/usuariosStore";
 
@@ -131,7 +131,7 @@ function SuperAdminContent() {
 
 export default function SuperAdminPage() {
   return (
-    <ProtectedRoute allowedRoles={[Rol.SUPERADMIN]}>
+    <ProtectedRoute allowedRoles={ROUTE_ROLES["/superadmin"]}>
       <SuperAdminContent />
     </ProtectedRoute>
   );

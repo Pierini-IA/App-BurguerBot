@@ -1,6 +1,7 @@
 import { apiClient } from "./axios";
 import { LoginCredentials, LoginResponse } from "@/types/usuario";
 import { defaults } from "@/lib/config/defaults";
+import { clearSessionCookie } from "@/lib/auth/session-cookie";
 
 /**
  * API Service para autenticación
@@ -18,11 +19,12 @@ export const authApi = {
   },
 
   /**
-   * Logout - Limpia localStorage
+   * Logout - Limpia localStorage y la cookie de sesión del proxy
    * En el futuro podría invalidar el token en backend
    */
   logout: (): void => {
     localStorage.removeItem(defaults.storage.token);
     localStorage.removeItem(defaults.storage.user);
+    clearSessionCookie();
   },
 };

@@ -13,10 +13,11 @@ import { LocalProvider, useLocal } from "@/lib/context/LocalContext";
 import { AppShell } from "@/components/layout/app-shell";
 import { adminNav } from "@/components/layout/nav-config";
 import { Rol } from "@/types/usuario";
+import { ROUTE_ROLES } from "@/lib/auth/route-access";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <ProtectedRoute allowedRoles={[Rol.ADMIN, Rol.SUPERADMIN]}>
+    <ProtectedRoute allowedRoles={ROUTE_ROLES["/admin"]}>
       <LocalProvider>
         <AdminLayoutContent>{children}</AdminLayoutContent>
       </LocalProvider>
@@ -36,7 +37,7 @@ function AdminLayoutContent({ children }: { children: React.ReactNode }) {
 
   return (
     <AppShell
-      sections={adminNav(hasFeature)}
+      sections={adminNav(hasFeature, user?.rol)}
       area="Panel del local"
       account={{
         name: user?.username ?? "",

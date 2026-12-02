@@ -4,6 +4,7 @@ import { Usuario, LoginCredentials, Rol } from "@/types/usuario";
 import { authApi } from "@/lib/api/auth";
 import { defaults } from "@/lib/config/defaults";
 import type { ErrorLike } from "@/lib/api/axios";
+import { clearSessionCookie, setSessionCookie } from "@/lib/auth/session-cookie";
 
 /**
  * Estado de autenticación
@@ -27,7 +28,8 @@ interface AuthState {
 
 /**
  * Store de autenticación con Zustand
- * Persiste token y usuario en localStorage
+ * Persiste token y usuario en localStorage, y copia el JWT a la cookie de sesión
+ * que lee `proxy.ts` (ver `lib/auth/session-cookie.ts`).
  */
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -47,6 +49,8 @@ export const useAuthStore = create<AuthState>()(
 
           // Guardar token en localStorage
           localStorage.setItem(defaults.storage.token, response.token);
+          // Y en una cookie, para que el proxy de Next pueda rutear por rol en el servidor
+          setSessionCookie(response.token);
 
           // Convertir la respuesta del backend a Usuario
           const user: Usuario = {
@@ -102,6 +106,7 @@ export const useAuthStore = create<AuthState>()(
         const state = get();
 
         if (!token || !state.user) {
+          clearSessionCookie();
           set({ isAuthenticated: false, isLoading: false });
           return;
         }
@@ -124,6 +129,15 @@ export const useAuthStore = create<AuthState>()(
         user: state.user,
         isAuthenticated: state.isAuthenticated,
       }),
+      // Mantiene la cookie del proxy alineada con localStorage al cargar la app:
+      // sesiones iniciadas antes de que existiera la cookie la recuperan, y una
+      // sesión borrada no deja una cookie huérfana.
+      onRehydrateStorage: () => (state) => {
+        if (typeof window === "undefined") return;
+        const token = localStorage.getItem(defaults.storage.token);
+        if (token && state?.user && state.isAuthenticated) setSessionCookie(token);
+        else clearSessionCookie();
+      },
     }
   )
 );

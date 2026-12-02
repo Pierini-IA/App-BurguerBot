@@ -14,6 +14,8 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import type { ShellNavItem, ShellNavSection } from "./app-shell";
+import { canAccess } from "@/lib/auth/route-access";
+import type { Rol } from "@/types/usuario";
 
 /** Ítem del panel de admin, con la `Feature` del plan que lo habilita (si aplica). */
 type AdminNavItem = ShellNavItem & { requiredFeature?: string };
@@ -57,12 +59,16 @@ const adminSections: { label: string; items: AdminNavItem[] }[] = [
   },
 ];
 
-/** Secciones del admin filtradas por las features del plan del local. */
-export function adminNav(hasFeature: (feature: string) => boolean): ShellNavSection[] {
+/**
+ * Secciones del admin filtradas por las features del plan del local y por el rol
+ * (ej. SUPERADMIN entra al panel pero no a cocina ni a mostrador).
+ */
+export function adminNav(hasFeature: (feature: string) => boolean, rol?: Rol | null): ShellNavSection[] {
   return adminSections.map((section) => ({
     label: section.label,
     items: section.items
       .filter((item) => !item.requiredFeature || hasFeature(item.requiredFeature))
+      .filter((item) => !rol || canAccess(item.href, rol))
       .map(({ name, href, icon, match, badge }): ShellNavItem => ({ name, href, icon, match, badge })),
   }));
 }
