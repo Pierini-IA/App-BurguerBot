@@ -1,6 +1,6 @@
 # Testing del backend
 
-Última corrida verificada: **2026-12-02 — 400 tests, 0 fallos** (`mvn test`).
+Última corrida verificada: **2026-12-02 — 429 tests, 0 fallos** (`mvn test`).
 
 ## Cómo correr
 
@@ -30,7 +30,7 @@ Postgres real.
 |---|---|---|
 | L1 Auth, roles y tenancy | `security/TenantIsolationTest` (cross-tenant: 403 por teléfono ajeno, 404 por id ajeno, el recurso no cambia; roles COCINA/MOSTRADOR; superadmin; sin exposición de password) · `security/LoginAttemptServiceTest` · `controller/AuthControllerTest` | integración + unitario |
 | L2 Planes y features | `security/PlanGatingTest` (gating sobre controllers reales: 402 por plan o vencimiento, API key del bot) · `aspect/PlanValidationAspectTest` · `integration/PlanValidationIntegrationTest` · `service/PlanServiceTest` | unitario + integración |
-| L3 Menú | `controller/AdminControllerTest` · `service/MenuServiceTest` · `service/CatalogoServiceTest` · `service/PromocionServiceTest` · `mapper/ProductoMapperTest` | unitario (repos mockeados) |
+| L3 Menú | `controller/ProductoActualizacionTest` (PUT parcial de producto con JWT real: un campo no toca los demás ni la receta, `recetas: []` vacía, promos y flags se guardan, validación 400 sin cambios, categoría/ingrediente de otro local rechazado) · `controller/AdminControllerTest` · `service/MenuServiceTest` · `service/CatalogoServiceTest` · `service/PromocionServiceTest` · `mapper/ProductoMapperTest` | integración + unitario |
 | L4 Stock | `service/StockConcurrenciaIntegrationTest` (sin `@Transactional`, hilos reales contra Postgres: 2 pedidos sobre la última unidad → 1 pasa, 1 falla, stock 0; 10 pedidos con stock 3 → exactamente 3 pasan; restaurar + descontar en la misma transacción; cancelar un pedido restaura el stock) · `controller/IngredienteStockApiTest` (stock o mínimo negativo por API → 400) · `service/StockServiceTest` (validación antes de descontar, suma de items, ingrediente limitante, evento de stock bajo, restauración) | integración + unitario |
 | L5 Pedidos | `integration/PedidoEstadosIntegrationTest` (tabla completa de transiciones por rol vía `PATCH /estado` con JWT real: 200 / 403 / 409 y el estado no cambia si falla; cancelar restaura stock, COCINA no cancela; extras persistidos y cobrados; el bot solo cancela/modifica pedidos de su teléfono) · `service/PedidoStateMachineTest` (7×7×5 combinaciones contra la tabla de ADR-007 escrita a mano; EN_CAMINO solo DELIVERY; CONFIRMADO sin entradas) · `service/PedidoServiceEstadosYExtrasTest` (extras: total, local, aplicabilidad, inactivo, repetido; modificar valida productos del local; cancelación restaura stock; notificaciones) · `service/PedidoServiceTest` · `dto/Pedido*Test` · `mapper/PedidoMapperTest` | integración + unitario |
 | L6 Cocina / tiempo real | `controller/CocinaControllerTest` · `service/WebSocketServiceTest` | unitario |

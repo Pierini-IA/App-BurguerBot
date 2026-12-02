@@ -94,15 +94,29 @@ export interface Producto {
 
 /**
  * Datos para crear/editar producto.
- * El backend recibe la entidad `Producto`: para asociar categoría y receta
- * se envían objetos anidados con `id`.
+ * Categoría y receta se envían como objetos anidados con `id`.
+ *
+ * En el PUT (edición) la semántica es parcial: lo que no se manda no se toca.
+ * `descripcion: ""` la borra, `categoria: { id: null }` la quita y
+ * `recetas: []` vacía la receta (omitir `recetas` la deja como está).
  */
 export interface ProductoFormData {
   nombre: string;
   descripcion?: string;
   precio: number;
-  categoria?: { id: number };
+  categoria?: { id: number | null };
   recetas?: { ingrediente: { id: number }; cantidadRequerida: number }[];
+  tipoProducto?: "SIMPLE" | "CON_RECETA";
+  permiteExtras?: boolean;
+  esExtra?: boolean;
+  tienePromocion?: boolean;
+  precioPromocion?: number;
+  /** "HH:mm" */
+  horaInicioPromo?: string;
+  /** "HH:mm" */
+  horaFinPromo?: string;
+  /** Días en inglés (MONDAY…SUNDAY). En el PUT, [] = todos los días. */
+  diasPromocion?: string[];
 }
 
 /**

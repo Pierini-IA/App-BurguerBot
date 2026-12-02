@@ -129,8 +129,17 @@ Obtiene el menú completo del local agrupado por categorías.
 |--------|----------|-------------|
 | GET | `/api/admin/productos` | Listar productos |
 | POST | `/api/admin/productos` | Crear producto |
-| PUT | `/api/admin/productos/{id}` | Actualizar |
+| PUT | `/api/admin/productos/{id}` | Actualizar (parcial) |
 | DELETE | `/api/admin/productos/{id}` | Eliminar |
+
+**PUT parcial** (`ProductoUpdateDTO`): lo que no viene o viene `null` no se toca.
+Campos: `nombre`, `descripcion` (`""` la borra), `precio` (> 0; también actualiza `precioBase`),
+`categoria` (`{"id": X}` asigna, `{"id": null}` quita), `tipoProducto` (`SIMPLE`/`CON_RECETA`),
+`permiteExtras`, `esExtra`, `tienePromocion`, `precioPromocion`, `horaInicioPromo`/`horaFinPromo`
+(`"HH:mm"`, ambas o ninguna), `diasPromocion` (`["MONDAY", ...]`, `[]` = todos los días) y
+`recetas` (ausente = no tocar, `[]` = vaciar, lista = reemplazar; `[{"ingrediente": {"id": X}, "cantidadRequerida": 2}]`).
+Datos inválidos, promo activa sin precio de promo (o ≥ precio), ingrediente repetido, o categoría /
+ingrediente inexistente o de otro local → **400** sin modificar nada. Producto de otro local → **404**.
 
 ### Categorías
 
