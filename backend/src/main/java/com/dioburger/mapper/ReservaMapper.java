@@ -29,6 +29,7 @@ public interface ReservaMapper {
      */
     @Mapping(target = "mesas", source = "mesas", qualifiedByName = "mesasToDTO")
     @Mapping(target = "fechaCreacion", ignore = true)
+    @Mapping(target = "horaFin", ignore = true)
     ReservaResponseDTO toResponseDTO(Reserva reserva);
 
     /**

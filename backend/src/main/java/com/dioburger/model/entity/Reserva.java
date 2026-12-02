@@ -33,6 +33,14 @@ public class Reserva {
     private Long id;
 
     /**
+     * Local de la reserva (V15). Es la fuente del aislamiento por tenant: ya no se deriva de las mesas.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "local_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Local local;
+
+    /**
      * Cliente que realizó la reserva.
      */
     @ManyToOne(fetch = FetchType.LAZY)

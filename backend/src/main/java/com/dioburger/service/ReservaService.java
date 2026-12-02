@@ -1,5 +1,7 @@
 package com.dioburger.service;
 
+import com.dioburger.config.ZonaHoraria;
+import com.dioburger.exception.EstadoReservaInvalidoException;
 import com.dioburger.exception.HorarioNoDisponibleException;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.exception.ReservaDuplicadaException;
@@ -11,284 +13,333 @@ import com.dioburger.model.enums.EstadoReserva;
 import com.dioburger.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Servicio para gestionar reservas de mesas.
- * Incluye asignación inteligente de mesas, idempotencia y registro de gastos.
- * 
+ * Reservas de mesas (capa L7, ADR-012).
+ *
+ * <ul>
+ *   <li>La reserva guarda su local (V15); el aislamiento por tenant se hace con esa columna.</li>
+ *   <li>Una reserva ocupa sus mesas durante una franja {@code [hora, hora + duración)}; la
+ *       duración es configurable ({@code app.reservas.duracion-minutos}, por defecto 120).
+ *       Una mesa está libre para una franja si no tiene reservas activas (CONFIRMADA u
+ *       OCUPADA) que se solapen. {@code Mesa.disponible} ya no se toca: significa "mesa
+ *       habilitada para reservar".</li>
+ *   <li>La hora tiene que caer dentro del horario de reservas del local, alineada a un turno
+ *       (apertura + k × intervalo), no en el pasado (hora argentina) y con cupo en el turno
+ *       ({@code maxReservasPorIntervalo}).</li>
+ *   <li>Registrar gasto y cancelar solo desde CONFIRMADA u OCUPADA; si no → 409.</li>
+ * </ul>
+ *
  * @author Dio Burger Team
- * @version 1.0
+ * @version 2.0
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class ReservaService {
 
+    /** Duración por defecto de una reserva si la propiedad no está o es inválida. */
+    public static final int DURACION_DEFAULT_MINUTOS = 120;
+
+    /** Estados desde los que se puede cancelar o registrar el gasto. */
+    private static final Set<EstadoReserva> ESTADOS_ABIERTOS =
+            EnumSet.of(EstadoReserva.CONFIRMADA, EstadoReserva.OCUPADA);
+
     private final ReservaRepository reservaRepository;
     private final MesaRepository mesaRepository;
     private final ClienteRepository clienteRepository;
     private final ReservaMapper reservaMapper;
-    private final HorarioService horarioService;
     private final LocalService localService;
 
+    /** Minutos que una reserva ocupa sus mesas. */
+    @Value("${app.reservas.duracion-minutos:" + DURACION_DEFAULT_MINUTOS + "}")
+    private int duracionMinutos = DURACION_DEFAULT_MINUTOS;
+
+    /** Duración efectiva de una reserva. */
+    public Duration duracionReserva() {
+        return Duration.ofMinutes(duracionMinutos > 0 ? duracionMinutos : DURACION_DEFAULT_MINUTOS);
+    }
+
+    // ==================== CREAR ====================
+
     /**
-     * Crea una nueva reserva asignando mesas según la capacidad requerida.
-     * Implementa idempotencia mediante requestId.
-     * 
-     * @param telefonoLocal Teléfono del local (Multi-Tenant ID)
-     * @param dto Datos de la reserva
-     * @return ReservaResponseDTO con la información de la reserva creada
-     * @throws NotFoundException Si el local no existe
-     * @throws ReservaDuplicadaException Si el requestId ya fue procesado
-     * @throws HorarioNoDisponibleException Si no hay mesas disponibles
+     * Crea una reserva asignando mesas libres en la franja pedida. Idempotente por
+     * {@code requestId} dentro del mismo local.
+     *
+     * @throws NotFoundException si el local no existe
+     * @throws ReservaDuplicadaException si el requestId ya se usó en otro local
+     * @throws IllegalArgumentException si el local no acepta reservas o faltan datos (400)
+     * @throws HorarioNoDisponibleException fuera de horario, en el pasado, turno lleno o sin mesas (400)
      */
     @Transactional
     public ReservaResponseDTO crearReserva(String telefonoLocal, ReservaDTO dto) {
-        log.info("Iniciando creación de reserva para {} personas en {}", 
+        log.info("Iniciando creación de reserva para {} personas en {}",
                 dto.getNumeroPersonas(), telefonoLocal);
 
-        // 1. Verificar idempotencia
-        Optional<Reserva> reservaExistente = reservaRepository.findByRequestId(dto.getRequestId());
-        if (reservaExistente.isPresent()) {
-            log.warn("Reserva duplicada detectada con requestId: {}", dto.getRequestId());
-            return reservaMapper.toResponseDTO(reservaExistente.get());
-        }
-
-        // 2. Verificar que el local existe y permite reservas
         Local local = localService.buscarPorTelefono(telefonoLocal);
 
-        if (!local.getConfiguracion().getPermiteReservas()) {
-            throw new IllegalStateException("El local no acepta reservas actualmente");
+        // 1. Idempotencia (solo dentro del mismo local: no se devuelve una reserva ajena)
+        Optional<Reserva> existente = reservaRepository.findByRequestId(dto.getRequestId());
+        if (existente.isPresent()) {
+            Reserva r = existente.get();
+            if (r.getLocal() == null || !Objects.equals(r.getLocal().getId(), local.getId())) {
+                throw new ReservaDuplicadaException("El requestId ya fue usado");
+            }
+            log.warn("Reserva duplicada detectada con requestId: {}", dto.getRequestId());
+            return toDTO(r);
         }
 
-        // 3. Verificar que hay horarios disponibles para reservas
-        List<String> horariosDisponibles = horarioService.getHorariosSugeridosReservas(telefonoLocal);
-        if (horariosDisponibles.isEmpty()) {
-            throw new HorarioNoDisponibleException("No hay horarios disponibles para reservas");
+        // 2. El local acepta reservas
+        ConfiguracionLocal config = local.getConfiguracion();
+        if (config == null || !Boolean.TRUE.equals(config.getPermiteReservas())) {
+            throw new IllegalArgumentException("El local no acepta reservas actualmente");
+        }
+        if (dto.getNumeroPersonas() == null || dto.getNumeroPersonas() <= 0) {
+            throw new IllegalArgumentException("El número de personas debe ser mayor a 0");
         }
 
-        // 4. Buscar mesas disponibles para la hora solicitada
-        List<Mesa> mesasDisponibles = mesaRepository.findByLocalAndDisponibleTrue(local);
-        
-        if (mesasDisponibles.isEmpty()) {
-            throw new HorarioNoDisponibleException("No hay mesas disponibles en este momento");
+        // 3. Horario: dentro de la franja de reservas, alineado a un turno, no en el pasado
+        LocalDateTime hora = dto.getHoraReserva();
+        validarHorario(config, hora);
+
+        // 4. Lock de las mesas del local: serializa reservas simultáneas del mismo local
+        List<Mesa> habilitadas = new ArrayList<>(mesaRepository.findHabilitadasForUpdate(local));
+
+        // 5. Cupo del turno
+        Integer intervalo = config.getIntervaloMinutosReservas();
+        Integer maxPorTurno = config.getMaxReservasPorIntervalo();
+        if (maxPorTurno != null && maxPorTurno > 0) {
+            LocalDateTime finTurno = hora.plusMinutes(intervalo != null && intervalo > 0 ? intervalo : 1);
+            long enTurno = reservaRepository.countActivasEnTurno(
+                    local, ReservaRepository.ESTADOS_ACTIVOS, hora, finTurno);
+            if (enTurno >= maxPorTurno) {
+                throw new HorarioNoDisponibleException(String.format(
+                        "El turno de las %s ya tiene el máximo de %d reservas", hora.toLocalTime(), maxPorTurno));
+            }
         }
 
-        // 5. Asignar mesas según capacidad requerida
-        Set<Mesa> mesasAsignadas = asignarMesas(mesasDisponibles, dto.getNumeroPersonas());
+        // 6. Mesas libres en la franja (sin reservas activas que se solapen)
+        Duration duracion = duracionReserva();
+        Set<Long> ocupadas = reservaRepository.findMesasOcupadasEntre(
+                local, ReservaRepository.ESTADOS_ACTIVOS, hora.minus(duracion), hora.plus(duracion));
+        List<Mesa> libres = habilitadas.stream()
+                .filter(m -> !ocupadas.contains(m.getId()))
+                .collect(Collectors.toCollection(ArrayList::new));
 
+        if (libres.isEmpty()) {
+            throw new HorarioNoDisponibleException("No hay mesas libres para ese horario");
+        }
+
+        Set<Mesa> mesasAsignadas = asignarMesas(libres, dto.getNumeroPersonas());
         if (mesasAsignadas.isEmpty()) {
             throw new HorarioNoDisponibleException(
-                    String.format("No hay mesas disponibles para %d personas", dto.getNumeroPersonas()));
+                    String.format("No hay mesas libres para %d personas en ese horario", dto.getNumeroPersonas()));
         }
 
-        // 6. Buscar o crear cliente
+        // 7. Cliente
         Cliente cliente = clienteRepository.findByTelefono(dto.getCliente().getTelefono())
                 .orElseGet(() -> {
-                    Cliente nuevoCliente = new Cliente();
-                    nuevoCliente.setNombre(dto.getCliente().getNombre());
-                    nuevoCliente.setTelefono(dto.getCliente().getTelefono());
-                    Cliente clienteGuardado = clienteRepository.save(nuevoCliente);
-                    log.info("Nuevo cliente creado: {} ({})", clienteGuardado.getNombre(), clienteGuardado.getTelefono());
-                    return clienteGuardado;
+                    Cliente nuevo = new Cliente();
+                    nuevo.setNombre(dto.getCliente().getNombre());
+                    nuevo.setTelefono(dto.getCliente().getTelefono());
+                    return clienteRepository.save(nuevo);
                 });
 
-        // 7. Crear la reserva
+        // 8. Guardar
         Reserva reserva = new Reserva();
+        reserva.setLocal(local);
         reserva.setCliente(cliente);
         reserva.setMesas(mesasAsignadas);
-        reserva.setHoraReserva(dto.getHoraReserva());
+        reserva.setHoraReserva(hora);
         reserva.setNumeroPersonas(dto.getNumeroPersonas());
         reserva.setObservaciones(dto.getObservaciones());
         reserva.setRequestId(dto.getRequestId());
         reserva.setEstado(EstadoReserva.CONFIRMADA);
         reserva.setGastoTotal(BigDecimal.ZERO);
 
-        // 8. Marcar mesas como no disponibles
-        mesasAsignadas.forEach(mesa -> {
-            mesa.setDisponible(false);
-            log.debug("Mesa {} marcada como no disponible", mesa.getNumero());
-        });
+        Reserva guardada = reservaRepository.save(reserva);
 
-        // 9. Guardar reserva
-        Reserva reservaGuardada = reservaRepository.save(reserva);
+        log.info("Reserva creada: ID={}, Local={}, Mesas={}, Hora={}",
+                guardada.getId(), local.getId(),
+                mesasAsignadas.stream().map(Mesa::getNumero).toList(), hora);
 
-        log.info("Reserva creada exitosamente: ID={}, Cliente={}, Mesas={}, Hora={}",
-                reservaGuardada.getId(),
-                cliente.getNombre(),
-                mesasAsignadas.stream().map(Mesa::getNumero).collect(Collectors.toList()),
-                dto.getHoraReserva());
-
-        // 10. Convertir a DTO y retornar
-        return reservaMapper.toResponseDTO(reservaGuardada);
+        return toDTO(guardada);
     }
 
     /**
-     * Asigna mesas de forma inteligente para un grupo de personas.
-     * Puede asignar una o múltiples mesas según la capacidad requerida.
-     * 
-     * Estrategia:
-     * 1. Ordena las mesas por capacidad ascendente
-     * 2. Selecciona la combinación más eficiente de mesas
-     * 3. Prioriza usar menos mesas cuando sea posible
-     * 
-     * @param disponibles Lista de mesas disponibles
-     * @param numeroPersonas Cantidad de personas a acomodar
-     * @return Set de mesas asignadas (vacío si no se puede acomodar)
+     * Valida la hora contra el horario de reservas del local (hora argentina).
+     *
+     * <p>La franja es {@code [horaAperturaReservas, horaCierreReservas)}. Si el cierre es menor o
+     * igual a la apertura, la franja cruza la medianoche (12:00–00:00 termina a la medianoche;
+     * apertura = cierre es todo el día). Los turnos empiezan en apertura + k × intervalo.</p>
      */
-    private Set<Mesa> asignarMesas(List<Mesa> disponibles, Integer numeroPersonas) {
-        // Ordenar por capacidad ascendente para optimizar asignación
-        disponibles.sort(Comparator.comparing(Mesa::getCapacidad));
+    void validarHorario(ConfiguracionLocal config, LocalDateTime hora) {
+        if (hora == null) {
+            throw new IllegalArgumentException("La hora de la reserva es obligatoria");
+        }
+        if (hora.isBefore(ZonaHoraria.ahora())) {
+            throw new HorarioNoDisponibleException("No se puede reservar en una hora que ya pasó");
+        }
 
+        LocalTime apertura = config.getHoraAperturaReservas();
+        LocalTime cierre = config.getHoraCierreReservas();
+        if (apertura == null || cierre == null) {
+            throw new HorarioNoDisponibleException("El local no tiene configurado el horario de reservas");
+        }
+
+        LocalTime t = hora.toLocalTime();
+        LocalDate dia = hora.toLocalDate();
+        LocalDateTime inicioJornada;
+        if (cierre.isAfter(apertura)) {
+            if (t.isBefore(apertura) || !t.isBefore(cierre)) {
+                throw fueraDeHorario(apertura, cierre);
+            }
+            inicioJornada = dia.atTime(apertura);
+        } else if (!t.isBefore(apertura)) {
+            inicioJornada = dia.atTime(apertura);
+        } else if (t.isBefore(cierre)) {
+            inicioJornada = dia.minusDays(1).atTime(apertura);
+        } else {
+            throw fueraDeHorario(apertura, cierre);
+        }
+
+        Integer intervalo = config.getIntervaloMinutosReservas();
+        if (intervalo != null && intervalo > 0) {
+            Duration desdeApertura = Duration.between(inicioJornada, hora);
+            boolean alineada = desdeApertura.toSecondsPart() == 0 && desdeApertura.toNanosPart() == 0
+                    && desdeApertura.toMinutes() % intervalo == 0;
+            if (!alineada) {
+                throw new HorarioNoDisponibleException(String.format(
+                        "Las reservas se toman en turnos de %d minutos desde las %s", intervalo, apertura));
+            }
+        }
+    }
+
+    private static HorarioNoDisponibleException fueraDeHorario(LocalTime apertura, LocalTime cierre) {
+        return new HorarioNoDisponibleException(String.format(
+                "El horario de reservas es de %s a %s", apertura, cierre));
+    }
+
+    /**
+     * Asigna mesas para un grupo. Si una sola mesa alcanza, usa la más chica que alcance; si no,
+     * junta mesas de mayor a menor capacidad (menos mesas posibles con la estrategia greedy).
+     *
+     * @return mesas asignadas (vacío si la capacidad total no alcanza)
+     */
+    Set<Mesa> asignarMesas(List<Mesa> libres, Integer numeroPersonas) {
+        Optional<Mesa> unica = libres.stream()
+                .filter(m -> m.getCapacidad() >= numeroPersonas)
+                .min(Comparator.comparing(Mesa::getCapacidad).thenComparing(Mesa::getNumero));
+        if (unica.isPresent()) {
+            return new LinkedHashSet<>(List.of(unica.get()));
+        }
+
+        List<Mesa> porCapacidad = new ArrayList<>(libres);
+        porCapacidad.sort(Comparator.comparing(Mesa::getCapacidad).reversed().thenComparing(Mesa::getNumero));
         Set<Mesa> seleccionadas = new LinkedHashSet<>();
-        int capacidadTotal = 0;
-
-        // Estrategia greedy: seleccionar mesas hasta cubrir la capacidad
-        for (Mesa mesa : disponibles) {
-            if (capacidadTotal >= numeroPersonas) {
+        int capacidad = 0;
+        for (Mesa mesa : porCapacidad) {
+            if (capacidad >= numeroPersonas) {
                 break;
             }
             seleccionadas.add(mesa);
-            capacidadTotal += mesa.getCapacidad();
-            
-            log.debug("Mesa {} seleccionada (capacidad: {}). Total acumulado: {}/{}",
-                    mesa.getNumero(), mesa.getCapacidad(), capacidadTotal, numeroPersonas);
+            capacidad += mesa.getCapacidad();
         }
-
-        // Verificar si se logró cubrir la capacidad requerida
-        if (capacidadTotal < numeroPersonas) {
-            log.warn("No se pudo asignar mesas suficientes. Requerido: {}, Disponible: {}",
-                    numeroPersonas, capacidadTotal);
-            return Collections.emptySet();
-        }
-
-        log.info("Asignación exitosa: {} mesa(s) para {} personas (capacidad total: {})",
-                seleccionadas.size(), numeroPersonas, capacidadTotal);
-
-        return seleccionadas;
+        return capacidad >= numeroPersonas ? seleccionadas : Collections.emptySet();
     }
 
+    // ==================== ESTADO ====================
+
     /**
-     * Registra el gasto total de una reserva y la marca como finalizada.
-     * Libera automáticamente las mesas asignadas.
-     * 
-     * @param reservaId ID de la reserva
-     * @param gasto Monto total gastado
-     * @throws NotFoundException Si la reserva no existe
+     * Registra el gasto total de una reserva y la marca FINALIZADA.
+     *
+     * @throws NotFoundException si la reserva no existe
+     * @throws IllegalArgumentException si el gasto es nulo o negativo (400)
+     * @throws EstadoReservaInvalidoException si no está CONFIRMADA u OCUPADA (409)
      */
     @Transactional
-    public void registrarGasto(Long reservaId, BigDecimal gasto) {
-        log.info("Registrando gasto de ${} para reserva ID: {}", gasto, reservaId);
+    public ReservaResponseDTO registrarGasto(Long reservaId, BigDecimal gasto) {
+        if (gasto == null || gasto.signum() < 0) {
+            throw new IllegalArgumentException("El gasto no puede ser negativo");
+        }
+        Reserva reserva = buscar(reservaId);
+        exigirAbierta(reserva, "registrar el gasto de");
 
-        Reserva reserva = reservaRepository.findById(reservaId)
-                .orElseThrow(() -> new NotFoundException("Reserva no encontrada con ID: " + reservaId));
-
-        // Actualizar gasto y estado
         reserva.setGastoTotal(gasto);
         reserva.setEstado(EstadoReserva.FINALIZADA);
-
-        // Liberar mesas
-        reserva.getMesas().forEach(mesa -> {
-            mesa.setDisponible(true);
-            log.debug("Mesa {} liberada", mesa.getNumero());
-        });
-
-        reservaRepository.save(reserva);
-
-        log.info("Gasto registrado exitosamente. Reserva {} finalizada. Mesas liberadas: {}",
-                reservaId,
-                reserva.getMesas().stream().map(Mesa::getNumero).collect(Collectors.toList()));
+        log.info("Reserva {} finalizada con gasto ${}", reservaId, gasto);
+        return toDTO(reservaRepository.save(reserva));
     }
 
     /**
-     * Obtiene una reserva por su ID.
-     * 
-     * @param telefonoLocal Teléfono del local (validación de pertenencia)
-     * @param reservaId ID de la reserva
-     * @return ReservaResponseDTO con la información de la reserva
-     * @throws NotFoundException Si la reserva no existe
+     * Cancela una reserva: sus mesas quedan libres para esa franja.
+     *
+     * @throws NotFoundException si la reserva no existe
+     * @throws EstadoReservaInvalidoException si no está CONFIRMADA u OCUPADA (409)
+     */
+    @Transactional
+    public ReservaResponseDTO cancelarReserva(Long reservaId) {
+        Reserva reserva = buscar(reservaId);
+        exigirAbierta(reserva, "cancelar");
+
+        reserva.setEstado(EstadoReserva.CANCELADA);
+        log.info("Reserva {} cancelada", reservaId);
+        return toDTO(reservaRepository.save(reserva));
+    }
+
+    private void exigirAbierta(Reserva reserva, String accion) {
+        if (!ESTADOS_ABIERTOS.contains(reserva.getEstado())) {
+            throw new EstadoReservaInvalidoException(String.format(
+                    "No se puede %s una reserva %s", accion, reserva.getEstado()));
+        }
+    }
+
+    private Reserva buscar(Long reservaId) {
+        return reservaRepository.findById(reservaId)
+                .orElseThrow(() -> new NotFoundException("Reserva no encontrada con ID: " + reservaId));
+    }
+
+    // ==================== CONSULTAS ====================
+
+    /**
+     * Reserva por id dentro del local (404 si no existe o es de otro local).
      */
     @Transactional(readOnly = true)
     public ReservaResponseDTO obtenerReservaPorId(String telefonoLocal, Long reservaId) {
-        log.debug("Buscando reserva ID: {} para local: {}", reservaId, telefonoLocal);
-
-        Reserva reserva = reservaRepository.findById(reservaId)
+        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Reserva reserva = reservaRepository.findByIdAndLocal(reservaId, local)
                 .orElseThrow(() -> new NotFoundException("Reserva no encontrada con ID: " + reservaId));
-
-        // Verificar que la reserva pertenece al local correcto (Multi-Tenancy)
-        Set<Mesa> mesas = reserva.getMesas();
-        if (mesas.isEmpty() || !mesas.iterator().next().getLocal().getTelefono().equals(telefonoLocal)) {
-            throw new NotFoundException("La reserva no pertenece a este local");
-        }
-
-        return reservaMapper.toResponseDTO(reserva);
+        return toDTO(reserva);
     }
 
     /**
-     * Obtiene todas las reservas de un local en un rango de fechas.
-     * 
-     * @param telefonoLocal Teléfono del local
-     * @param desde Fecha inicial (opcional)
-     * @param hasta Fecha final (opcional)
-     * @return Lista de ReservaResponseDTO
+     * Reservas del local entre dos días (ambos inclusive), ordenadas por hora.
      */
     @Transactional(readOnly = true)
-    public List<ReservaResponseDTO> obtenerReservasPorLocal(
-            String telefonoLocal, 
-            LocalDateTime desde, 
-            LocalDateTime hasta) {
-        
-        log.debug("Obteniendo reservas para local: {} desde {} hasta {}", telefonoLocal, desde, hasta);
-
-        Local local = localService.buscarPorTelefono(telefonoLocal);
-
-        List<Reserva> reservas;
-        
-        if (desde != null && hasta != null) {
-            reservas = reservaRepository.findByMesas_LocalAndHoraReservaBetween(local, desde, hasta);
-        } else {
-            reservas = reservaRepository.findByMesas_Local(local);
-        }
-
-        log.info("Encontradas {} reservas para el local {}", reservas.size(), telefonoLocal);
-
-        return reservas.stream()
-                .map(reservaMapper::toResponseDTO)
-                .collect(Collectors.toList());
+    public List<ReservaResponseDTO> listarReservas(Local local, LocalDate desde, LocalDate hasta) {
+        LocalDate fin = hasta != null ? hasta : desde;
+        return reservaRepository.findDelLocalEntre(local, desde.atStartOfDay(), fin.plusDays(1).atStartOfDay())
+                .stream()
+                .map(this::toDTO)
+                .toList();
     }
 
-    /**
-     * Cancela una reserva y libera las mesas asociadas.
-     * 
-     * @param reservaId ID de la reserva a cancelar
-     * @throws NotFoundException Si la reserva no existe
-     */
-    @Transactional
-    public void cancelarReserva(Long reservaId) {
-        log.info("Cancelando reserva ID: {}", reservaId);
-
-        Reserva reserva = reservaRepository.findById(reservaId)
-                .orElseThrow(() -> new NotFoundException("Reserva no encontrada con ID: " + reservaId));
-
-        reserva.setEstado(EstadoReserva.CANCELADA);
-
-        // Liberar mesas
-        reserva.getMesas().forEach(mesa -> {
-            mesa.setDisponible(true);
-            log.debug("Mesa {} liberada por cancelación", mesa.getNumero());
-        });
-
-        reservaRepository.save(reserva);
-
-        log.info("Reserva {} cancelada exitosamente. Mesas liberadas: {}",
-                reservaId,
-                reserva.getMesas().stream().map(Mesa::getNumero).collect(Collectors.toList()));
+    private ReservaResponseDTO toDTO(Reserva reserva) {
+        ReservaResponseDTO dto = reservaMapper.toResponseDTO(reserva);
+        if (dto != null && reserva.getHoraReserva() != null) {
+            dto.setHoraFin(reserva.getHoraReserva().plus(duracionReserva()));
+        }
+        return dto;
     }
 }

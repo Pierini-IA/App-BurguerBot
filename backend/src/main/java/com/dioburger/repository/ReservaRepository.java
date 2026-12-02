@@ -10,119 +10,88 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
- * Repositorio para la entidad Reserva.
- * Proporciona operaciones CRUD y consultas personalizadas para reservas.
- * 
+ * Repositorio de reservas. Desde V15 la reserva guarda su {@code local}: todas las consultas
+ * por local filtran por esa columna (antes se hacía JOIN con las mesas y se repetían filas).
+ *
  * @author Dio Burger Team
- * @version 1.0.0
+ * @version 2.0.0
  */
 @Repository
 public interface ReservaRepository extends JpaRepository<Reserva, Long> {
-    
+
+    /** Estados que ocupan mesa: cuentan para solapamiento y cupo por intervalo. */
+    Set<EstadoReserva> ESTADOS_ACTIVOS = Set.of(EstadoReserva.CONFIRMADA, EstadoReserva.OCUPADA);
+
     /**
      * Busca una reserva por su request ID (idempotencia).
-     * 
-     * @param requestId ID de la petición
-     * @return Optional con la reserva si existe
      */
     Optional<Reserva> findByRequestId(String requestId);
-    
+
     /**
      * Busca todas las reservas de un cliente.
-     * 
-     * @param cliente cliente de las reservas
-     * @return lista de reservas del cliente
      */
     List<Reserva> findByCliente(Cliente cliente);
-    
+
     /**
      * Busca todas las reservas en un estado específico.
-     * 
-     * @param estado estado de las reservas
-     * @return lista de reservas en el estado
      */
     List<Reserva> findByEstado(EstadoReserva estado);
-    
+
     /**
-     * Busca todas las reservas en un rango de fechas.
-     * 
-     * @param inicio fecha y hora de inicio
-     * @param fin fecha y hora de fin
-     * @return lista de reservas en el rango
+     * Reserva por id dentro de un local (vacío si no existe o es de otro local).
      */
-    List<Reserva> findByHoraReservaBetween(LocalDateTime inicio, LocalDateTime fin);
-    
+    Optional<Reserva> findByIdAndLocal(Long id, Local local);
+
     /**
-     * Cuenta las reservas en un intervalo de tiempo específico.
-     * Útil para validar si hay capacidad en un slot de horario.
-     * 
-     * @param horaInicio hora de inicio del intervalo
-     * @param horaFin hora de fin del intervalo
-     * @return número de reservas en el intervalo
-     */
-    @Query("SELECT COUNT(r) FROM Reserva r " +
-           "WHERE r.horaReserva BETWEEN :horaInicio AND :horaFin " +
-           "AND r.estado IN ('CONFIRMADA', 'OCUPADA')")
-    Long countReservasEnIntervalo(
-        @Param("horaInicio") LocalDateTime horaInicio,
-        @Param("horaFin") LocalDateTime horaFin
-    );
-    
-    /**
-     * Busca reservas de un local en una fecha específica.
-     * 
-     * @param telefonoLocal teléfono del local
-     * @param inicio inicio del día
-     * @param fin fin del día
-     * @return lista de reservas del día
+     * Reservas de un local con hora en {@code [desde, hasta)}, ordenadas por hora.
      */
     @Query("SELECT r FROM Reserva r " +
-           "JOIN r.mesas m " +
-           "WHERE m.local.telefono = :telefonoLocal " +
-           "AND r.horaReserva BETWEEN :inicio AND :fin " +
-           "ORDER BY r.horaReserva ASC")
-    List<Reserva> findReservasDelDia(
-        @Param("telefonoLocal") String telefonoLocal,
-        @Param("inicio") LocalDateTime inicio,
-        @Param("fin") LocalDateTime fin
-    );
-    
-    /**
-     * Verifica si existe una reserva con el requestId dado.
-     * 
-     * @param requestId ID de la petición
-     * @return true si existe, false en caso contrario
-     */
-    boolean existsByRequestId(String requestId);
-    
-    /**
-     * Busca todas las reservas asociadas a un local específico.
-     * 
-     * @param local Entidad Local
-     * @return Lista de reservas del local
-     */
-    @Query("SELECT r FROM Reserva r JOIN r.mesas m WHERE m.local = :local")
-    List<Reserva> findByMesas_Local(@Param("local") Local local);
-    
-    /**
-     * Busca reservas de un local en un rango de fechas.
-     * 
-     * @param local Entidad Local
-     * @param desde Fecha inicial
-     * @param hasta Fecha final
-     * @return Lista de reservas en el rango
-     */
-    @Query("SELECT r FROM Reserva r JOIN r.mesas m " +
-           "WHERE m.local = :local " +
-           "AND r.horaReserva BETWEEN :desde AND :hasta " +
-           "ORDER BY r.horaReserva ASC")
-    List<Reserva> findByMesas_LocalAndHoraReservaBetween(
+           "WHERE r.local = :local AND r.horaReserva >= :desde AND r.horaReserva < :hasta " +
+           "ORDER BY r.horaReserva ASC, r.id ASC")
+    List<Reserva> findDelLocalEntre(
         @Param("local") Local local,
         @Param("desde") LocalDateTime desde,
         @Param("hasta") LocalDateTime hasta
     );
+
+    /**
+     * Ids de las mesas del local ocupadas por alguna reserva activa cuya hora de inicio cae en
+     * el intervalo abierto {@code (desde, hasta)}. Con duración fija {@code d}, dos reservas que
+     * empiezan en {@code h1} y {@code h2} se solapan si y solo si {@code |h1 - h2| < d}; el
+     * llamador pasa {@code desde = h - d} y {@code hasta = h + d}.
+     */
+    @Query("SELECT DISTINCT m.id FROM Reserva r JOIN r.mesas m " +
+           "WHERE r.local = :local AND r.estado IN :estados " +
+           "AND r.horaReserva > :desde AND r.horaReserva < :hasta")
+    Set<Long> findMesasOcupadasEntre(
+        @Param("local") Local local,
+        @Param("estados") Collection<EstadoReserva> estados,
+        @Param("desde") LocalDateTime desde,
+        @Param("hasta") LocalDateTime hasta
+    );
+
+    /**
+     * Cantidad de reservas activas del local que empiezan en {@code [desde, hasta)}
+     * (cupo {@code maxReservasPorIntervalo} de un turno).
+     */
+    @Query("SELECT COUNT(r) FROM Reserva r " +
+           "WHERE r.local = :local AND r.estado IN :estados " +
+           "AND r.horaReserva >= :desde AND r.horaReserva < :hasta")
+    long countActivasEnTurno(
+        @Param("local") Local local,
+        @Param("estados") Collection<EstadoReserva> estados,
+        @Param("desde") LocalDateTime desde,
+        @Param("hasta") LocalDateTime hasta
+    );
+
+    /**
+     * Verifica si existe una reserva con el requestId dado.
+     */
+    boolean existsByRequestId(String requestId);
 }

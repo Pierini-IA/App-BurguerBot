@@ -111,9 +111,10 @@ public class DataInitializer {
             if (localNode.has("extras")) {
                 JsonNode extrasNode = localNode.get("extras");
                 for (JsonNode extraNode : extrasNode) {
-                    Extra extra = crearExtra(extraNode, local);
-                    extraRepository.save(extra);
-                    log.info("  ✓ Extra creado: {} (${}.00)", extra.getNombre(), extra.getPrecioAdicional());
+                    Extra extra = extraRepository.save(crearExtra(extraNode, local));
+                    asociarExtraAProductos(extra, extraNode, local);
+                    log.info("  ✓ Extra creado: {} (${}.00), en {} producto(s)",
+                            extra.getNombre(), extra.getPrecioAdicional(), extra.getProductoExtras().size());
                 }
             }
         }
@@ -293,6 +294,30 @@ public class DataInitializer {
             .build();
     }
     
+    /**
+     * Asocia el extra (ya guardado) a los productos del local listados en {@code "productos"}
+     * (por nombre), en {@code producto_extras}. Sin esa asociación un pedido con ese extra da 400
+     * (ADR-007). Un nombre que no existe en el local corta el arranque: es un error del seed.
+     */
+    private void asociarExtraAProductos(Extra extra, JsonNode extraNode, Local local) {
+        if (!extraNode.has("productos")) {
+            return;
+        }
+        Map<String, Producto> productosPorNombre = new HashMap<>();
+        local.getProductos().forEach(p -> productosPorNombre.put(p.getNombre(), p));
+        for (JsonNode nombreNode : extraNode.get("productos")) {
+            Producto producto = productosPorNombre.get(nombreNode.asText());
+            if (producto == null) {
+                throw new IllegalStateException("Seed: el extra '" + extra.getNombre()
+                        + "' referencia un producto inexistente: " + nombreNode.asText());
+            }
+            extra.getProductoExtras().add(new ProductoExtra(producto, extra, false));
+        }
+        if (!extra.getProductoExtras().isEmpty()) {
+            extraRepository.save(extra);
+        }
+    }
+
     /**
      * Crea un extra (adicional) para un local.
      */

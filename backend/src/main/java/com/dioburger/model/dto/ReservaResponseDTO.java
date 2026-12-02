@@ -39,6 +39,11 @@ public class ReservaResponseDTO {
     private LocalDateTime horaReserva;
 
     /**
+     * Fin de la franja que ocupa la reserva (hora + duración configurada, ADR-012).
+     */
+    private LocalDateTime horaFin;
+
+    /**
      * Número de personas confirmadas.
      */
     private Integer numeroPersonas;

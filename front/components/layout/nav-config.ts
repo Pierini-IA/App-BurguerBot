@@ -1,6 +1,7 @@
 import {
   Armchair,
   BarChart3,
+  CalendarDays,
   Carrot,
   ChefHat,
   CirclePlus,
@@ -46,6 +47,12 @@ const adminSections: { label: string; items: AdminNavItem[] }[] = [
   {
     label: "Local",
     items: [
+      {
+        name: "Reservas",
+        href: "/admin/reservas",
+        icon: CalendarDays,
+        requiredFeature: "SISTEMA_RESERVAS",
+      },
       { name: "Mesas", href: "/admin/mesas", icon: Armchair },
       {
         name: "Reportes",

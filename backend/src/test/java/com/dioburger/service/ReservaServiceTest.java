@@ -1,5 +1,7 @@
 package com.dioburger.service;
 
+import com.dioburger.config.ZonaHoraria;
+import com.dioburger.exception.EstadoReservaInvalidoException;
 import com.dioburger.exception.HorarioNoDisponibleException;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.exception.ReservaDuplicadaException;
@@ -16,564 +18,384 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.*;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * Tests unitarios para ReservaService.
- * 
- * Cobertura:
- * - Crear reserva con idempotencia
- * - Asignación inteligente de mesas
- * - Registro de gastos y liberación de mesas
- * - Consulta de reservas
- * - Cancelación de reservas
- * - Validaciones de horarios y disponibilidad
- * 
- * @author Dio Burger Team
- * @version 1.0.0
+ * Tests unitarios de ReservaService (L7, ADR-012): franja horaria, turnos, cupo, solapamiento,
+ * asignación de mesas, estados e idempotencia por local. El solapamiento contra Postgres real
+ * se prueba en {@code integration/ReservasIntegrationTest}.
  */
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("ReservaService - Tests Unitarios")
 class ReservaServiceTest {
 
-    @Mock
-    private ReservaRepository reservaRepository;
+    static final String TEL = "549349366512";
 
-    @Mock
-    private MesaRepository mesaRepository;
-
-    @Mock
-    private ClienteRepository clienteRepository;
-
-    @Mock
-    private ReservaMapper reservaMapper;
-
-    @Mock
-    private HorarioService horarioService;
-
-    @Mock
-    private LocalService localService;
+    @Mock private ReservaRepository reservaRepository;
+    @Mock private MesaRepository mesaRepository;
+    @Mock private ClienteRepository clienteRepository;
+    @Mock private ReservaMapper reservaMapper;
+    @Mock private LocalService localService;
 
     @InjectMocks
     private ReservaService reservaService;
 
     private Local local;
-    private ConfiguracionLocal configuracion;
+    private ConfiguracionLocal config;
     private Cliente cliente;
-    private Mesa mesa1;
-    private Mesa mesa2;
-    private Mesa mesa3;
-    private ReservaDTO reservaDTO;
-    private ClienteDTO clienteDTO;
+    private Mesa mesa2p;
+    private Mesa mesa4p;
+    private Mesa mesa6p;
+    private ReservaDTO dto;
+    /** Un día futuro fijo a las 20:00 (turno válido: 19:00 + 2 × 30'). */
+    private LocalDateTime hora;
 
     @BeforeEach
     void setUp() {
-        // Configurar local
         local = new Local();
         local.setId(1L);
         local.setNombre("Dio Burger Central");
-        local.setTelefono("549349366512");
+        local.setTelefono(TEL);
 
-        configuracion = new ConfiguracionLocal();
-        configuracion.setPermiteReservas(true);
-        local.setConfiguracion(configuracion);
+        config = new ConfiguracionLocal();
+        config.setPermiteReservas(true);
+        config.setHoraAperturaReservas(LocalTime.of(19, 0));
+        config.setHoraCierreReservas(LocalTime.of(23, 0));
+        config.setIntervaloMinutosReservas(30);
+        config.setMaxReservasPorIntervalo(4);
+        local.setConfiguracion(config);
 
-        // Configurar cliente
-        cliente = new Cliente();
-        cliente.setId(1L);
-        cliente.setNombre("Juan Pérez");
-        cliente.setTelefono("549123456789");
+        cliente = Cliente.builder().id(1L).nombre("Juan Pérez").telefono("549123456789").build();
 
-        // Configurar mesas
-        mesa1 = new Mesa();
-        mesa1.setId(1L);
-        mesa1.setNumero(1);
-        mesa1.setCapacidad(2);
-        mesa1.setDisponible(true);
-        mesa1.setLocal(local);
+        mesa2p = mesa(1L, 1, 2);
+        mesa4p = mesa(2L, 2, 4);
+        mesa6p = mesa(3L, 3, 6);
 
-        mesa2 = new Mesa();
-        mesa2.setId(2L);
-        mesa2.setNumero(2);
-        mesa2.setCapacidad(4);
-        mesa2.setDisponible(true);
-        mesa2.setLocal(local);
+        hora = ZonaHoraria.hoy().plusDays(7).atTime(20, 0);
+        dto = ReservaDTO.builder()
+                .requestId("REQ-12345-abc")
+                .cliente(ClienteDTO.builder().nombre("Juan Pérez").telefono("549123456789").build())
+                .numeroPersonas(4)
+                .horaReserva(hora)
+                .observaciones("Mesa cerca de la ventana")
+                .build();
 
-        mesa3 = new Mesa();
-        mesa3.setId(3L);
-        mesa3.setNumero(3);
-        mesa3.setCapacidad(6);
-        mesa3.setDisponible(true);
-        mesa3.setLocal(local);
-
-        // Configurar DTOs
-        clienteDTO = new ClienteDTO();
-        clienteDTO.setNombre("Juan Pérez");
-        clienteDTO.setTelefono("549123456789");
-
-        reservaDTO = new ReservaDTO();
-        reservaDTO.setRequestId("REQ-12345");
-        reservaDTO.setCliente(clienteDTO);
-        reservaDTO.setNumeroPersonas(4);
-        reservaDTO.setHoraReserva(LocalDateTime.now().plusHours(2));
-        reservaDTO.setObservaciones("Mesa cerca de la ventana");
-    }
-
-    // ==================== CREAR RESERVA ====================
-
-    @Test
-    @DisplayName("crearReserva - Reserva nueva exitosa con una mesa")
-    void crearReserva_reservaNueva_creaExitosamente() {
-        // Arrange
+        when(localService.buscarPorTelefono(TEL)).thenReturn(local);
         when(reservaRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(horarioService.getHorariosSugeridosReservas(anyString()))
-                .thenReturn(Arrays.asList("18:00", "19:00", "20:00"));
-        when(mesaRepository.findByLocalAndDisponibleTrue(any(Local.class)))
-                .thenReturn(Arrays.asList(mesa2)); // Mesa de 4 personas
+        when(mesaRepository.findHabilitadasForUpdate(local)).thenReturn(List.of(mesa2p, mesa4p, mesa6p));
+        when(reservaRepository.findMesasOcupadasEntre(any(), any(), any(), any())).thenReturn(Set.of());
+        when(reservaRepository.countActivasEnTurno(any(), any(), any(), any())).thenReturn(0L);
         when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservaMapper.toResponseDTO(any(Reserva.class))).thenAnswer(inv -> {
+            Reserva r = inv.getArgument(0);
+            return ReservaResponseDTO.builder().id(r.getId()).estado(r.getEstado())
+                    .horaReserva(r.getHoraReserva()).build();
+        });
+    }
 
-        Reserva reservaGuardada = new Reserva();
-        reservaGuardada.setId(1L);
-        reservaGuardada.setCliente(cliente);
-        reservaGuardada.setMesas(Set.of(mesa2));
-        reservaGuardada.setEstado(EstadoReserva.CONFIRMADA);
+    private Mesa mesa(Long id, int numero, int capacidad) {
+        return Mesa.builder().id(id).numero(numero).capacidad(capacidad).disponible(true).local(local).build();
+    }
 
-        when(reservaRepository.save(any(Reserva.class))).thenReturn(reservaGuardada);
+    private Reserva guardada() {
+        ArgumentCaptor<Reserva> captor = ArgumentCaptor.forClass(Reserva.class);
+        verify(reservaRepository).save(captor.capture());
+        return captor.getValue();
+    }
 
-        ReservaResponseDTO responseDTO = new ReservaResponseDTO();
-        responseDTO.setId(1L);
-        when(reservaMapper.toResponseDTO(any(Reserva.class))).thenReturn(responseDTO);
+    // ==================== CREAR ====================
 
-        // Act
-        ReservaResponseDTO resultado = reservaService.crearReserva("549349366512", reservaDTO);
+    @Test
+    @DisplayName("crea la reserva CONFIRMADA con el local propio y la mesa más chica que alcanza")
+    void crea_conLocalYMesaJusta() {
+        ReservaResponseDTO res = reservaService.crearReserva(TEL, dto);
 
-        // Assert
-        assertNotNull(resultado);
-        assertEquals(1L, resultado.getId());
-        verify(reservaRepository).save(any(Reserva.class));
-        verify(reservaMapper).toResponseDTO(any(Reserva.class));
+        Reserva r = guardada();
+        assertThat(r.getLocal()).isSameAs(local);
+        assertThat(r.getEstado()).isEqualTo(EstadoReserva.CONFIRMADA);
+        assertThat(r.getMesas()).containsExactly(mesa4p);
+        assertThat(r.getGastoTotal()).isEqualByComparingTo("0");
+        assertThat(res.getHoraFin()).isEqualTo(hora.plusMinutes(120));
     }
 
     @Test
-    @DisplayName("crearReserva - Reserva duplicada devuelve reserva existente (idempotencia)")
-    void crearReserva_requestIdDuplicado_devuelveReservaExistente() {
-        // Arrange
-        Reserva reservaExistente = new Reserva();
-        reservaExistente.setId(1L);
-        reservaExistente.setRequestId("REQ-12345");
-
-        when(reservaRepository.findByRequestId("REQ-12345")).thenReturn(Optional.of(reservaExistente));
-
-        ReservaResponseDTO responseDTO = new ReservaResponseDTO();
-        responseDTO.setId(1L);
-        when(reservaMapper.toResponseDTO(reservaExistente)).thenReturn(responseDTO);
-
-        // Act
-        ReservaResponseDTO resultado = reservaService.crearReserva("549349366512", reservaDTO);
-
-        // Assert
-        assertNotNull(resultado);
-        assertEquals(1L, resultado.getId());
-        verify(reservaRepository, never()).save(any(Reserva.class));
-        verify(reservaMapper).toResponseDTO(reservaExistente);
+    @DisplayName("no toca Mesa.disponible (la ocupación es por franja)")
+    void noTocaDisponible() {
+        reservaService.crearReserva(TEL, dto);
+        assertThat(List.of(mesa2p, mesa4p, mesa6p)).allMatch(Mesa::getDisponible);
     }
 
     @Test
-    @DisplayName("crearReserva - Local no permite reservas lanza excepción")
-    void crearReserva_localNoPermiteReservas_lanzaException() {
-        // Arrange
-        configuracion.setPermiteReservas(false);
-        when(reservaRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-
-        // Act & Assert
-        IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
-                reservaService.crearReserva("549349366512", reservaDTO)
-        );
-
-        assertTrue(exception.getMessage().contains("no acepta reservas"));
-        verify(reservaRepository, never()).save(any(Reserva.class));
+    @DisplayName("consulta el solapamiento con ventana (hora - duración, hora + duración) y estados activos")
+    void consultaSolapamientoConDuracion() {
+        reservaService.crearReserva(TEL, dto);
+        verify(reservaRepository).findMesasOcupadasEntre(local, ReservaRepository.ESTADOS_ACTIVOS,
+                hora.minusMinutes(120), hora.plusMinutes(120));
     }
 
     @Test
-    @DisplayName("crearReserva - Sin horarios disponibles lanza excepción")
-    void crearReserva_sinHorariosDisponibles_lanzaException() {
-        // Arrange
-        when(reservaRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(horarioService.getHorariosSugeridosReservas(anyString()))
-                .thenReturn(Collections.emptyList());
-
-        // Act & Assert
-        HorarioNoDisponibleException exception = assertThrows(HorarioNoDisponibleException.class, () ->
-                reservaService.crearReserva("549349366512", reservaDTO)
-        );
-
-        assertTrue(exception.getMessage().contains("No hay horarios disponibles"));
-        verify(reservaRepository, never()).save(any(Reserva.class));
+    @DisplayName("excluye las mesas ocupadas en la franja")
+    void excluyeMesasOcupadas() {
+        when(reservaRepository.findMesasOcupadasEntre(any(), any(), any(), any())).thenReturn(Set.of(2L));
+        reservaService.crearReserva(TEL, dto);
+        assertThat(guardada().getMesas()).containsExactly(mesa6p);
     }
 
     @Test
-    @DisplayName("crearReserva - Sin mesas disponibles lanza excepción")
-    void crearReserva_sinMesasDisponibles_lanzaException() {
-        // Arrange
-        when(reservaRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(horarioService.getHorariosSugeridosReservas(anyString()))
-                .thenReturn(Arrays.asList("18:00", "19:00"));
-        when(mesaRepository.findByLocalAndDisponibleTrue(any(Local.class)))
-                .thenReturn(Collections.emptyList());
-
-        // Act & Assert
-        HorarioNoDisponibleException exception = assertThrows(HorarioNoDisponibleException.class, () ->
-                reservaService.crearReserva("549349366512", reservaDTO)
-        );
-
-        assertTrue(exception.getMessage().contains("No hay mesas disponibles"));
-        verify(reservaRepository, never()).save(any(Reserva.class));
+    @DisplayName("todas las mesas ocupadas en la franja → HorarioNoDisponible")
+    void todasOcupadas() {
+        when(reservaRepository.findMesasOcupadasEntre(any(), any(), any(), any())).thenReturn(Set.of(1L, 2L, 3L));
+        assertThrows(HorarioNoDisponibleException.class, () -> reservaService.crearReserva(TEL, dto));
+        verify(reservaRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("crearReserva - Capacidad insuficiente lanza excepción")
-    void crearReserva_capacidadInsuficiente_lanzaException() {
-        // Arrange
-        reservaDTO.setNumeroPersonas(10); // Requiere 10 personas
-
-        when(reservaRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(horarioService.getHorariosSugeridosReservas(anyString()))
-                .thenReturn(Arrays.asList("18:00", "19:00"));
-        when(mesaRepository.findByLocalAndDisponibleTrue(any(Local.class)))
-                .thenReturn(Arrays.asList(mesa1, mesa2)); // Total: 2+4 = 6 personas
-
-        // Act & Assert
-        HorarioNoDisponibleException exception = assertThrows(HorarioNoDisponibleException.class, () ->
-                reservaService.crearReserva("549349366512", reservaDTO)
-        );
-
-        assertTrue(exception.getMessage().contains("No hay mesas disponibles para 10 personas"));
-        verify(reservaRepository, never()).save(any(Reserva.class));
+    @DisplayName("grupo grande junta mesas de mayor a menor capacidad")
+    void juntaMesas() {
+        dto.setNumeroPersonas(9);
+        reservaService.crearReserva(TEL, dto);
+        assertThat(guardada().getMesas()).containsExactly(mesa6p, mesa4p);
     }
 
     @Test
-    @DisplayName("crearReserva - Múltiples mesas asignadas correctamente")
-    void crearReserva_multiplesMesas_asignaCorrectamente() {
-        // Arrange
-        reservaDTO.setNumeroPersonas(8); // Requiere 2+6 o 4+4 mesas
-
-        when(reservaRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(horarioService.getHorariosSugeridosReservas(anyString()))
-                .thenReturn(Arrays.asList("18:00", "19:00"));
-        when(mesaRepository.findByLocalAndDisponibleTrue(any(Local.class)))
-                .thenReturn(Arrays.asList(mesa1, mesa2, mesa3)); // 2+4+6 = 12 personas
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
-
-        Reserva reservaGuardada = new Reserva();
-        reservaGuardada.setId(1L);
-        reservaGuardada.setMesas(new LinkedHashSet<>(Arrays.asList(mesa1, mesa2, mesa3)));
-
-        when(reservaRepository.save(any(Reserva.class))).thenReturn(reservaGuardada);
-
-        ReservaResponseDTO responseDTO = new ReservaResponseDTO();
-        responseDTO.setId(1L);
-        when(reservaMapper.toResponseDTO(any(Reserva.class))).thenReturn(responseDTO);
-
-        // Act
-        ReservaResponseDTO resultado = reservaService.crearReserva("549349366512", reservaDTO);
-
-        // Assert
-        assertNotNull(resultado);
-        verify(reservaRepository).save(argThat(reserva -> {
-            Set<Mesa> mesasAsignadas = reserva.getMesas();
-            // Verifica que se asignaron al menos 2 mesas (greedy: 2+4=6, 2+6=8, 4+6=10)
-            return mesasAsignadas != null && mesasAsignadas.size() >= 2;
-        }));
+    @DisplayName("capacidad total insuficiente → HorarioNoDisponible")
+    void capacidadInsuficiente() {
+        dto.setNumeroPersonas(13);
+        assertThrows(HorarioNoDisponibleException.class, () -> reservaService.crearReserva(TEL, dto));
+        verify(reservaRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("crearReserva - Cliente nuevo se crea automáticamente")
-    void crearReserva_clienteNuevo_creaAutomaticamente() {
-        // Arrange
-        when(reservaRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(horarioService.getHorariosSugeridosReservas(anyString()))
-                .thenReturn(Arrays.asList("18:00", "19:00"));
-        when(mesaRepository.findByLocalAndDisponibleTrue(any(Local.class)))
-                .thenReturn(Arrays.asList(mesa2));
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.empty()); // Cliente NO existe
+    @DisplayName("idempotencia: mismo requestId en el mismo local devuelve la reserva existente")
+    void idempotente() {
+        Reserva existente = Reserva.builder().id(9L).local(local).requestId(dto.getRequestId())
+                .estado(EstadoReserva.CONFIRMADA).horaReserva(hora).build();
+        when(reservaRepository.findByRequestId(dto.getRequestId())).thenReturn(Optional.of(existente));
 
-        Cliente nuevoCliente = new Cliente();
-        nuevoCliente.setId(2L);
-        nuevoCliente.setNombre("Juan Pérez");
-        nuevoCliente.setTelefono("549123456789");
-        when(clienteRepository.save(any(Cliente.class))).thenReturn(nuevoCliente);
+        ReservaResponseDTO res = reservaService.crearReserva(TEL, dto);
 
-        Reserva reservaGuardada = new Reserva();
-        reservaGuardada.setId(1L);
-        when(reservaRepository.save(any(Reserva.class))).thenReturn(reservaGuardada);
-
-        ReservaResponseDTO responseDTO = new ReservaResponseDTO();
-        when(reservaMapper.toResponseDTO(any(Reserva.class))).thenReturn(responseDTO);
-
-        // Act
-        reservaService.crearReserva("549349366512", reservaDTO);
-
-        // Assert
-        verify(clienteRepository).save(argThat(c ->
-                "Juan Pérez".equals(c.getNombre()) &&
-                        "549123456789".equals(c.getTelefono())
-        ));
+        assertEquals(9L, res.getId());
+        verify(reservaRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("crearReserva - Mesas marcadas como no disponibles")
-    void crearReserva_mesasMarcadasNoDisponibles() {
-        // Arrange
-        when(reservaRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(horarioService.getHorariosSugeridosReservas(anyString()))
-                .thenReturn(Arrays.asList("18:00", "19:00"));
-        when(mesaRepository.findByLocalAndDisponibleTrue(any(Local.class)))
-                .thenReturn(Arrays.asList(mesa2));
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+    @DisplayName("requestId usado en otro local → ReservaDuplicada (no devuelve la reserva ajena)")
+    void requestIdDeOtroLocal() {
+        Local otro = Local.builder().id(2L).build();
+        Reserva ajena = Reserva.builder().id(9L).local(otro).requestId(dto.getRequestId()).build();
+        when(reservaRepository.findByRequestId(dto.getRequestId())).thenReturn(Optional.of(ajena));
 
-        Reserva reservaGuardada = new Reserva();
-        reservaGuardada.setId(1L);
-        when(reservaRepository.save(any(Reserva.class))).thenReturn(reservaGuardada);
-
-        ReservaResponseDTO responseDTO = new ReservaResponseDTO();
-        when(reservaMapper.toResponseDTO(any(Reserva.class))).thenReturn(responseDTO);
-
-        // Act
-        reservaService.crearReserva("549349366512", reservaDTO);
-
-        // Assert
-        assertFalse(mesa2.getDisponible(), "La mesa debe estar marcada como NO disponible");
-        verify(reservaRepository).save(any(Reserva.class));
-    }
-
-    // ==================== REGISTRAR GASTO ====================
-
-    @Test
-    @DisplayName("registrarGasto - Registra gasto y libera mesas correctamente")
-    void registrarGasto_reservaValida_registraYLiberaMesas() {
-        // Arrange
-        Reserva reserva = new Reserva();
-        reserva.setId(1L);
-        reserva.setEstado(EstadoReserva.OCUPADA);
-        reserva.setMesas(new HashSet<>(Arrays.asList(mesa1, mesa2)));
-
-        mesa1.setDisponible(false);
-        mesa2.setDisponible(false);
-
-        when(reservaRepository.findById(1L)).thenReturn(Optional.of(reserva));
-        when(reservaRepository.save(any(Reserva.class))).thenReturn(reserva);
-
-        BigDecimal gasto = new BigDecimal("15000.00");
-
-        // Act
-        reservaService.registrarGasto(1L, gasto);
-
-        // Assert
-        assertEquals(gasto, reserva.getGastoTotal());
-        assertEquals(EstadoReserva.FINALIZADA, reserva.getEstado());
-        assertTrue(mesa1.getDisponible(), "Mesa 1 debe estar liberada");
-        assertTrue(mesa2.getDisponible(), "Mesa 2 debe estar liberada");
-        verify(reservaRepository).save(reserva);
+        assertThrows(ReservaDuplicadaException.class, () -> reservaService.crearReserva(TEL, dto));
+        verify(reservaMapper, never()).toResponseDTO(any());
     }
 
     @Test
-    @DisplayName("registrarGasto - Reserva no existe lanza excepción")
-    void registrarGasto_reservaNoExiste_lanzaException() {
-        // Arrange
+    @DisplayName("local que no acepta reservas → IllegalArgument (400)")
+    void localSinReservas() {
+        config.setPermiteReservas(false);
+        assertThrows(IllegalArgumentException.class, () -> reservaService.crearReserva(TEL, dto));
+        verify(reservaRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("cliente nuevo se crea")
+    void clienteNuevo() {
+        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.empty());
+        when(clienteRepository.save(any(Cliente.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        reservaService.crearReserva(TEL, dto);
+
+        verify(clienteRepository).save(argThat(c -> "549123456789".equals(c.getTelefono())));
+    }
+
+    @Test
+    @DisplayName("turno lleno (maxReservasPorIntervalo) → HorarioNoDisponible")
+    void turnoLleno() {
+        when(reservaRepository.countActivasEnTurno(eq(local), any(), eq(hora), eq(hora.plusMinutes(30)))).thenReturn(4L);
+        HorarioNoDisponibleException ex = assertThrows(HorarioNoDisponibleException.class,
+                () -> reservaService.crearReserva(TEL, dto));
+        assertThat(ex.getMessage()).contains("máximo");
+    }
+
+    // ==================== HORARIO ====================
+
+    @Test
+    @DisplayName("antes de la apertura → fuera de horario")
+    void antesDeApertura() {
+        dto.setHoraReserva(hora.withHour(18).withMinute(30));
+        HorarioNoDisponibleException ex = assertThrows(HorarioNoDisponibleException.class,
+                () -> reservaService.crearReserva(TEL, dto));
+        assertThat(ex.getMessage()).contains("19:00").contains("23:00");
+    }
+
+    @Test
+    @DisplayName("a la hora de cierre → fuera de horario (cierre exclusivo)")
+    void enCierre() {
+        dto.setHoraReserva(hora.withHour(23).withMinute(0));
+        assertThrows(HorarioNoDisponibleException.class, () -> reservaService.crearReserva(TEL, dto));
+    }
+
+    @Test
+    @DisplayName("hora no alineada al turno → HorarioNoDisponible")
+    void noAlineada() {
+        dto.setHoraReserva(hora.withMinute(15));
+        HorarioNoDisponibleException ex = assertThrows(HorarioNoDisponibleException.class,
+                () -> reservaService.crearReserva(TEL, dto));
+        assertThat(ex.getMessage()).contains("30 minutos");
+    }
+
+    @Test
+    @DisplayName("hora en el pasado → HorarioNoDisponible")
+    void enElPasado() {
+        dto.setHoraReserva(ZonaHoraria.hoy().minusDays(1).atTime(20, 0));
+        assertThrows(HorarioNoDisponibleException.class, () -> reservaService.crearReserva(TEL, dto));
+    }
+
+    @Test
+    @DisplayName("franja que cruza la medianoche (12:00–00:00 y 20:00–02:00)")
+    void cruzaMedianoche() {
+        LocalDate dia = ZonaHoraria.hoy().plusDays(7);
+        config.setHoraAperturaReservas(LocalTime.of(12, 0));
+        config.setHoraCierreReservas(LocalTime.MIDNIGHT);
+        assertDoesNotThrow(() -> reservaService.validarHorario(config, dia.atTime(23, 30)));
+        assertThrows(HorarioNoDisponibleException.class, () -> reservaService.validarHorario(config, dia.atTime(11, 30)));
+
+        config.setHoraAperturaReservas(LocalTime.of(20, 0));
+        config.setHoraCierreReservas(LocalTime.of(2, 0));
+        assertDoesNotThrow(() -> reservaService.validarHorario(config, dia.atTime(1, 30)));
+        assertThrows(HorarioNoDisponibleException.class, () -> reservaService.validarHorario(config, dia.atTime(2, 0)));
+        assertThrows(HorarioNoDisponibleException.class, () -> reservaService.validarHorario(config, dia.atTime(1, 45)));
+    }
+
+    @Test
+    @DisplayName("sin horario de reservas configurado → HorarioNoDisponible")
+    void sinHorario() {
+        config.setHoraAperturaReservas(null);
+        assertThrows(HorarioNoDisponibleException.class, () -> reservaService.crearReserva(TEL, dto));
+    }
+
+    @Test
+    @DisplayName("duración por defecto 120' si la propiedad es inválida")
+    void duracionDefault() {
+        assertThat(reservaService.duracionReserva()).isEqualTo(Duration.ofMinutes(120));
+    }
+
+    // ==================== ESTADO ====================
+
+    @ParameterizedTest(name = "registrarGasto desde {0} → FINALIZADA")
+    @EnumSource(value = EstadoReserva.class, names = {"CONFIRMADA", "OCUPADA"})
+    void registrarGasto_ok(EstadoReserva estado) {
+        Reserva r = Reserva.builder().id(1L).estado(estado).horaReserva(hora).build();
+        when(reservaRepository.findById(1L)).thenReturn(Optional.of(r));
+
+        reservaService.registrarGasto(1L, new BigDecimal("15000"));
+
+        assertThat(r.getEstado()).isEqualTo(EstadoReserva.FINALIZADA);
+        assertThat(r.getGastoTotal()).isEqualByComparingTo("15000");
+    }
+
+    @ParameterizedTest(name = "registrarGasto desde {0} → 409")
+    @EnumSource(value = EstadoReserva.class, names = {"FINALIZADA", "CANCELADA"})
+    void registrarGasto_estadoInvalido(EstadoReserva estado) {
+        Reserva r = Reserva.builder().id(1L).estado(estado).gastoTotal(BigDecimal.TEN).build();
+        when(reservaRepository.findById(1L)).thenReturn(Optional.of(r));
+
+        assertThrows(EstadoReservaInvalidoException.class,
+                () -> reservaService.registrarGasto(1L, new BigDecimal("15000")));
+        assertThat(r.getEstado()).isEqualTo(estado);
+        assertThat(r.getGastoTotal()).isEqualByComparingTo("10");
+        verify(reservaRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("registrarGasto negativo → IllegalArgument (400)")
+    void registrarGasto_negativo() {
+        assertThrows(IllegalArgumentException.class,
+                () -> reservaService.registrarGasto(1L, new BigDecimal("-1")));
+    }
+
+    @Test
+    @DisplayName("registrarGasto de reserva inexistente → NotFound")
+    void registrarGasto_noExiste() {
         when(reservaRepository.findById(999L)).thenReturn(Optional.empty());
-
-        // Act & Assert
-        NotFoundException exception = assertThrows(NotFoundException.class, () ->
-                reservaService.registrarGasto(999L, BigDecimal.valueOf(10000))
-        );
-
-        assertTrue(exception.getMessage().contains("Reserva no encontrada"));
-        verify(reservaRepository, never()).save(any(Reserva.class));
+        assertThrows(NotFoundException.class, () -> reservaService.registrarGasto(999L, BigDecimal.TEN));
     }
 
-    // ==================== CANCELAR RESERVA ====================
+    @ParameterizedTest(name = "cancelar desde {0} → CANCELADA")
+    @EnumSource(value = EstadoReserva.class, names = {"CONFIRMADA", "OCUPADA"})
+    void cancelar_ok(EstadoReserva estado) {
+        Reserva r = Reserva.builder().id(1L).estado(estado).horaReserva(hora).build();
+        when(reservaRepository.findById(1L)).thenReturn(Optional.of(r));
 
-    @Test
-    @DisplayName("cancelarReserva - Cancela y libera mesas correctamente")
-    void cancelarReserva_reservaValida_cancelaYLiberaMesas() {
-        // Arrange
-        Reserva reserva = new Reserva();
-        reserva.setId(1L);
-        reserva.setEstado(EstadoReserva.CONFIRMADA);
-        reserva.setMesas(new HashSet<>(Arrays.asList(mesa1, mesa2)));
-
-        mesa1.setDisponible(false);
-        mesa2.setDisponible(false);
-
-        when(reservaRepository.findById(1L)).thenReturn(Optional.of(reserva));
-        when(reservaRepository.save(any(Reserva.class))).thenReturn(reserva);
-
-        // Act
         reservaService.cancelarReserva(1L);
 
-        // Assert
-        assertEquals(EstadoReserva.CANCELADA, reserva.getEstado());
-        assertTrue(mesa1.getDisponible(), "Mesa 1 debe estar liberada");
-        assertTrue(mesa2.getDisponible(), "Mesa 2 debe estar liberada");
-        verify(reservaRepository).save(reserva);
+        assertThat(r.getEstado()).isEqualTo(EstadoReserva.CANCELADA);
+    }
+
+    @ParameterizedTest(name = "cancelar desde {0} → 409")
+    @EnumSource(value = EstadoReserva.class, names = {"FINALIZADA", "CANCELADA"})
+    void cancelar_estadoInvalido(EstadoReserva estado) {
+        Reserva r = Reserva.builder().id(1L).estado(estado).build();
+        when(reservaRepository.findById(1L)).thenReturn(Optional.of(r));
+
+        assertThrows(EstadoReservaInvalidoException.class, () -> reservaService.cancelarReserva(1L));
+        assertThat(r.getEstado()).isEqualTo(estado);
     }
 
     @Test
-    @DisplayName("cancelarReserva - Reserva no existe lanza excepción")
-    void cancelarReserva_reservaNoExiste_lanzaException() {
-        // Arrange
+    @DisplayName("cancelar reserva inexistente → NotFound")
+    void cancelar_noExiste() {
         when(reservaRepository.findById(999L)).thenReturn(Optional.empty());
-
-        // Act & Assert
-        NotFoundException exception = assertThrows(NotFoundException.class, () ->
-                reservaService.cancelarReserva(999L)
-        );
-
-        assertTrue(exception.getMessage().contains("Reserva no encontrada"));
-        verify(reservaRepository, never()).save(any(Reserva.class));
+        assertThrows(NotFoundException.class, () -> reservaService.cancelarReserva(999L));
     }
 
-    // ==================== OBTENER RESERVA ====================
+    // ==================== CONSULTAS ====================
 
     @Test
-    @DisplayName("obtenerReservaPorId - Reserva existe devuelve DTO")
-    void obtenerReservaPorId_reservaExiste_devuelveDTO() {
-        // Arrange
-        Reserva reserva = new Reserva();
-        reserva.setId(1L);
-        reserva.setMesas(new HashSet<>(Arrays.asList(mesa1)));
+    @DisplayName("obtenerReservaPorId busca dentro del local")
+    void obtener_porLocal() {
+        Reserva r = Reserva.builder().id(1L).local(local).horaReserva(hora).build();
+        when(reservaRepository.findByIdAndLocal(1L, local)).thenReturn(Optional.of(r));
 
-        when(reservaRepository.findById(1L)).thenReturn(Optional.of(reserva));
-
-        ReservaResponseDTO responseDTO = new ReservaResponseDTO();
-        responseDTO.setId(1L);
-        when(reservaMapper.toResponseDTO(reserva)).thenReturn(responseDTO);
-
-        // Act
-        ReservaResponseDTO resultado = reservaService.obtenerReservaPorId("549349366512", 1L);
-
-        // Assert
-        assertNotNull(resultado);
-        assertEquals(1L, resultado.getId());
-        verify(reservaMapper).toResponseDTO(reserva);
+        assertEquals(1L, reservaService.obtenerReservaPorId(TEL, 1L).getId());
     }
 
     @Test
-    @DisplayName("obtenerReservaPorId - Reserva no existe lanza excepción")
-    void obtenerReservaPorId_reservaNoExiste_lanzaException() {
-        // Arrange
-        when(reservaRepository.findById(999L)).thenReturn(Optional.empty());
-
-        // Act & Assert
-        NotFoundException exception = assertThrows(NotFoundException.class, () ->
-                reservaService.obtenerReservaPorId("549349366512", 999L)
-        );
-
-        assertTrue(exception.getMessage().contains("Reserva no encontrada"));
+    @DisplayName("obtenerReservaPorId de otro local (o inexistente) → NotFound")
+    void obtener_otroLocal() {
+        when(reservaRepository.findByIdAndLocal(1L, local)).thenReturn(Optional.empty());
+        assertThrows(NotFoundException.class, () -> reservaService.obtenerReservaPorId(TEL, 1L));
     }
 
     @Test
-    @DisplayName("obtenerReservaPorId - Reserva de otro local lanza excepción")
-    void obtenerReservaPorId_reservaDeOtroLocal_lanzaException() {
-        // Arrange
-        Local otroLocal = new Local();
-        otroLocal.setTelefono("549999999999");
+    @DisplayName("listarReservas usa [desde 00:00, hasta+1 00:00)")
+    void listar_rango() {
+        LocalDate d = LocalDate.of(2026, 12, 2);
+        when(reservaRepository.findDelLocalEntre(any(), any(), any())).thenReturn(List.of());
 
-        Mesa mesaOtroLocal = new Mesa();
-        mesaOtroLocal.setLocal(otroLocal);
+        reservaService.listarReservas(local, d, d.plusDays(2));
 
-        Reserva reserva = new Reserva();
-        reserva.setId(1L);
-        reserva.setMesas(new HashSet<>(Arrays.asList(mesaOtroLocal)));
-
-        when(reservaRepository.findById(1L)).thenReturn(Optional.of(reserva));
-
-        // Act & Assert
-        NotFoundException exception = assertThrows(NotFoundException.class, () ->
-                reservaService.obtenerReservaPorId("549349366512", 1L)
-        );
-
-        assertTrue(exception.getMessage().contains("no pertenece a este local"));
-    }
-
-    // ==================== OBTENER RESERVAS POR LOCAL ====================
-
-    @Test
-    @DisplayName("obtenerReservasPorLocal - Sin rango de fechas devuelve todas")
-    void obtenerReservasPorLocal_sinRangoFechas_devuelveTodas() {
-        // Arrange
-        Reserva reserva1 = new Reserva();
-        reserva1.setId(1L);
-
-        Reserva reserva2 = new Reserva();
-        reserva2.setId(2L);
-
-        List<Reserva> reservas = Arrays.asList(reserva1, reserva2);
-
-        when(localService.buscarPorTelefono("549349366512")).thenReturn(local);
-        when(reservaRepository.findByMesas_Local(local)).thenReturn(reservas);
-
-        ReservaResponseDTO dto1 = new ReservaResponseDTO();
-        dto1.setId(1L);
-        ReservaResponseDTO dto2 = new ReservaResponseDTO();
-        dto2.setId(2L);
-
-        when(reservaMapper.toResponseDTO(reserva1)).thenReturn(dto1);
-        when(reservaMapper.toResponseDTO(reserva2)).thenReturn(dto2);
-
-        // Act
-        List<ReservaResponseDTO> resultado = reservaService.obtenerReservasPorLocal("549349366512", null, null);
-
-        // Assert
-        assertNotNull(resultado);
-        assertEquals(2, resultado.size());
-        verify(reservaRepository).findByMesas_Local(local);
-    }
-
-    @Test
-    @DisplayName("obtenerReservasPorLocal - Con rango de fechas filtra correctamente")
-    void obtenerReservasPorLocal_conRangoFechas_filtraCorrectamente() {
-        // Arrange
-        LocalDateTime desde = LocalDateTime.now();
-        LocalDateTime hasta = LocalDateTime.now().plusDays(7);
-
-        Reserva reserva1 = new Reserva();
-        reserva1.setId(1L);
-
-        List<Reserva> reservas = Arrays.asList(reserva1);
-
-        when(localService.buscarPorTelefono("549349366512")).thenReturn(local);
-        when(reservaRepository.findByMesas_LocalAndHoraReservaBetween(local, desde, hasta))
-                .thenReturn(reservas);
-
-        ReservaResponseDTO dto1 = new ReservaResponseDTO();
-        dto1.setId(1L);
-        when(reservaMapper.toResponseDTO(reserva1)).thenReturn(dto1);
-
-        // Act
-        List<ReservaResponseDTO> resultado = reservaService.obtenerReservasPorLocal("549349366512", desde, hasta);
-
-        // Assert
-        assertNotNull(resultado);
-        assertEquals(1, resultado.size());
-        verify(reservaRepository).findByMesas_LocalAndHoraReservaBetween(local, desde, hasta);
+        verify(reservaRepository).findDelLocalEntre(local, d.atStartOfDay(), d.plusDays(3).atStartOfDay());
     }
 }

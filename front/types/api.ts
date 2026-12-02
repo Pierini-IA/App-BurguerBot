@@ -46,8 +46,8 @@ export enum EstadoPago {
 }
 
 export enum EstadoReserva {
-  PENDIENTE = "PENDIENTE",
   CONFIRMADA = "CONFIRMADA",
+  OCUPADA = "OCUPADA",
   CANCELADA = "CANCELADA",
   FINALIZADA = "FINALIZADA",
 }
@@ -310,12 +310,13 @@ export interface PedidoDTO {
 
 // ========== RESERVAS ==========
 
+/** Mesa dentro de una reserva (`MesaDTO` del backend). */
 export interface MesaDTO {
   id: number;
   numero: number;
   capacidad: number;
-  ocupada: boolean;
-  localId: number;
+  /** Mesa habilitada para reservar (la ocupación se calcula por franja horaria). */
+  disponible: boolean;
 }
 
 export interface Reserva {
@@ -342,12 +343,14 @@ export interface ReservaResponseDTO {
   id: number;
   cliente: ClienteDTO;
   horaReserva: string;
+  /** Fin de la franja que ocupa la reserva (hora + duración configurada). */
+  horaFin?: string;
   numeroPersonas: number;
   mesas: MesaDTO[];
   estado: EstadoReserva;
   gastoTotal?: number;
   observaciones?: string;
-  fechaCreacion: string;
+  fechaCreacion?: string;
 }
 
 // ========== REPORTES ==========
