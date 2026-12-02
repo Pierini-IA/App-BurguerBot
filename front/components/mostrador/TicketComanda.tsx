@@ -1,8 +1,8 @@
 "use client";
 
-import { Box } from "@mui/material";
 import { Modalidad, OrigenPedido, type Pedido } from "@/types/api";
 import { precioAR, horaCorta, ETIQUETA_MODALIDAD } from "@/lib/pedidos/formato";
+import { extrasDeItem, subtotalItem } from "@/lib/cocina/items";
 
 interface TicketComandaProps {
   pedido: Pedido;
@@ -11,86 +11,76 @@ interface TicketComandaProps {
   reimpresion?: boolean;
 }
 
-const MONO = '"Courier New", "DejaVu Sans Mono", monospace';
+const LINEA = "--------------------------------";
 
 /**
  * Comanda para impresión térmica (~80 mm). Blanco y negro, monoespaciada,
- * pensada para leerse de un vistazo en el mostrador y para el cliente.
+ * con los extras de cada item y su precio (ADR-007: los extras se cobran).
  *
  * Solo se ve al imprimir (ver regla `.comanda-print` en `globals.css`).
  */
 export function TicketComanda({ pedido, nombreLocal, reimpresion }: TicketComandaProps) {
-  const linea = "--------------------------------";
-
   return (
-    <Box
-      className="comanda-print"
-      sx={{
-        fontFamily: MONO,
-        color: "#000",
-        bgcolor: "#fff",
-        fontSize: 12.5,
-        lineHeight: 1.45,
-        width: "80mm",
-        p: 1,
-      }}
+    <div
+      className="comanda-print bg-white p-2 text-black"
+      style={{ fontFamily: '"Courier New", "DejaVu Sans Mono", monospace', fontSize: 12.5, lineHeight: 1.45, width: "80mm" }}
     >
-      <Box sx={{ textAlign: "center", mb: 0.5 }}>
-        <Box sx={{ fontWeight: 700, fontSize: 15, textTransform: "uppercase" }}>{nombreLocal ?? "Comanda"}</Box>
-        <Box>Comanda de pedido</Box>
-      </Box>
+      <div className="mb-1 text-center">
+        <div className="text-[15px] font-bold uppercase">{nombreLocal ?? "Comanda"}</div>
+        <div>Comanda de pedido</div>
+      </div>
 
-      <Box>{linea}</Box>
+      <div>{LINEA}</div>
 
-      <Box sx={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: 14 }}>
+      <div className="flex justify-between text-sm font-bold">
         <span>PEDIDO #{pedido.id}</span>
         <span>{horaCorta(pedido.horaPedido)}</span>
-      </Box>
-      <Box sx={{ display: "flex", justifyContent: "space-between" }}>
+      </div>
+      <div className="flex justify-between">
         <span>{ETIQUETA_MODALIDAD[pedido.modalidad]}</span>
         {pedido.origenPedido === OrigenPedido.BOT && <span>WhatsApp</span>}
-      </Box>
-      {pedido.cliente?.nombre && <Box>Cliente: {pedido.cliente.nombre}</Box>}
-      {pedido.cliente?.telefono && <Box>Tel: {pedido.cliente.telefono}</Box>}
-      {pedido.modalidad === Modalidad.DELIVERY && pedido.direccionEnvio && (
-        <Box>Envío: {pedido.direccionEnvio}</Box>
-      )}
+      </div>
+      {pedido.cliente?.nombre && <div>Cliente: {pedido.cliente.nombre}</div>}
+      {pedido.cliente?.telefono && <div>Tel: {pedido.cliente.telefono}</div>}
+      {pedido.modalidad === Modalidad.DELIVERY && pedido.direccionEnvio && <div>Envío: {pedido.direccionEnvio}</div>}
 
-      <Box>{linea}</Box>
+      <div>{LINEA}</div>
 
-      {pedido.items?.map((item) => (
-        <Box key={item.id} sx={{ mb: 0.5 }}>
-          <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-            <span>
-              {item.cantidad} x {item.producto?.nombre ?? "Producto"}
-            </span>
-            {item.producto?.precio != null && <span>{precioAR.format(item.producto.precio * item.cantidad)}</span>}
-          </Box>
-          {item.extrasSeleccionados?.map((e, i) =>
-            e.extra?.nombre ? (
-              <Box key={i} sx={{ pl: 2 }}>
-                + {e.extra.nombre}
-              </Box>
-            ) : null
-          )}
-          {item.observaciones && <Box sx={{ pl: 2, fontWeight: 700 }}>* {item.observaciones}</Box>}
-        </Box>
-      ))}
+      {pedido.items?.map((item) => {
+        const subtotal = subtotalItem(item);
+        return (
+          <div key={item.id} className="mb-1">
+            <div className="flex justify-between gap-2">
+              <span>
+                {item.cantidad} x {item.producto?.nombre ?? "Producto"}
+              </span>
+              {subtotal != null && <span>{precioAR.format(subtotal)}</span>}
+            </div>
+            {extrasDeItem(item).map((e) => (
+              <div key={e.nombre} className="flex justify-between gap-2 pl-4">
+                <span>+ {e.nombre}</span>
+                {e.precio != null && e.precio > 0 && <span>({precioAR.format(e.precio)} c/u)</span>}
+              </div>
+            ))}
+            {item.observaciones && <div className="pl-4 font-bold">* {item.observaciones}</div>}
+          </div>
+        );
+      })}
 
-      <Box>{linea}</Box>
+      <div>{LINEA}</div>
 
-      <Box sx={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: 14 }}>
+      <div className="flex justify-between text-sm font-bold">
         <span>TOTAL</span>
         <span>{precioAR.format(pedido.total ?? 0)}</span>
-      </Box>
-      {pedido.medioPago && <Box>Pago: {pedido.medioPago.replace("_", " ").toLowerCase()}</Box>}
+      </div>
+      {pedido.medioPago && <div>Pago: {pedido.medioPago.replace("_", " ").toLowerCase()}</div>}
 
-      <Box>{linea}</Box>
+      <div>{LINEA}</div>
 
-      <Box sx={{ textAlign: "center", mt: 0.5 }}>
-        {reimpresion && <Box sx={{ fontWeight: 700 }}>** REIMPRESIÓN **</Box>}
-        <Box>¡Gracias por tu compra!</Box>
-      </Box>
-    </Box>
+      <div className="mt-1 text-center">
+        {reimpresion && <div className="font-bold">** REIMPRESIÓN **</div>}
+        <div>¡Gracias por tu compra!</div>
+      </div>
+    </div>
   );
 }

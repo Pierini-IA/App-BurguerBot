@@ -37,10 +37,10 @@ export function nivelPorEdad(minutos: number, alertaMin = 12): NivelDemora {
   return "critico";
 }
 
-/** Rampa monocroma cálida: recién llegado → apurado. Sin verde de KDS genérico. */
-export const COLOR_NIVEL: Record<NivelDemora, string> = {
-  fresco: "#8A7F6E", // taupe cálido: acaba de entrar
-  medio: "#E8A13C", // ámbar: en marcha
-  demora: "#FF6B35", // ember (naranja de marca): apurá
-  critico: "#C0402A", // ladrillo quemado: se está demorando
+/** Texto del nivel para lectores de pantalla y para no depender solo del color. */
+export const ETIQUETA_NIVEL: Record<NivelDemora, string> = {
+  fresco: "recién entrado",
+  medio: "en marcha",
+  demora: "apurar",
+  critico: "demorado",
 };
