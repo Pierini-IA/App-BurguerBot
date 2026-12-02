@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { type Local, type LocalFormData, PlanSuscripcion } from "@/types/local";
+import { RUBROS, RUBRO_IDS } from "@/components/estados/rubros";
 import { PLANES, PLANES_ORDEN, estadoPlan, hoyISO } from "./plan";
 import { EstadoPlanBadge } from "./badges";
 
@@ -35,6 +36,7 @@ const localSchema = z
       .trim()
       .regex(/^\+[1-9]\d{1,14}$/, "Formato internacional, por ejemplo +5491187654321"),
     email: z.union([z.literal(""), z.email("El email no es válido")]),
+    rubro: z.enum(RUBRO_IDS).optional(),
     planSuscripcion: z.enum(PlanSuscripcion, "Elegí un plan"),
     planActivo: z.boolean(),
     fechaInicioPlan: fechaISO,
@@ -53,6 +55,7 @@ function valoresIniciales(local?: Local): LocalFormValues {
     direccion: local?.direccion ?? "",
     telefono: local?.telefono ?? "",
     email: local?.email ?? "",
+    rubro: local?.rubro ?? undefined,
     planSuscripcion: local?.planSuscripcion ?? PlanSuscripcion.BASICO,
     planActivo: local?.planActivo ?? true,
     fechaInicioPlan: local?.fechaInicioPlan?.slice(0, 10) ?? hoyISO(),
@@ -187,6 +190,38 @@ export function LocalFormDialog({
                     Si lo cargás al crear el local, recibe un email de bienvenida.
                   </FieldDescription>
                 )}
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="local-rubro">Rubro</FieldLabel>
+                <Controller
+                  name="rubro"
+                  control={control}
+                  render={({ field }) => (
+                    <Select value={field.value ?? ""} onValueChange={field.onChange}>
+                      <SelectTrigger
+                        id="local-rubro"
+                        className="h-10 w-full"
+                        aria-describedby="local-rubro-ayuda"
+                        onBlur={field.onBlur}
+                      >
+                        <SelectValue placeholder="Elegí el rubro" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {RUBROS.map((r) => (
+                          <SelectItem key={r.id} value={r.id}>
+                            {r.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+                <FieldDescription id="local-rubro-ayuda">
+                  {editando
+                    ? "Es informativo: cambiarlo no toca los estados ni el bot (eso lo edita el admin del local)."
+                    : "Precarga los estados, los avisos y el saludo del bot de ese rubro. Todo se puede cambiar después."}
+                </FieldDescription>
               </Field>
             </FieldGroup>
           </FieldSet>

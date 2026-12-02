@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Local } from "@/types/local";
+import { nombreRubro } from "@/components/estados/rubros";
 import { EstadoPlanBadge, PlanBadge } from "./badges";
 import { estadoPlan, formatearFecha } from "./plan";
 
@@ -42,7 +43,10 @@ export function LocalesTable({
             <TableRow key={local.id}>
               <TableCell className="max-w-[320px] pl-4">
                 <p className="truncate font-medium text-foreground">{local.nombre}</p>
-                <p className="truncate text-xs text-muted-foreground">{local.direccion}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {nombreRubro(local.rubro) ? `${nombreRubro(local.rubro)} · ` : ""}
+                  {local.direccion}
+                </p>
               </TableCell>
               <TableCell className="tabular-nums text-muted-foreground">{local.telefono}</TableCell>
               <TableCell>

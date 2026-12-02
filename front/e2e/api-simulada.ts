@@ -235,10 +235,147 @@ function ventasDemo() {
 }
 
 const LOCALES = [
-  { id: 1, nombre: "Burger Express Centro", direccion: "Av. Corrientes 1234", telefono: "+5491112345678", planSuscripcion: "BASICO", planActivo: true },
-  { id: 2, nombre: "Dio Burger & Pizza Palermo", direccion: "Av. Santa Fe 4567", telefono: "+5491187654321", planSuscripcion: "ESTANDAR", planActivo: true },
-  { id: 3, nombre: "Dio Gourmet Recoleta", direccion: "Av. Alvear 1234", telefono: TEL_DEMO, planSuscripcion: "PREMIUM", planActivo: true },
+  { id: 1, nombre: "Burger Express Centro", direccion: "Av. Corrientes 1234", telefono: "+5491112345678", planSuscripcion: "BASICO", planActivo: true, rubro: null },
+  { id: 2, nombre: "Dio Burger & Pizza Palermo", direccion: "Av. Santa Fe 4567", telefono: "+5491187654321", planSuscripcion: "ESTANDAR", planActivo: true, rubro: "PIZZERIA" },
+  { id: 3, nombre: "Dio Gourmet Recoleta", direccion: "Av. Alvear 1234", telefono: TEL_DEMO, planSuscripcion: "PREMIUM", planActivo: true, rubro: "HAMBURGUESERIA" },
 ];
+
+// ── Estados del local (ADR-017) ────────────────────────────────────────────────
+
+type FaseSimulada = {
+  fase: string;
+  nombre: string;
+  color: string;
+  avisoActivo: boolean;
+  avisoTexto: string | null;
+  salteado: boolean;
+  salteable: boolean;
+  avisable: boolean;
+  nombreSistema: string;
+  ayuda: string;
+};
+
+export type FlujoSimulado = {
+  rubro: string | null;
+  fases: FaseSimulada[];
+  transiciones: Array<{ desde: string; hacia: string; roles: string[]; soloDelivery: boolean }>;
+  paleta: string[];
+  variables: string[];
+};
+
+const ROLES_COCINA = ["ROLE_SUPERADMIN", "ROLE_ADMIN", "ROLE_COCINA"];
+const ROLES_MOSTRADOR = ["ROLE_SUPERADMIN", "ROLE_ADMIN", "ROLE_MOSTRADOR"];
+const ROLES_GESTION = ["ROLE_SUPERADMIN", "ROLE_ADMIN"];
+
+/** Flujo efectivo con pasos salteados, con la misma regla que `PedidoStateMachine.transiciones`. */
+function transicionesSimuladas(salteados: Set<string>): FlujoSimulado["transiciones"] {
+  const base = [
+    ["PENDIENTE", "EN_PREPARACION", ROLES_COCINA],
+    ["CONFIRMADO", "EN_PREPARACION", ROLES_COCINA],
+    ["EN_PREPARACION", "LISTO", ROLES_COCINA],
+    ["LISTO", "EN_CAMINO", ROLES_MOSTRADOR],
+    ["LISTO", "ENTREGADO", ROLES_MOSTRADOR],
+    ["EN_CAMINO", "ENTREGADO", ROLES_MOSTRADOR],
+    ["PENDIENTE", "CANCELADO", ROLES_GESTION],
+    ["CONFIRMADO", "CANCELADO", ROLES_GESTION],
+    ["EN_PREPARACION", "CANCELADO", ROLES_GESTION],
+    ["LISTO", "CANCELADO", ROLES_GESTION],
+  ] as const;
+  const out: FlujoSimulado["transiciones"] = [];
+  const agregar = (desde: string, hacia: string, roles: readonly string[]) => {
+    if (!out.some((t) => t.desde === desde && t.hacia === hacia)) {
+      out.push({ desde, hacia, roles: [...roles], soloDelivery: hacia === "EN_CAMINO" });
+    }
+  };
+  for (const [desde, hacia, roles] of base) {
+    if (!salteados.has(hacia)) {
+      agregar(desde, hacia, roles);
+      continue;
+    }
+    if (hacia === "EN_CAMINO") continue;
+    for (const [d2, h2, r2] of base) {
+      if (d2 === hacia && h2 !== "CANCELADO" && !salteados.has(h2)) agregar(desde, h2, r2);
+    }
+  }
+  return out;
+}
+
+const AYUDA_FASE: Record<string, string> = {
+  PENDIENTE: "Entró el pedido y nadie lo empezó. No lleva aviso: el bot ya confirma el pedido al tomarlo.",
+  EN_PREPARACION: "Se está preparando.",
+  LISTO: "Terminado, espera el retiro o el reparto. El aviso sale solo en pedidos para retirar.",
+  EN_CAMINO: "Solo delivery: el pedido salió con el repartidor.",
+  ENTREGADO: "Final: el pedido se entregó.",
+  CANCELADO: "Final: el pedido se anuló.",
+};
+
+/** Plantilla Clásico, con la forma de `GET /api/local/estados`. */
+export function flujoClasicoSimulado(): FlujoSimulado {
+  const fase = (f: string, nombre: string, nombreSistema: string, color: string, avisoActivo: boolean, avisoTexto: string | null): FaseSimulada => ({
+    fase: f,
+    nombre,
+    color,
+    avisoActivo,
+    avisoTexto,
+    salteado: false,
+    salteable: ["EN_PREPARACION", "LISTO", "EN_CAMINO"].includes(f),
+    avisable: f !== "PENDIENTE",
+    nombreSistema,
+    ayuda: AYUDA_FASE[f],
+  });
+  return {
+    rubro: null,
+    fases: [
+      fase("PENDIENTE", "Pendiente", "Nuevo", "gris", false, null),
+      fase("EN_PREPARACION", "En preparación", "En preparación", "dorado", false, "¡Hola {nombre}! Ya estamos preparando tu pedido #{numero}."),
+      fase("LISTO", "Listo", "Listo", "verde", true, "¡Hola {nombre}! Tu pedido #{numero} ya está listo para retirar en {local}."),
+      fase("EN_CAMINO", "En camino", "Despacho (en camino)", "violeta", true, "¡Hola {nombre}! Tu pedido #{numero} ya salió para tu casa."),
+      fase("ENTREGADO", "Entregado", "Entregado", "apagado", false, "¡Gracias por tu pedido, {nombre}! Que lo disfrutes."),
+      fase("CANCELADO", "Cancelado", "Cancelado", "rojo", false, "Hola {nombre}, tu pedido #{numero} fue cancelado."),
+    ],
+    transiciones: transicionesSimuladas(new Set()),
+    paleta: ["gris", "dorado", "naranja", "rojo", "rosa", "violeta", "azul", "cian", "verde", "apagado"],
+    variables: ["{nombre}", "{numero}", "{local}", "{total}"],
+  };
+}
+
+/** Aplica un PUT de fases sobre el flujo simulado y recalcula las transiciones. */
+export function flujoConFases(flujo: FlujoSimulado, fases: Array<Partial<FaseSimulada> & { fase: string }>): FlujoSimulado {
+  const nuevas = flujo.fases.map((f) => ({ ...f, ...(fases.find((x) => x.fase === f.fase) ?? {}) }));
+  return { ...flujo, fases: nuevas, transiciones: transicionesSimuladas(new Set(nuevas.filter((f) => f.salteado).map((f) => f.fase))) };
+}
+
+export const CATALOGO_ESTADOS = {
+  plantillas: [
+    { id: "CLASICO", nombre: "Clásico", descripcion: "El flujo de siempre." },
+    { id: "HELADERIA", nombre: "Heladería", descripcion: "Armando tu pote → Listo para retirar → En camino." },
+    { id: "ROTISERIA", nombre: "Rotisería", descripcion: "Del pedido nuevo pasa directo a listo." },
+  ],
+  rubros: [
+    { id: "HAMBURGUESERIA", nombre: "Hamburguesería", descripcion: "" },
+    { id: "HELADERIA", nombre: "Heladería", descripcion: "" },
+    { id: "OTRO", nombre: "Otro", descripcion: "" },
+  ],
+};
+
+/** Respuesta simulada de `POST /local/estados/plantilla`. */
+function flujoDePlantilla(plantilla: string): FlujoSimulado {
+  const clasico = flujoClasicoSimulado();
+  if (plantilla === "HELADERIA") {
+    return {
+      ...flujoConFases(clasico, [
+        { fase: "PENDIENTE", nombre: "Nuevo" },
+        { fase: "EN_PREPARACION", nombre: "Armando tu pote", color: "rosa", avisoActivo: true, avisoTexto: "¡{nombre}, ya estamos armando tu helado! Pedido #{numero}." },
+        { fase: "LISTO", nombre: "Listo para retirar" },
+      ]),
+      rubro: "HELADERIA",
+    };
+  }
+  if (plantilla === "ROTISERIA") {
+    return flujoConFases(clasico, [{ fase: "EN_PREPARACION", nombre: "Armando", salteado: true }, { fase: "LISTO", nombre: "Listo para retirar" }]);
+  }
+  return clasico;
+}
 
 const USUARIOS = [
   { id: 1, username: "superadmin", rol: "ROLE_SUPERADMIN", activo: true },
@@ -324,6 +461,8 @@ export type RutaSimulada = (req: { path: string; metodo: string; url: URL; route
 export interface OpcionesApi {
   plan?: PlanSimulado;
   pedidos?: ReturnType<typeof pedidosDemo>;
+  /** Flujo de estados inicial del local (ADR-017). Por defecto, la plantilla Clásico. */
+  flujoEstados?: FlujoSimulado;
   /** Se evalúa antes que los datos por defecto. Si devuelve algo distinto de `undefined`, se responde eso. */
   rutas?: RutaSimulada;
 }
@@ -404,6 +543,8 @@ function respuestaPorDefecto(path: string, metodo: string, plan: PlanSimulado, p
 export async function simularApi(page: Page, opciones: OpcionesApi = {}) {
   const plan = opciones.plan ?? "PREMIUM";
   const pedidos = opciones.pedidos ?? pedidosDemo();
+  // Estados del local (ADR-017): Clásico por defecto; el PUT y la plantilla lo cambian.
+  let flujoEstados = opciones.flujoEstados ?? flujoClasicoSimulado();
 
   await page.route(PATRON_BACKEND, async (route) => {
     const url = new URL(route.request().url());
@@ -417,6 +558,19 @@ export async function simularApi(page: Page, opciones: OpcionesApi = {}) {
       if (propia === MANEJADA) return;
       if (propia !== undefined) return responderJson(route, propia);
     }
+    if (path === "/local/estados") {
+      if (metodo === "PUT") {
+        const body = route.request().postDataJSON() as { fases: Array<Partial<FaseSimulada> & { fase: string }> };
+        flujoEstados = flujoConFases(flujoEstados, body.fases);
+      }
+      return responderJson(route, flujoEstados);
+    }
+    if (path === "/local/estados/plantilla" && metodo === "POST") {
+      const body = route.request().postDataJSON() as { plantilla: string };
+      flujoEstados = flujoDePlantilla(body.plantilla);
+      return responderJson(route, flujoEstados);
+    }
+    if (path === "/local/estados/catalogo") return responderJson(route, CATALOGO_ESTADOS);
     // Como el backend (ADR-015): las reservas del panel exigen SISTEMA_RESERVAS → 402.
     if (path.startsWith("/local/reserva") && !FEATURES[plan].includes("SISTEMA_RESERVAS")) {
       return responderJson(route, { status: 402, message: "Tu plan no incluye reservas" }, 402);
