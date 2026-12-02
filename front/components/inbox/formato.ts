@@ -1,0 +1,67 @@
+import type { CanalInbox, ConversacionInbox, EstadoConversacion } from "@/types/inbox";
+
+export const ETIQUETA_CANAL: Record<CanalInbox, string> = {
+  WHATSAPP: "WhatsApp",
+  INSTAGRAM_COMMENT: "Instagram",
+  FACEBOOK_COMMENT: "Facebook",
+};
+
+export const ETIQUETA_ESTADO: Record<EstadoConversacion, string> = {
+  BOT: "Bot",
+  HUMANO: "Atendida",
+};
+
+/** Nombre visible del cliente: el que informó Meta o, si no hay, su teléfono / id. */
+export function nombreCliente(c: Pick<ConversacionInbox, "clienteNombre" | "clienteId">): string {
+  return c.clienteNombre?.trim() || c.clienteId;
+}
+
+/** Iniciales para el avatar ("Ana Pérez" → "AP"). */
+export function iniciales(nombre: string): string {
+  const partes = nombre
+    .replace(/[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ ]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (partes.length === 0) return "?";
+  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+  return (partes[0][0] + partes[1][0]).toUpperCase();
+}
+
+/** "recién", "hace 5 min", "hace 3 h", "ayer", "hace 4 días" o la fecha corta. */
+export function horaRelativa(iso: string | null | undefined, ahoraMs: number = Date.now()): string {
+  if (!iso) return "";
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return "";
+  const min = Math.max(0, Math.round((ahoraMs - fecha.getTime()) / 60_000));
+  if (min < 1) return "recién";
+  if (min < 60) return `hace ${min} min`;
+  const horas = Math.floor(min / 60);
+  if (horas < 24) return `hace ${horas} h`;
+  const dias = Math.floor(horas / 24);
+  if (dias === 1) return "ayer";
+  if (dias < 7) return `hace ${dias} días`;
+  return fecha.toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+}
+
+/** Fecha y hora completas para el `title` / `dateTime` de un mensaje. */
+export function fechaHoraCompleta(iso: string): string {
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return iso;
+  return fecha.toLocaleString("es-AR", { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** Hora `HH:mm` de un mensaje. */
+export function horaMensaje(iso: string): string {
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return "";
+  return fecha.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** Orden del listado: el último mensaje más reciente primero. */
+export function ordenarConversaciones(lista: ConversacionInbox[]): ConversacionInbox[] {
+  return [...lista].sort((a, b) => {
+    const diferencia = new Date(b.ultimoMensajeEn).getTime() - new Date(a.ultimoMensajeEn).getTime();
+    return diferencia !== 0 ? diferencia : b.id - a.id;
+  });
+}

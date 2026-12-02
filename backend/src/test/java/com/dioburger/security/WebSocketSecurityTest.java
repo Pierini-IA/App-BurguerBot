@@ -218,4 +218,40 @@ class WebSocketSecurityTest {
         assertThat(publicarHastaRecibir("/topic/pedidos/" + TEL_RECOLETA, recibidos)).startsWith("pedido-");
         session.disconnect();
     }
+
+    // ---------- Inbox (ADR-013) ----------
+
+    @Test
+    @DisplayName("ADMIN de Palermo recibe el topic del inbox de su local")
+    void adminRecibeSuInbox() throws Exception {
+        StompSession session = conectarComo("admin_palermo", new Handler());
+        BlockingQueue<String> recibidos = suscribir(session, "/topic/inbox/" + TEL_PALERMO);
+
+        assertThat(publicarHastaRecibir("/topic/inbox/" + TEL_PALERMO, recibidos)).startsWith("pedido-");
+        session.disconnect();
+    }
+
+    @Test
+    @DisplayName("COCINA no puede suscribirse al inbox aunque sea de su local")
+    void cocinaNoVeElInbox() throws Exception {
+        Handler handler = new Handler();
+        StompSession session = conectarComo("cocina_palermo", handler);
+        BlockingQueue<String> recibidos = suscribir(session, "/topic/inbox/" + TEL_PALERMO);
+
+        assertThat(handler.error.get(TIMEOUT_S, TimeUnit.SECONDS)).isNotBlank();
+        broker.convertAndSend("/topic/inbox/" + TEL_PALERMO, "secreto");
+        assertThat(recibidos.poll(500, TimeUnit.MILLISECONDS)).isNull();
+    }
+
+    @Test
+    @DisplayName("ADMIN de Palermo no puede suscribirse al inbox de Recoleta")
+    void adminNoVeInboxDeOtroLocal() throws Exception {
+        Handler handler = new Handler();
+        StompSession session = conectarComo("admin_palermo", handler);
+        BlockingQueue<String> recibidos = suscribir(session, "/topic/inbox/" + TEL_RECOLETA);
+
+        assertThat(handler.error.get(TIMEOUT_S, TimeUnit.SECONDS)).isNotBlank();
+        broker.convertAndSend("/topic/inbox/" + TEL_RECOLETA, "secreto");
+        assertThat(recibidos.poll(500, TimeUnit.MILLISECONDS)).isNull();
+    }
 }
