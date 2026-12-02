@@ -2,7 +2,7 @@
  * Cookie de sesión para el proxy de Next.
  *
  * La sesión del front vive en localStorage (token + store de Zustand), que el
- * servidor no puede leer. Para que `proxy.ts` decida a qué ruta se puede entrar
+ * servidor no puede leer. Para que `middleware.ts` decida a qué ruta se puede entrar
  * antes de renderizar, al iniciar sesión se copia el mismo JWT a una cookie
  * first-party del dominio del front:
  * - `SameSite=Lax`: no viaja en requests cross-site (sin CSRF nuevo; además la

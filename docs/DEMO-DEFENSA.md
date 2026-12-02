@@ -64,7 +64,7 @@ flowchart LR
     end
 
     subgraph Front[Front · Next.js 16 / React 19 / Tailwind + shadcn]
-        PX[proxy.ts<br/>ruteo por rol]
+        PX[middleware.ts<br/>ruteo por rol]
         AD[Panel admin]
         CO[Cocina]
         MO[Mostrador]
@@ -98,7 +98,7 @@ flowchart LR
 
 | Capa | Qué hace | Dónde mirar |
 |---|---|---|
-| Front | Next.js 16 (App Router, `proxy.ts` en lugar de middleware), React 19, Tailwind v4 + shadcn/ui, react-hook-form + zod, Zustand para la sesión | `front/app`, `front/components` |
+| Front | Next.js 16 (App Router, `middleware.ts` para el ruteo por rol), React 19, Tailwind v4 + shadcn/ui, react-hook-form + zod, Zustand para la sesión | `front/app`, `front/components` |
 | API REST | Controllers delgados; toda regla vive en servicios | `backend/.../controller`, `service` |
 | Seguridad | JWT, `TenantGuard` (aislamiento por local), `@RequiresFeature` (plan) | `security/`, `aspect/` |
 | Dominio | Máquina de estados de pedidos, stock por receta con lock, reservas por franja | `PedidoStateMachine`, `StockService`, `ReservaService` |
@@ -364,7 +364,7 @@ base), broker STOMP externo (RabbitMQ) y sesiones sin estado (ya lo son, por JWT
 
 **¿Por qué Spring Boot y Next.js?**
 Spring Boot: transacciones, seguridad y JPA maduros, que es donde está la complejidad (locks,
-máquina de estados, multi-tenant). Next.js: ruteo por rol en el servidor (`proxy.ts`) antes de
+máquina de estados, multi-tenant). Next.js: ruteo por rol en el servidor (`middleware.ts`) antes de
 renderizar y un ecosistema de componentes accesibles (Radix/shadcn).
 
 **¿Por qué migraron de Material UI a shadcn/Tailwind?**

@@ -5,7 +5,7 @@ import { fakeJwt } from "./jwt";
  * Sesión y API simuladas para los specs que no necesitan el backend.
  *
  * - `sesionSimulada` deja la sesión igual que el login real: cookie `platto_session`
- *   (la lee `proxy.ts`), el token en localStorage y el store persistido de Zustand.
+ *   (la lee `middleware.ts`), el token en localStorage y el store persistido de Zustand.
  * - `simularApi` intercepta en el navegador todo lo que va al backend y responde con datos
  *   demo coherentes para cada pantalla. Cada spec puede pisar rutas puntuales con `rutas`.
  *

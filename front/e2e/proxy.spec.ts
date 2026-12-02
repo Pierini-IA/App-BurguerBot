@@ -3,7 +3,7 @@ import { Rol } from "../types/usuario";
 import { fakeJwt } from "./jwt";
 
 /**
- * Redirecciones del proxy de Next (`proxy.ts`). Solo necesitan el dev server del
+ * Redirecciones del middleware de Next (`middleware.ts`). Solo necesitan el dev server del
  * front, no el backend: el proxy responde el 307 antes de renderizar.
  */
 

@@ -247,7 +247,7 @@ export default function DashboardPage() {
       ) : null}
 
       <div className="mt-6 grid gap-4 lg:grid-cols-3">
-        <Panel title="Últimos pedidos" href="/admin/pedidos" verTodoLabel="Ver todos los pedidos" className="lg:col-span-2">
+        <Panel title="Últimos pedidos" href="/admin/pedidos" verTodoLabel="Ver todo: pedidos" className="lg:col-span-2">
           {cargando ? (
             <FilasSkeleton n={4} />
           ) : ultimosPedidos.length === 0 ? (
@@ -277,7 +277,7 @@ export default function DashboardPage() {
           )}
         </Panel>
 
-        <Panel title="Stock bajo" href="/admin/ingredientes" verTodoLabel="Ver todos los ingredientes">
+        <Panel title="Stock bajo" href="/admin/ingredientes" verTodoLabel="Ver todo: ingredientes">
           {cargando ? (
             <FilasSkeleton n={4} />
           ) : aVigilar.length === 0 ? (

@@ -29,7 +29,7 @@ interface AuthState {
 /**
  * Store de autenticación con Zustand
  * Persiste token y usuario en localStorage, y copia el JWT a la cookie de sesión
- * que lee `proxy.ts` (ver `lib/auth/session-cookie.ts`).
+ * que lee `middleware.ts` (ver `lib/auth/session-cookie.ts`).
  */
 export const useAuthStore = create<AuthState>()(
   persist(

@@ -10,7 +10,7 @@ import { ROUTE_ROLES } from "@/lib/auth/route-access";
 
 /**
  * Layout del panel de SuperAdmin: mismo shell que el admin, con su propia navegación.
- * Protegido en el servidor por `proxy.ts` y en el cliente por `ProtectedRoute`
+ * Protegido en el servidor por `middleware.ts` y en el cliente por `ProtectedRoute`
  * (antes solo lo hacía cada página, y `/superadmin/usuarios` había quedado sin guard).
  */
 export default function SuperAdminLayout({ children }: { children: ReactNode }) {

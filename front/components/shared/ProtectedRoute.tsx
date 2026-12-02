@@ -17,7 +17,7 @@ interface ProtectedRouteProps {
  * Componente de Ruta Protegida
  * Valida autenticación y roles antes de renderizar el contenido.
  *
- * Es la segunda línea: `proxy.ts` ya filtra en el servidor con la misma matriz
+ * Es la segunda línea: `middleware.ts` ya filtra en el servidor con la misma matriz
  * (`lib/auth/route-access.ts`); este guard cubre la navegación del lado cliente
  * y el caso en que la cookie y el store queden desalineados.
  *

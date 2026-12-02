@@ -1,6 +1,6 @@
 /**
  * Autorización de rutas por rol. Módulo puro (sin React, sin `window`): lo usan
- * el proxy de Next (`proxy.ts`, en el servidor), los guards de cliente, el login
+ * el proxy de Next (`middleware.ts`, en el servidor), los guards de cliente, el login
  * y el sidebar, así la matriz de acceso vive en un solo lugar.
  *
  * El proxy solo decide a qué pantalla se puede entrar; la seguridad real sigue

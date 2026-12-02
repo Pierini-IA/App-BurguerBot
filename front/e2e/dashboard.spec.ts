@@ -22,7 +22,7 @@ test.describe("Admin — Dashboard", () => {
     await page.getByRole("button", { name: /actualizar dashboard/i }).click();
     await expect(page.getByTestId("kpi-ingresos")).toContainText("$", { timeout: 15_000 });
 
-    await page.getByRole("link", { name: "Ver todos los pedidos" }).click();
+    await page.getByRole("link", { name: "Ver todo: pedidos" }).click();
     await expect(page).toHaveURL(/\/admin\/pedidos/);
 
     await assertSinErrores(errores);

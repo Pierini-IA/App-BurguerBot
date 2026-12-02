@@ -222,7 +222,8 @@ test.describe("Admin — Pedidos (API simulada)", () => {
   test("transición rechazada por el backend: toast claro con 409 y 403", async ({ page }) => {
     await prepararSesion(page);
     const esc: Escenario = {
-      pedidos: pedidosBase(),
+      // Solo el #1: con los 23 de pedidosBase quedaría en la página 3 de la tabla.
+      pedidos: pedidosBase().filter((p) => p.id === 1),
       errorEstado: { status: 409, message: "Transición inválida: ENTREGADO → EN_PREPARACION" },
     };
     await mockApi(page, esc);
