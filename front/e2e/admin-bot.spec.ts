@@ -45,8 +45,8 @@ function personalizacionBase() {
       zonasEnvio: ["Palermo"],
       costoEnvio: 1500,
       mediosPago: ["EFECTIVO", "TRANSFERENCIA", "TARJETA_DEBITO", "TARJETA_CREDITO", "QR"],
-      notas: null,
-      promosDestacadas: [],
+      notas: null as string | null,
+      promosDestacadas: [] as string[],
     },
   };
 }

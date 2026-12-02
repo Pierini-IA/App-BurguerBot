@@ -308,7 +308,6 @@ export default function PedidosPage() {
   );
 
   // TanStack Table devuelve funciones no memoizables; el React Compiler lo sabe y lo saltea.
-  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data: pedidos,
     columns,

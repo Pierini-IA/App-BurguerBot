@@ -21,7 +21,7 @@ import java.util.HexFormat;
 @Slf4j
 public class MetaSignatureVerifier {
 
-    static final String PREFIJO = "sha256=";
+    public static final String PREFIJO = "sha256=";
 
     private final byte[] appSecret;
     private final boolean verificar;
@@ -54,7 +54,7 @@ public class MetaSignatureVerifier {
         return MessageDigest.isEqual(firmar(body), recibida);
     }
 
-    byte[] firmar(byte[] body) {
+    public byte[] firmar(byte[] body) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(appSecret, "HmacSHA256"));
