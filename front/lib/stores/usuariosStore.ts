@@ -17,7 +17,6 @@ interface UsuariosState {
   createUsuario: (data: UsuarioCreateData) => Promise<Usuario>;
   updateUsuario: (id: number, data: UsuarioUpdateData) => Promise<Usuario>;
   deleteUsuario: (id: number) => Promise<void>;
-  toggleActive: (id: number) => Promise<void>;
   changePassword: (id: number, newPassword: string) => Promise<void>;
   clearError: () => void;
   clearSelected: () => void;
@@ -26,7 +25,7 @@ interface UsuariosState {
 /**
  * Store de Usuarios con Zustand
  */
-export const useUsuariosStore = create<UsuariosState>((set, get) => ({
+export const useUsuariosStore = create<UsuariosState>((set) => ({
   // Initial state
   usuarios: [],
   selectedUsuario: null,
@@ -130,24 +129,6 @@ export const useUsuariosStore = create<UsuariosState>((set, get) => ({
       const errorMessage = error.response?.data?.message || "Error al eliminar usuario";
       set({ error: errorMessage, isLoading: false });
       throw new Error(errorMessage);
-    }
-  },
-
-  // Activar/Desactivar usuario
-  toggleActive: async (id: number) => {
-    set({ isLoading: true, error: null });
-    try {
-      const updatedUsuario = await usuariosApi.toggleActive(id);
-      set((state) => ({
-        usuarios: state.usuarios.map((u) => (u.id === id ? updatedUsuario : u)),
-        isLoading: false,
-      }));
-    } catch (caught) {
-      const error = caught as ErrorLike;
-      set({
-        error: error.response?.data?.message || "Error al cambiar estado del usuario",
-        isLoading: false,
-      });
     }
   },
 

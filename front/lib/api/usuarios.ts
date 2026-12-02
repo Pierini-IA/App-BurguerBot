@@ -9,6 +9,8 @@ export interface UsuarioUpdateData {
   password?: string;
   rol?: Rol;
   telefonoLocal?: string;
+  /** Opcional; el backend lo ignora mientras no tenga la columna. */
+  email?: string;
 }
 
 /**
@@ -61,14 +63,6 @@ export const usuariosApi = {
    */
   delete: async (id: number): Promise<void> => {
     await apiClient.delete(`/superadmin/usuarios/${id}`);
-  },
-
-  /**
-   * Activar/Desactivar un usuario
-   */
-  toggleActive: async (id: number): Promise<Usuario> => {
-    const { data } = await apiClient.patch<Usuario>(`/superadmin/usuarios/${id}/toggle-active`);
-    return data;
   },
 
   /**

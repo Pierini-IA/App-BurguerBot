@@ -26,7 +26,7 @@ interface LocalesState {
 /**
  * Store de Locales con Zustand
  */
-export const useLocalesStore = create<LocalesState>((set, get) => ({
+export const useLocalesStore = create<LocalesState>((set) => ({
   // Initial state
   locales: [],
   selectedLocal: null,
@@ -68,7 +68,15 @@ export const useLocalesStore = create<LocalesState>((set, get) => ({
   createLocal: async (data: LocalFormData) => {
     set({ isLoading: true, error: null });
     try {
-      const newLocal = await localesApi.create(data);
+      // El POST del backend ignora los campos del plan (crea el local con sus valores por
+      // defecto), así que si el formulario trae plan lo aplicamos con un PUT inmediato.
+      const creado = await localesApi.create(data);
+      const traePlan =
+        data.planSuscripcion !== undefined ||
+        data.planActivo !== undefined ||
+        data.fechaInicioPlan !== undefined ||
+        data.fechaFinPlan !== undefined;
+      const newLocal = traePlan ? await localesApi.update(creado.id, data) : creado;
       set((state) => ({
         locales: [...state.locales, newLocal],
         isLoading: false,
