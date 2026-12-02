@@ -95,3 +95,32 @@ Todos los cambios de backend **compilan, arrancan y pasan los tests en Docker** 
 - **Variables de entorno obligatorias en el deploy del backend**: `TZ=America/Argentina/Buenos_Aires`, `CORS_ALLOWED_ORIGINS=https://<dominio-del-front>`, `DATABASE_URL`, `DATABASE_PASSWORD`, `JWT_SECRET` (≥32 chars), `BOT_API_KEY`, `META_WEBHOOK_VERIFY_TOKEN`, `DRY_RUN_META_SEND=true` (hasta configurar Meta), `OPENAI_API_KEY`/`GOOGLE_AI_API_KEY` (opcionales).
 - **Deuda de seguridad (post-MVP)**: el canal STOMP no autentica el frame CONNECT ni valida el `telefonoLocal` del `SUBSCRIBE` → cualquier cliente conectado puede escuchar los pedidos de cualquier local. Los endpoints HTTP sí están bien aislados por tenant.
 - **`WebSocketConfig.setAllowedOriginPatterns("*")`**: restringir a los dominios del frontend en producción.
+
+---
+
+## Pruebas manuales en Chrome — 2 de diciembre de 2026 (parte A: lo que se muestra en la defensa)
+
+Stack local (`dioburger_e2e`, backend con el límite de headers de 32 KB) y front de `main` con
+`next start -p 3197`. Cocina en `localhost:3197` y mostrador en `127.0.0.1:3197` para tener dos
+sesiones a la vez (el token vive en `localStorage`, que es por origen). Sin clave de OpenAI y con
+`DRY_RUN_META_SEND=true`.
+
+| # | Qué | Resultado |
+|---|---|---|
+| A1 | Tiempo real cocina → mostrador (Recoleta): pedido DELIVERY creado por API como `admin_recoleta` | ✅ Aparece solo en cocina y en mostrador (los dos "en vivo"). Empezar → Marcar listo → comanda impresa (con `window.print` interceptado) → Marcar en camino → Entregar, todo sin recargar. En cocina el pedido LISTO no tiene botones. El dashboard suma el ingreso |
+| A2 | Inbox: mensaje entrante simulado por el webhook de WhatsApp (firma desactivada en local) | ✅ La conversación aparece sola. Tomar → responder a mano (sale en dry-run) → un nuevo mensaje del cliente **no** lo contesta el bot ("atendida por una persona") → Devolver al bot. Con la última respuesta del cliente de hace más de 24 h (forzado en la base de prueba) se ve el aviso y el campo queda deshabilitado |
+| A3 | Editor del bot y simulador | ⚠️ El editor funciona (plantilla al borrador, "Tenés cambios sin guardar", Descartar). Sin clave de OpenAI el simulador devuelve el aviso genérico del cliente y lo cuenta como prueba del día |
+| A4 | Plan Básico (`admin_centro`) | ✅ El sidebar no muestra Inbox, Reservas, Bot ni Reportes; entrando a mano, las cuatro pantallas muestran el aviso de plan. Por API: inbox, reservas, reportes y simulación → **402** |
+
+### Hallazgos
+
+| # | Severidad | Qué pasa | Dónde |
+|---|---|---|---|
+| H-A1 | **Alta (demo)** | El menú que recibe el bot en el prompt y el menú público (`GET /api/menu/{tel}`) salen **vacíos** en los tres locales del seed: `CatalogoService.obtenerCatalogoCompleto` arma el menú solo desde las categorías, y los productos del seed no tienen categoría (`categoria_id` nulo). Con una clave de OpenAI cargada, el bot de Recoleta diría que no hay menú. El log lo muestra: "Catálogo completo obtenido: 0 categorías" | `CatalogoService`, `initial-data.json` |
+| H-A2 | Media | Sin clave de OpenAI, el simulador muestra al admin el mismo texto genérico que ve un cliente ("Estamos con un problema técnico…") y consume una prueba del día. Convendría decirle al admin que falta la clave de IA | Simulación del bot |
+| H-A3 | Baja | Una ruta inexistente de la API (`GET /api/no-existe`) responde **500** en vez de 404 | `GlobalExceptionHandler` |
+| H-A4 | Baja | Con la ventana de 24 h vencida, el placeholder del campo dice "Tomá la conversación para responder" aunque ya está tomada (el texto de ayuda de abajo sí explica la ventana) | Inbox, campo de respuesta |
+| H-A5 | Baja | En la comanda, la dirección se rotula "Envío:"; cuando el local tenga costo de envío, la comanda va a tener dos renglones "Envío" (dirección y monto) | `TicketComanda` |
+| H-A6 | Baja | `GET/PUT /api/local/mi-local/bot` responden 200 en plan Básico (la simulación sí da 402). El bot no corre igual, pero se puede guardar una personalización sin tener la feature | `BotPersonalizacionController` |
+| H-A7 | Baja | El mensaje del 402 dice "Actualiza al plan…" (sin voseo) | Mensaje de `FeatureNotAvailableException` |
+| — | Nota | El login tarda unos 6 s en este entorno (stack local con poca RAM) | — |
