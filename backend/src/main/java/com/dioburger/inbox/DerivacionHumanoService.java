@@ -32,7 +32,7 @@ public class DerivacionHumanoService {
 
     /**
      * @param canal     canal de la conversación
-     * @param clienteId teléfono del cliente (WhatsApp)
+     * @param clienteId teléfono del cliente (WhatsApp) o su IGSID/PSID (Instagram/Messenger)
      * @param nombre    nombre del cliente si se conoce
      * @param motivo    motivo corto que eligió el modelo (queda como aviso interno en el panel)
      */

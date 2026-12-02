@@ -236,4 +236,28 @@ public class ConfiguracionLocal {
      */
     @Column(name = "fb_page_access_token", length = 500)
     private String fbPageAccessToken;
+
+    // === Instagram Direct y Messenger (V20, ADR-016) ===
+    // El envío usa fbPageId + fbPageAccessToken (la página vinculada a la cuenta de Instagram).
+
+    /**
+     * ID de la cuenta profesional de Instagram. Si está cargado, el webhook de Instagram
+     * descarta los eventos de otra cuenta.
+     */
+    @Column(name = "ig_account_id", length = 100)
+    private String igAccountId;
+
+    /**
+     * Si el bot atiende los mensajes directos de Instagram.
+     */
+    @Column(name = "instagram_dm_activo", nullable = false)
+    @Builder.Default
+    private Boolean instagramDmActivo = false;
+
+    /**
+     * Si el bot atiende los mensajes de Messenger de la página.
+     */
+    @Column(name = "messenger_activo", nullable = false)
+    @Builder.Default
+    private Boolean messengerActivo = false;
 }

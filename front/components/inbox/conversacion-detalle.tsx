@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { MAX_TEXTO_RESPUESTA, type ConversacionInbox, type MensajeInbox } from "@/types/inbox";
 import { CanalBadge, EstadoBadge } from "./canal-badge";
-import { fueraDeVentana, nombreCliente } from "./formato";
+import { NOMBRE_CANAL, fueraDeVentana, nombreCliente } from "./formato";
 import { MensajeBurbuja } from "./mensaje-burbuja";
 
 interface ConversacionDetalleProps {
@@ -56,8 +56,10 @@ export function ConversacionDetalle({
   const propia = humana && !!usuarioActual && conversacion.tomadaPor === usuarioActual;
   // La derivó el bot (derivar_a_humano, ADR-015) y nadie la tomó: cualquiera la puede tomar.
   const sinDueno = humana && !conversacion.tomadaPor;
-  // WhatsApp no acepta mensajes libres si el cliente no escribió en las últimas 24 h (ADR-015).
+  // WhatsApp, Instagram y Messenger no aceptan mensajes libres si el cliente no escribió en las
+  // últimas 24 h (ADR-015/016).
   const sinVentana = fueraDeVentana(conversacion);
+  const canal = NOMBRE_CANAL[conversacion.canal];
 
   // Scroll: al abrir o al llegar un mensaje nuevo, abajo; al cargar anteriores, se mantiene la posición.
   const listaRef = useRef<HTMLDivElement>(null);
@@ -83,7 +85,7 @@ export function ConversacionDetalle({
       : !propia
         ? `La está atendiendo ${conversacion.tomadaPor ?? "otra persona"}. Solo quien la tomó puede responder.`
         : sinVentana
-          ? "Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp no deja responderle hasta que vuelva a escribir."
+          ? `Pasaron más de 24 h desde el último mensaje del cliente: ${canal} no deja responderle hasta que vuelva a escribir.`
           : null;
 
   return (
@@ -141,7 +143,7 @@ export function ConversacionDetalle({
         >
           <Clock className="mt-0.5 size-4 shrink-0 text-destructive" strokeWidth={1.8} aria-hidden="true" />
           <span>
-            Pasaron más de 24 h desde el último mensaje del cliente. WhatsApp no permite mandarle un mensaje libre
+            Pasaron más de 24 h desde el último mensaje del cliente. {canal} no permite mandarle un mensaje libre
             hasta que vuelva a escribir; cuando lo haga, vas a poder responderle desde acá.
           </span>
         </p>

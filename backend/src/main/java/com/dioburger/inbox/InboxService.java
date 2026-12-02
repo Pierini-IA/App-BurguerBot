@@ -60,7 +60,10 @@ public class InboxService {
     static final int LIMITE_MENSAJES_MAXIMO = 200;
     static final int MAX_MOTIVO = 200;
 
-    /** WhatsApp solo acepta mensajes libres dentro de las 24 h del último mensaje del cliente. */
+    /**
+     * WhatsApp, Instagram Direct y Messenger solo aceptan mensajes libres dentro de las 24 h del
+     * último mensaje del cliente (ADR-015/016).
+     */
     public static final Duration VENTANA_WHATSAPP = Duration.ofHours(24);
     /** Aviso de sistema cuando la devolución automática la vuelve al bot (ADR-015). */
     public static final String TEXTO_DEVUELTA_POR_INACTIVIDAD = "Volvió al bot por inactividad";
@@ -77,7 +80,8 @@ public class InboxService {
     // ======================================================================
 
     /**
-     * Identifica al cliente dentro del canal. WhatsApp: su teléfono. Comentarios: el id del
+     * Identifica al cliente dentro del canal. WhatsApp: su teléfono. Instagram/Messenger: su
+     * IGSID/PSID. Comentarios: el id del
      * autor; si Meta no lo informó, el id del comentario (queda una conversación por comentario).
      */
     public static String claveCliente(NormalizedMessage message) {
@@ -372,7 +376,7 @@ public class InboxService {
 
     /**
      * Responde a mano por el canal de la conversación. Exige que esté en HUMANO y que la haya
-     * tomado quien responde (si no, 409). En WhatsApp, además, que el cliente haya escrito en
+     * tomado quien responde (si no, 409). En los chats privados (WhatsApp, Instagram, Messenger), además, que el cliente haya escrito en
      * las últimas 24 h (si no, 409: Meta rechaza los mensajes libres fuera de esa ventana).
      * El envío pasa por el adapter del canal, así que con {@code app.meta.dry-run-send=true}
      * solo se loguea. Si Meta rechaza el envío, el mensaje se guarda igual con
@@ -394,10 +398,12 @@ public class InboxService {
         }
         if (fueraDeVentana(conversacion, LocalDateTime.now())) {
             throw new EstadoConversacionInvalidoException("Pasaron más de 24 h desde el último mensaje del "
-                    + "cliente: WhatsApp no permite responderle hasta que vuelva a escribir.");
+                    + "cliente: " + conversacion.getCanal().getNombreVisible()
+                    + " no permite responderle hasta que vuelva a escribir.");
         }
 
-        String destino = conversacion.getCanal() == ChannelName.WHATSAPP
+        // Chats privados: al cliente (teléfono, IGSID o PSID). Comentarios: al último comentario.
+        String destino = conversacion.getCanal().esConversacional()
                 ? conversacion.getClienteExternoId()
                 : conversacion.getUltimoIdExternoEntrante(); // comentarios: se responde AL comentario
         if (destino == null || destino.isBlank()) {
@@ -437,11 +443,12 @@ public class InboxService {
     }
 
     /**
-     * WhatsApp y el cliente no escribió en las últimas 24 h (o nunca): Meta no acepta un mensaje
-     * libre. En comentarios no aplica.
+     * Chat privado (WhatsApp, Instagram Direct, Messenger: ventana estándar de Meta, ADR-016) y el
+     * cliente no escribió en las últimas 24 h (o nunca): Meta no acepta un mensaje libre. En
+     * comentarios no aplica.
      */
     static boolean fueraDeVentana(InboxConversacion c, LocalDateTime ahora) {
-        if (c.getCanal() != ChannelName.WHATSAPP) {
+        if (!c.getCanal().esConversacional()) {
             return false;
         }
         LocalDateTime ultimo = c.getUltimoMensajeClienteEn();

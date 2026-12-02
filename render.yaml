@@ -98,6 +98,8 @@ services:
       # DRY_RUN_META_SEND=true: el agente procesa el mensaje y crea el pedido,
       # pero la respuesta al cliente sale por log en vez de por la Graph API.
       # Pasar a "false" recien cuando el numero de WhatsApp este verificado.
+      # Vale igual para Instagram Direct y Messenger (ADR-016): sus credenciales
+      # van por local en el panel; no hacen falta variables nuevas.
       - key: DRY_RUN_META_SEND
         value: "true"
       - key: META_WEBHOOK_VERIFY_TOKEN

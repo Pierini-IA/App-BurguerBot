@@ -64,7 +64,7 @@ export function ConversacionLista({
           <EmptyDescription>
             {hayFiltros
               ? "Probá con otro estado, canal o búsqueda."
-              : "Cuando un cliente le escriba al bot por WhatsApp, Instagram o Facebook, la conversación va a aparecer acá."}
+              : "Cuando un cliente le escriba al bot por WhatsApp, Instagram o Messenger, o comente una publicación, la conversación va a aparecer acá."}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>

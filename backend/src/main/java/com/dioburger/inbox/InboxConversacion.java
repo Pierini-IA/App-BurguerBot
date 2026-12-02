@@ -35,7 +35,7 @@ public class InboxConversacion {
     @Column(nullable = false, length = 32)
     private ChannelName canal;
 
-    /** WhatsApp: teléfono del cliente. Comentarios: id del autor en Meta. */
+    /** WhatsApp: teléfono del cliente. Instagram/Messenger: IGSID/PSID. Comentarios: id del autor en Meta. */
     @Column(name = "cliente_externo_id", nullable = false, length = 128)
     private String clienteExternoId;
 
@@ -64,7 +64,7 @@ public class InboxConversacion {
     @Column(name = "ultimo_mensaje_en", nullable = false)
     private LocalDateTime ultimoMensajeEn;
 
-    /** Último mensaje del cliente: abre la ventana de 24 h de WhatsApp (ADR-015). */
+    /** Último mensaje del cliente: abre la ventana de 24 h de Meta en los chats privados (ADR-015/016). */
     @Column(name = "ultimo_mensaje_cliente_en")
     private LocalDateTime ultimoMensajeClienteEn;
 

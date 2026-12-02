@@ -286,8 +286,8 @@ public class EmailsTransaccionales {
             case WHATSAPP -> "WhatsApp";
             case INSTAGRAM_COMMENT -> "Comentarios de Instagram";
             case FACEBOOK_COMMENT -> "Comentarios de Facebook";
-            // Por si se suman canales (inbox): que no rompa la compilación.
-            default -> canal.name();
+            case INSTAGRAM_DM -> "Mensajes directos de Instagram";
+            case MESSENGER -> "Messenger";
         };
     }
 

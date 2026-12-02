@@ -10,12 +10,14 @@ import java.util.List;
  * y la entrada del motor de IA.
  *
  * @param channel            canal de origen
- * @param senderId           WhatsApp: teléfono del cliente. Comentarios: id del autor del comentario (informativo, no se usa para responder)
+ * @param senderId           WhatsApp: teléfono del cliente. Instagram Direct / Messenger: IGSID / PSID (a quién se responde).
+ *                           Comentarios: id del autor del comentario (informativo, no se usa para responder)
  * @param senderName         nombre visible del remitente (si Meta lo informó)
  * @param text                texto del mensaje o del comentario
- * @param imageMediaIds      media IDs de imágenes adjuntas (WhatsApp), vacío si no hay
- * @param externalMessageId  WhatsApp: id del mensaje. Comentarios: comment_id — es el destinatario real de {@link ChannelAdapter#send}
- * @param mediaId            Comentarios: id del post/media al que pertenece, usado para {@link ChannelAdapter#resolvePostContext}
+ * @param imageMediaIds      imágenes adjuntas: media IDs en WhatsApp, URLs del CDN de Meta en Instagram Direct / Messenger; vacío si no hay
+ * @param externalMessageId  WhatsApp: id del mensaje. Instagram Direct / Messenger: mid. Comentarios: comment_id — es el destinatario real de {@link ChannelAdapter#send}
+ * @param mediaId            Comentarios: id del post/media al que pertenece, usado para {@link ChannelAdapter#resolvePostContext}.
+ *                           Instagram Direct / Messenger: id de la cuenta o página que recibió el mensaje ({@code entry.id})
  * @param postCaption        caption del post (solo comentarios, resuelto después del parseo inicial)
  * @param timestamp           momento en que se recibió
  *

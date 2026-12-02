@@ -167,7 +167,7 @@ public class BurgerToolsService {
         PedidoDTO dto = PedidoDTO.builder()
                 .requestId(context.requestSeed() + ":crear-pedido")
                 .cliente(ClienteDTO.builder()
-                        .nombre(context.nombreCliente() != null ? context.nombreCliente() : "Cliente WhatsApp")
+                        .nombre(nombreClientePorDefecto(context))
                         .telefono(context.telefonoCliente())
                         .build())
                 .modalidad(asString(args, "modalidad"))
@@ -283,7 +283,7 @@ public class BurgerToolsService {
         ReservaDTO dto = ReservaDTO.builder()
                 .requestId(context.requestSeed() + ":crear-reserva")
                 .cliente(ClienteDTO.builder()
-                        .nombre(context.nombreCliente() != null ? context.nombreCliente() : "Cliente WhatsApp")
+                        .nombre(nombreClientePorDefecto(context))
                         .telefono(context.telefonoCliente())
                         .build())
                 .horaReserva(LocalDateTime.parse(horaReservaStr, ISO_DATETIME))
@@ -301,7 +301,8 @@ public class BurgerToolsService {
 
     /**
      * Pasa la conversación del cliente a HUMANO sin dueño, avisa en el inbox y le manda al
-     * cliente un aviso fijo (ADR-015). Solo WhatsApp: en comentarios públicos la tool no se
+     * cliente un aviso fijo por el mismo canal (ADR-015/016). Solo chats privados (WhatsApp,
+     * Instagram Direct, Messenger): en comentarios públicos la tool no se
      * ofrece. El modelo no tiene que responder nada más: con la conversación en HUMANO, el
      * webhook descarta su respuesta final.
      */
@@ -313,7 +314,7 @@ public class BurgerToolsService {
             return errorJson("No se pudo identificar al cliente para derivar la conversación");
         }
         DerivacionHumanoService.Resultado resultado = derivacionHumanoService.derivar(context.local(),
-                ChannelName.WHATSAPP, context.telefonoCliente(), context.nombreCliente(), asString(args, "motivo"));
+                context.canal(), context.telefonoCliente(), context.nombreCliente(), asString(args, "motivo"));
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("derivada", true);
@@ -529,6 +530,14 @@ public class BurgerToolsService {
                     .build());
         }
         return result;
+    }
+
+    /** Nombre del cliente si Meta lo informó; si no, "Cliente WhatsApp" / "Cliente Instagram" / "Cliente Messenger". */
+    private static String nombreClientePorDefecto(ToolExecutionContext context) {
+        if (context.nombreCliente() != null && !context.nombreCliente().isBlank()) {
+            return context.nombreCliente();
+        }
+        return "Cliente " + context.canal().getNombreVisible();
     }
 
     private String asString(Map<String, Object> args, String key) {

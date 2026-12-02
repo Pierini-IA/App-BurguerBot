@@ -12,7 +12,7 @@ import java.util.Base64;
 import java.util.Map;
 
 /**
- * Resuelve una imagen recibida por WhatsApp (media ID) a su descripción de
+ * Resuelve una imagen recibida por WhatsApp (media ID) o por Instagram/Messenger (URL) a su descripción de
  * pedido en texto plano, vía Graph API (para bajar la imagen) + Gemini (para
  * interpretarla). El texto resultante se inyecta como si fuera el mensaje del
  * cliente y sigue el mismo pipeline de tools que un mensaje de texto normal.
@@ -72,6 +72,53 @@ public class GeminiImageAnalysisService {
         } catch (Exception e) {
             log.error("❌ Error analizando imagen de pedido (mediaId={}): {}", mediaId, e.getMessage(), e);
             return null;
+        }
+    }
+
+    /**
+     * Igual que {@link #describirImagenDePedido} para Instagram Direct y Messenger (ADR-016):
+     * ahí el webhook trae la URL del adjunto en el CDN de Meta, que se baja sin token. Solo se
+     * aceptan URLs https de dominios de Meta, para no convertir el bot en un proxy de descargas.
+     *
+     * @return descripción en texto plano, o {@code null} si algo falló (nunca lanza)
+     */
+    public String describirImagenDeUrl(String url) {
+        if (!esUrlDeMeta(url)) {
+            log.warn("⚠️ Imagen ignorada: la URL no es del CDN de Meta");
+            return null;
+        }
+        try {
+            byte[] bytes = webClient.get()
+                    .uri(java.net.URI.create(url))
+                    .retrieve()
+                    .bodyToMono(byte[].class)
+                    .block(Duration.ofSeconds(20));
+            if (bytes == null || bytes.length == 0) {
+                return null;
+            }
+            String base64 = Base64.getEncoder().encodeToString(bytes);
+            return geminiClient.describeImage(base64, "image/jpeg", PROMPT);
+        } catch (Exception e) {
+            log.error("❌ Error analizando imagen de pedido por URL: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    static boolean esUrlDeMeta(String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(url.trim());
+            String host = uri.getHost();
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null) {
+                return false;
+            }
+            String h = host.toLowerCase(java.util.Locale.ROOT);
+            return h.endsWith(".fbcdn.net") || h.endsWith(".fbsbx.com") || h.endsWith(".cdninstagram.com")
+                    || h.equals("fbcdn.net") || h.equals("fbsbx.com") || h.equals("cdninstagram.com");
+        } catch (IllegalArgumentException e) {
+            return false;
         }
     }
 

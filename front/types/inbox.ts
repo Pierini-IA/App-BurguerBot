@@ -3,8 +3,11 @@
  * Coinciden con `com.dioburger.inbox.InboxDTO` del backend.
  */
 
-/** Canal de Meta (enum `ChannelName` del backend). */
-export type CanalInbox = "WHATSAPP" | "INSTAGRAM_COMMENT" | "FACEBOOK_COMMENT";
+/**
+ * Canal de Meta (enum `ChannelName` del backend). WHATSAPP, INSTAGRAM_DM y MESSENGER son chats
+ * privados (el bot toma pedidos, ventana de 24 h); los *_COMMENT son comentarios públicos (ADR-016).
+ */
+export type CanalInbox = "WHATSAPP" | "INSTAGRAM_DM" | "MESSENGER" | "INSTAGRAM_COMMENT" | "FACEBOOK_COMMENT";
 
 /** BOT = responde el bot; HUMANO = la atiende una persona desde el panel. */
 export type EstadoConversacion = "BOT" | "HUMANO";
@@ -22,7 +25,7 @@ export type EstadoEnvio = "ENVIADO" | "FALLIDO";
 export interface ConversacionInbox {
   id: number;
   canal: CanalInbox;
-  /** WhatsApp: teléfono del cliente. Comentarios: id del autor en Meta. */
+  /** WhatsApp: teléfono del cliente. Instagram/Messenger: IGSID/PSID. Comentarios: id del autor en Meta. */
   clienteId: string;
   clienteNombre: string | null;
   estado: EstadoConversacion;
@@ -34,11 +37,11 @@ export interface ConversacionInbox {
   ultimoMensajeAutor: AutorMensaje | null;
   ultimoMensajeEn: string;
   noLeidos: number;
-  /** Último mensaje del cliente (abre la ventana de 24 h de WhatsApp). */
+  /** Último mensaje del cliente (abre la ventana de 24 h de Meta en los chats privados). */
   ultimoMensajeClienteEn?: string | null;
   /**
-   * WhatsApp y pasaron más de 24 h desde el último mensaje del cliente: Meta no acepta
-   * respuestas libres y el backend responde 409 (ADR-015).
+   * Chat privado (WhatsApp, Instagram, Messenger) y pasaron más de 24 h desde el último mensaje
+   * del cliente: Meta no acepta respuestas libres y el backend responde 409 (ADR-015/016).
    */
   fueraDeVentana?: boolean;
 }
@@ -92,5 +95,5 @@ export interface EventoInbox {
 /** Largo máximo de una respuesta a mano (igual que el backend). */
 export const MAX_TEXTO_RESPUESTA = 4096;
 
-/** Ventana de WhatsApp para mensajes libres desde el último mensaje del cliente. */
+/** Ventana de Meta (WhatsApp, Instagram, Messenger) para mensajes libres desde el último mensaje del cliente. */
 export const VENTANA_WHATSAPP_MS = 24 * 60 * 60 * 1000;

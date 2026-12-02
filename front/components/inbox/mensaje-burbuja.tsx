@@ -76,7 +76,7 @@ export function MensajeBurbuja({
       {fallido ? (
         <span className="inline-flex items-center gap-1 px-1 text-xs font-medium text-destructive" data-testid="mensaje-fallido">
           <AlertCircle className="size-3.5" strokeWidth={2} aria-hidden="true" />
-          No enviado: WhatsApp/Meta rechazó el mensaje
+          No enviado: Meta rechazó el mensaje
         </span>
       ) : null}
     </li>

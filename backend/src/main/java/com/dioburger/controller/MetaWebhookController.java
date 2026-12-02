@@ -11,6 +11,7 @@ import com.dioburger.channels.MetaSignatureVerifier;
 import com.dioburger.channels.NormalizedMessage;
 import com.dioburger.channels.PostContext;
 import com.dioburger.channels.ResultadoEnvio;
+import com.dioburger.channels.support.JsonNav;
 import com.dioburger.exception.FeatureNotAvailableException;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.exception.PlanInactivoException;
@@ -35,16 +36,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 
 /**
- * Webhooks de Meta (WhatsApp, comentarios de Instagram/Facebook) — reemplaza
+ * Webhooks de Meta (WhatsApp, Instagram Direct, Messenger y comentarios de Instagram/Facebook) — reemplaza
  * el rol que antes cumplía n8n: recibe el evento directo de Meta, lo normaliza
  * vía el {@link ChannelAdapter} correspondiente y dispara el motor de IA.
  *
  * Endpoint: /api/webhooks/meta/{canal}/{telefonoLocal}
- * canal = "whatsapp" | "instagram-comment" | "facebook-comment"
+ * canal = "whatsapp" | "instagram" | "messenger" | "instagram-comment" | "facebook-comment"
+ * (las URLs de Instagram y Messenger también aceptan comentarios: ver {@link #canalSegunPayload})
  *
  * Seguridad: cada POST debe traer {@code X-Hub-Signature-256} válido (App Secret de Meta,
  * {@code META_APP_SECRET}); los eventos repetidos se descartan por id de mensaje.
@@ -153,31 +156,55 @@ public class MetaWebhookController {
             log.warn("⚠️ Canal de Meta desconocido en el webhook: {}", canal);
             return ResponseEntity.ok().build();
         }
+        // Meta tiene UNA Callback URL por objeto ("page", "instagram") y por app: mensajes privados
+        // y comentarios pueden llegar a la misma URL. Se decide por la forma del payload (ADR-016).
+        channelName = canalSegunPayload(channelName, payload);
 
-        boolean isComment = channelName != ChannelName.WHATSAPP;
         Local local;
         try {
             // Fetch join de la configuración: el procesamiento sigue en un hilo en segundo plano
-            // (buffer de WhatsApp o executor de comentarios) donde ya no hay sesión de Hibernate.
+            // (buffer de mensajes o executor de comentarios) donde ya no hay sesión de Hibernate.
             local = localService.buscarPorTelefonoConConfiguracion(telefonoLocal);
-            planService.validarAccesoFeature(local, isComment ? Feature.BOT_COMMENTS_META : Feature.BOT_WHATSAPP);
+            // Los chats privados (WhatsApp, Instagram Direct, Messenger) comparten la feature
+            // BOT_WHATSAPP; los comentarios públicos, BOT_COMMENTS_META (ADR-016).
+            planService.validarAccesoFeature(local, channelName.esConversacional()
+                    ? Feature.BOT_WHATSAPP : Feature.BOT_COMMENTS_META);
         } catch (NotFoundException | FeatureNotAvailableException | PlanInactivoException e) {
             // 200 igual: si devolvemos error, Meta reintenta el mismo evento durante horas.
             log.warn("⚠️ Webhook de Meta ignorado para local {}: {}", telefonoLocal, e.getMessage());
             return ResponseEntity.ok().build();
         }
 
-        ChannelAdapter adapter = channelRegistry.getAdapter(channelName);
-        NormalizedMessage normalized = adapter.parse(payload);
+        if (!canalHabilitado(local.getConfiguracion(), channelName)) {
+            log.info("📴 Canal {} apagado en el local {}: evento ignorado", channelName, telefonoLocal);
+            return ResponseEntity.ok().build();
+        }
 
+        ChannelAdapter adapter = channelRegistry.getAdapter(channelName);
+        // Messenger e Instagram pueden agrupar varios mensajes en un mismo POST.
+        for (NormalizedMessage normalized : adapter.parseAll(payload)) {
+            procesarMensaje(adapter, local, channelName, normalized);
+        }
+        return ResponseEntity.ok().build();
+    }
+
+    private void procesarMensaje(ChannelAdapter adapter, Local local, ChannelName channelName,
+                                 NormalizedMessage normalized) {
+        String telefonoLocal = local.getTelefono();
         if (normalized == null || (!normalized.hasText() && !normalized.hasImages())) {
             // Eventos sin contenido útil (statuses, reactions, etc.) - se descartan sin procesar.
-            return ResponseEntity.ok().build();
+            return;
+        }
+
+        if (!esDeLaCuentaDelLocal(local.getConfiguracion(), normalized)) {
+            log.warn("⚠️ Evento de {} para otra página/cuenta ({}) en el local {}: se ignora",
+                    channelName, normalized.mediaId(), telefonoLocal);
+            return;
         }
 
         if (!mensajesProcesados.primeraVez(channelName.name(), normalized.externalMessageId())) {
             log.info("↩️ Evento de Meta repetido, se ignora (canal={}, id={})", channelName, normalized.externalMessageId());
-            return ResponseEntity.ok().build();
+            return;
         }
 
         // Inbox (ADR-013): el mensaje se guarda siempre, aunque el bot esté pausado o la
@@ -186,25 +213,79 @@ public class MetaWebhookController {
 
         if (local.getConfiguracion() != null && Boolean.FALSE.equals(local.getConfiguracion().getBotActivo())) {
             log.info("⏸️ Bot pausado en local {}: evento de {} recibido sin responder", telefonoLocal, channelName);
-            return ResponseEntity.ok().build();
+            return;
         }
 
         if (estado == EstadoConversacion.HUMANO) {
             log.info("🙋 Conversación de {} atendida por una persona en local {}: el bot no responde",
                     channelName, telefonoLocal);
-            return ResponseEntity.ok().build();
+            return;
         }
 
-        if (isComment) {
+        if (channelName.esConversacional()) {
+            // Chats privados: se agrupan los mensajes seguidos del cliente y el bot usa todas las tools.
+            messageBufferService.buffer(local, normalized, buffered -> responder(adapter, local, buffered, false));
+        } else {
             procesarEnSegundoPlano(() -> {
                 NormalizedMessage conContexto = enriquecerConPostContext(adapter, normalized, local);
                 responder(adapter, local, conContexto, true);
             });
-        } else {
-            messageBufferService.buffer(local, normalized, buffered -> responder(adapter, local, buffered, false));
         }
+    }
 
-        return ResponseEntity.ok().build();
+    /**
+     * Canal real del evento según la forma del payload: {@code entry[].messaging[]} son mensajes
+     * privados (Messenger / Instagram Direct) y {@code entry[].changes[]} son comentarios. Así una
+     * única Callback URL por objeto de Meta sirve para las dos cosas.
+     */
+    static ChannelName canalSegunPayload(ChannelName canal, Map<String, Object> payload) {
+        boolean mensajes = entradasCon(payload, "messaging");
+        boolean cambios = entradasCon(payload, "changes");
+        return switch (canal) {
+            case INSTAGRAM_DM, INSTAGRAM_COMMENT -> mensajes ? ChannelName.INSTAGRAM_DM
+                    : cambios ? ChannelName.INSTAGRAM_COMMENT : canal;
+            case MESSENGER, FACEBOOK_COMMENT -> mensajes ? ChannelName.MESSENGER
+                    : cambios ? ChannelName.FACEBOOK_COMMENT : canal;
+            case WHATSAPP -> canal;
+        };
+    }
+
+    private static boolean entradasCon(Map<String, Object> payload, String campo) {
+        List<Map<String, Object>> entries = JsonNav.asListOfMaps(payload.get("entry"));
+        if (entries == null) {
+            return false;
+        }
+        for (Map<String, Object> entry : entries) {
+            if (entry.get(campo) instanceof List<?> lista && !lista.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Interruptores por canal (ADR-016). WhatsApp y comentarios dependen solo del bot general. */
+    static boolean canalHabilitado(ConfiguracionLocal config, ChannelName canal) {
+        return switch (canal) {
+            case INSTAGRAM_DM -> config != null && Boolean.TRUE.equals(config.getInstagramDmActivo());
+            case MESSENGER -> config != null && Boolean.TRUE.equals(config.getMessengerActivo());
+            case WHATSAPP, INSTAGRAM_COMMENT, FACEBOOK_COMMENT -> true;
+        };
+    }
+
+    /**
+     * Si el local cargó el ID de su página (Messenger) o de su cuenta de Instagram, descarta los
+     * eventos dirigidos a otra: evita que una URL mal pegada en Meta mezcle clientes de dos locales.
+     */
+    static boolean esDeLaCuentaDelLocal(ConfiguracionLocal config, NormalizedMessage message) {
+        if (config == null || message.mediaId() == null) {
+            return true;
+        }
+        String esperado = switch (message.channel()) {
+            case MESSENGER -> config.getFbPageId();
+            case INSTAGRAM_DM -> config.getIgAccountId();
+            case WHATSAPP, INSTAGRAM_COMMENT, FACEBOOK_COMMENT -> null;
+        };
+        return esperado == null || esperado.isBlank() || esperado.trim().equals(message.mediaId());
     }
 
     private NormalizedMessage enriquecerConPostContext(ChannelAdapter adapter, NormalizedMessage normalized, Local local) {
@@ -214,7 +295,7 @@ public class MetaWebhookController {
 
     private void responder(ChannelAdapter adapter, Local local, NormalizedMessage message, boolean commentMode) {
         try {
-            // Entre que llegó el mensaje y ahora (buffer de WhatsApp, cola de comentarios)
+            // Entre que llegó el mensaje y ahora (buffer de mensajes, cola de comentarios)
             // alguien pudo haber tomado la conversación desde el panel.
             if (enManoHumana(local, message)) {
                 log.info("🙋 Conversación tomada por una persona antes de responder: el bot no contesta");
@@ -258,7 +339,7 @@ public class MetaWebhookController {
     }
 
     /**
-     * Si el mensaje de WhatsApp trae imágenes (foto de un pedido escrito a mano,
+     * Si el mensaje de un chat privado (WhatsApp, Instagram, Messenger) trae imágenes (foto de un pedido escrito a mano,
      * captura de un chat, etc.), les pide a Gemini que las describa y agrega esa
      * descripción al texto del mensaje antes de pasarlo por el motor de IA.
      */
@@ -270,8 +351,11 @@ public class MetaWebhookController {
         ConfiguracionLocal config = local.getConfiguracion();
         StringBuilder descripciones = new StringBuilder();
 
-        for (String mediaId : message.imageMediaIds()) {
-            String descripcion = geminiImageAnalysisService.describirImagenDePedido(mediaId, config);
+        for (String imagen : message.imageMediaIds()) {
+            // WhatsApp manda un media ID (se baja con su token); Instagram y Messenger, la URL del CDN.
+            String descripcion = message.channel() == ChannelName.WHATSAPP
+                    ? geminiImageAnalysisService.describirImagenDePedido(imagen, config)
+                    : geminiImageAnalysisService.describirImagenDeUrl(imagen);
             if (descripcion != null && !descripcion.isBlank()) {
                 descripciones.append(descripcion).append("\n");
             }

@@ -78,6 +78,13 @@ public class ConfiguracionLocalDTO {
     private String waPhoneId;
     @Size(max = 100)
     private String fbPageId;
+    /** ID de la cuenta profesional de Instagram (Instagram Direct, ADR-016). */
+    @Size(max = 100)
+    private String igAccountId;
+
+    // === Canales de pedido por Meta además de WhatsApp (ADR-016) ===
+    private Boolean instagramDmActivo;
+    private Boolean messengerActivo;
 
     // === Meta: secretos (solo escritura; vacío = no cambiar) ===
     @Size(max = 500)
