@@ -88,6 +88,15 @@ public class Pedido {
     private OrigenPedido origenPedido;
 
     /**
+     * Canal por el que pidió el cliente (WHATSAPP, INSTAGRAM_DM o MESSENGER; ADR-017). Los avisos
+     * de cambio de estado salen por acá. Null = cargado en el panel o el mostrador. El id del
+     * cliente en ese canal es {@code cliente.telefono} (IGSID/PSID en Instagram/Messenger).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private com.dioburger.channels.ChannelName canal;
+
+    /**
      * Monto total del pedido: ítems (precio cobrado + extras) + {@link #costoEnvio}.
      */
     @Column(precision = 10, scale = 2)

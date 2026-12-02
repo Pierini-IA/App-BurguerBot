@@ -69,7 +69,10 @@ class PedidoServiceTest {
     private ExtraRepository extraRepository;
 
     @Mock
-    private WebhookNotificacionService webhookNotificacionService;
+    private com.dioburger.estados.EstadosLocalService estadosLocalService;
+
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher eventos;
 
     @org.mockito.Spy
     private PedidoStateMachine stateMachine = new PedidoStateMachine();

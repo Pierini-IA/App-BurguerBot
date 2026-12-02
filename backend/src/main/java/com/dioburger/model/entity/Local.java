@@ -120,4 +120,12 @@ public class Local {
      */
     @Column(length = 255)
     private String email;
+
+    /**
+     * Rubro del local (ADR-017). Informativo: con él se eligió la plantilla de estados y el
+     * saludo del bot al darlo de alta. Null = local previo a V21.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 30)
+    private com.dioburger.estados.Rubro rubro;
 }

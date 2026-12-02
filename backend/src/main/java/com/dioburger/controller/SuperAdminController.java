@@ -59,6 +59,7 @@ public class SuperAdminController extends BaseController {
     private final PasswordEncoder passwordEncoder;
     private final PlanService planService;
     private final EmailsTransaccionales emails;
+    private final com.dioburger.estados.EstadosLocalService estadosLocalService;
 
     // ========================================
     // GESTIÓN DE LOCALES
@@ -126,6 +127,7 @@ public class SuperAdminController extends BaseController {
                 .direccion(localDTO.getDireccion())
                 .telefono(localDTO.getTelefono())
                 .email(normalizarEmail(localDTO.getEmail()))
+                .rubro(localDTO.getRubro())
                 .build();
             // El plan del alta se respeta; lo que no venga conserva los defaults de la entidad.
             if (localDTO.getPlanSuscripcion() != null) {
@@ -160,6 +162,8 @@ public class SuperAdminController extends BaseController {
             config.setLocal(nuevoLocal);
 
             Local localGuardado = localRepository.save(nuevoLocal);
+            // Rubro = plantilla (ADR-017): estados, avisos y saludo del bot precargados.
+            estadosLocalService.inicializarLocal(localGuardado, localDTO.getRubro());
             // Bienvenida al email de contacto (si vino). Sale en segundo plano: un SMTP caído
             // no rompe el alta, queda FALLIDO y se reintenta (ADR-011).
             emails.bienvenidaLocal(localGuardado);
@@ -202,7 +206,11 @@ public class SuperAdminController extends BaseController {
         if (localDTO.getEmail() != null) {
             local.setEmail(normalizarEmail(localDTO.getEmail()));
         }
-        
+        // rubro: informativo; cambiarlo no reaplica la plantilla (eso lo hace el admin).
+        if (localDTO.getRubro() != null) {
+            local.setRubro(localDTO.getRubro());
+        }
+
         // Actualizar campos del plan de suscripción
         if (localDTO.getPlanSuscripcion() != null) {
             local.setPlanSuscripcion(localDTO.getPlanSuscripcion());
@@ -510,6 +518,7 @@ public class SuperAdminController extends BaseController {
             .planActivo(local.getPlanActivo())
             .fechaInicioPlan(local.getFechaInicioPlan())
             .fechaFinPlan(local.getFechaFinPlan())
+            .rubro(local.getRubro())
             .build();
     }
 

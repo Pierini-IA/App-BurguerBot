@@ -8,6 +8,7 @@ import com.dioburger.model.enums.Modalidad;
 import com.dioburger.model.enums.Rol;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
@@ -101,6 +102,12 @@ public class PedidoStateMachine {
     );
 
     /**
+     * Pasos que un local puede saltear (estados editables v1, ADR-017). Lo decide el sistema, no
+     * el admin: el resto de las fases son obligatorias.
+     */
+    public static final Set<EstadoPedido> SALTEABLES = Set.of(EN_PREPARACION, LISTO, EN_CAMINO);
+
+    /**
      * ¿Cancelar desde {@code desde} devuelve el stock? Desde LISTO no: los ingredientes ya se
      * usaron. En el resto de los cancelables sí (regla de ADR-007).
      */
@@ -108,14 +115,67 @@ public class PedidoStateMachine {
         return desde != LISTO;
     }
 
-    /** Todas las transiciones definidas (para documentación y tests). */
+    /** Todas las transiciones del flujo base, sin pasos salteados (para documentación y tests). */
     public List<Transicion> transiciones() {
         return TRANSICIONES;
     }
 
+    /**
+     * Transiciones efectivas de un local que saltea {@code salteados} (ADR-017). Sin salteados es
+     * exactamente la tabla de ADR-007/015 (plantilla Clásico).
+     *
+     * <ul>
+     *   <li>Se quitan las aristas que <b>entran</b> a un paso salteado. Las que salen de él se
+     *       conservan, para que un pedido que ya estaba ahí cuando se cambió la configuración no
+     *       quede varado.</li>
+     *   <li>Saltear EN_PREPARACION o LISTO reemplaza la arista que entraba por las que salían del
+     *       paso (salvo cancelar), con los actores de esas: {@code PENDIENTE → LISTO} la hace
+     *       cocina; {@code EN_PREPARACION → EN_CAMINO / ENTREGADO}, mostrador (cocina nunca
+     *       entrega, ADR-007).</li>
+     *   <li>Saltear EN_CAMINO (despacho) solo quita las aristas hacia él.</li>
+     * </ul>
+     *
+     * <p>No se puede saltear EN_PREPARACION y LISTO a la vez (lo rechaza la configuración): el
+     * pedido tiene que pasar por al menos un paso de producción.</p>
+     */
+    public List<Transicion> transiciones(Set<EstadoPedido> salteados) {
+        if (salteados == null || salteados.isEmpty()) {
+            return TRANSICIONES;
+        }
+        List<Transicion> efectivas = new ArrayList<>();
+        for (Transicion t : TRANSICIONES) {
+            if (!salteados.contains(t.hacia())) {
+                agregarSinRepetir(efectivas, t);
+                continue;
+            }
+            if (t.hacia() == EN_CAMINO) {
+                continue;
+            }
+            for (Transicion siguiente : TRANSICIONES) {
+                if (siguiente.desde() == t.hacia() && siguiente.hacia() != CANCELADO
+                        && !salteados.contains(siguiente.hacia())) {
+                    agregarSinRepetir(efectivas, new Transicion(t.desde(), siguiente.hacia(), siguiente.actores()));
+                }
+            }
+        }
+        return List.copyOf(efectivas);
+    }
+
+    private static void agregarSinRepetir(List<Transicion> lista, Transicion t) {
+        boolean existe = lista.stream().anyMatch(x -> x.desde() == t.desde() && x.hacia() == t.hacia());
+        if (!existe) {
+            lista.add(t);
+        }
+    }
+
     /** Busca la arista {@code desde → hacia}, si existe. */
     public Optional<Transicion> buscar(EstadoPedido desde, EstadoPedido hacia) {
-        return TRANSICIONES.stream()
+        return buscar(desde, hacia, Set.of());
+    }
+
+    /** Busca la arista {@code desde → hacia} en el flujo efectivo de un local. */
+    public Optional<Transicion> buscar(EstadoPedido desde, EstadoPedido hacia, Set<EstadoPedido> salteados) {
+        return transiciones(salteados).stream()
                 .filter(t -> t.desde() == desde && t.hacia() == hacia)
                 .findFirst();
     }
@@ -129,12 +189,21 @@ public class PedidoStateMachine {
     }
 
     /**
-     * Valida que {@code actor} pueda llevar el pedido a {@code nuevoEstado}. No modifica nada.
+     * Valida que {@code actor} pueda llevar el pedido a {@code nuevoEstado} con el flujo base
+     * (sin pasos salteados). No modifica nada.
      *
      * @throws EstadoPedidoInvalidoException  transición inexistente, mismo estado o modalidad incompatible (409)
      * @throws TransicionNoPermitidaException el actor no tiene permiso para esa transición (403)
      */
     public void validar(Pedido pedido, EstadoPedido nuevoEstado, Actor actor) {
+        validar(pedido, nuevoEstado, actor, Set.of());
+    }
+
+    /**
+     * Igual que {@link #validar(Pedido, EstadoPedido, Actor)} sobre el flujo efectivo del local
+     * que saltea {@code salteados} (ADR-017).
+     */
+    public void validar(Pedido pedido, EstadoPedido nuevoEstado, Actor actor, Set<EstadoPedido> salteados) {
         EstadoPedido actual = pedido.getEstado();
 
         if (nuevoEstado == null) {
@@ -149,10 +218,10 @@ public class PedidoStateMachine {
                     "CONFIRMADO ya no se usa: el pedido pasa de PENDIENTE a EN_PREPARACION");
         }
 
-        Transicion transicion = buscar(actual, nuevoEstado).orElseThrow(() ->
+        Transicion transicion = buscar(actual, nuevoEstado, salteados).orElseThrow(() ->
                 new EstadoPedidoInvalidoException(String.format(
                         "No se puede pasar un pedido de %s a %s. Desde %s se puede ir a: %s",
-                        actual, nuevoEstado, actual, describir(destinosDesde(actual)))));
+                        actual, nuevoEstado, actual, describir(destinosDesde(actual, salteados)))));
 
         if (nuevoEstado == EN_CAMINO && pedido.getModalidad() != Modalidad.DELIVERY) {
             throw new EstadoPedidoInvalidoException(
@@ -167,8 +236,8 @@ public class PedidoStateMachine {
         }
     }
 
-    private Set<EstadoPedido> destinosDesde(EstadoPedido desde) {
-        return TRANSICIONES.stream()
+    private Set<EstadoPedido> destinosDesde(EstadoPedido desde, Set<EstadoPedido> salteados) {
+        return transiciones(salteados).stream()
                 .filter(t -> t.desde() == desde)
                 .map(Transicion::hacia)
                 .collect(Collectors.toCollection(() -> EnumSet.noneOf(EstadoPedido.class)));

@@ -86,4 +86,10 @@ public class LocalDTO {
     @Email(message = "El email no es válido")
     @Size(max = 255, message = "El email no puede superar 255 caracteres")
     private String email;
+
+    /**
+     * Rubro del local (ADR-017). Al crearlo precarga la plantilla de estados y el saludo del bot
+     * de ese rubro (null = Clásico); al editarlo solo cambia el dato informativo (null = no se toca).
+     */
+    private com.dioburger.estados.Rubro rubro;
 }

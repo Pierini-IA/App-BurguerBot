@@ -101,6 +101,21 @@ public class WebSocketService {
     }
 
     /**
+     * Avisa que el local cambió la configuración de sus estados (ADR-017): los tableros abiertos
+     * vuelven a pedir {@code GET /api/local/estados} sin recargar la página.
+     *
+     * Canal: /topic/pedidos/{telefonoLocal}/estados
+     */
+    public void notificarEstadosActualizados(String telefonoLocal) {
+        String topic = "/topic/pedidos/" + telefonoLocal + "/estados";
+        try {
+            messagingTemplate.convertAndSend(topic, java.util.Map.of("tipo", "ESTADOS_ACTUALIZADOS"));
+        } catch (Exception e) {
+            log.error("❌ Error al notificar el cambio de estados: {}", e.getMessage(), e);
+        }
+    }
+
+    /**
      * Notifica que se asignó un repartidor a un pedido DELIVERY.
      * El panel del empleado recibirá la actualización en tiempo real.
      *
