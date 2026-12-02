@@ -858,3 +858,58 @@ decisiones el 2 de diciembre de 2026.
 **Pendientes de confirmar** (con la recomendación de `docs/RUBROS-Y-ESTADOS.md`, sección 8):
 qué fases puede cancelar el bot (configurable, por defecto Nuevo y En preparación), retroceso de
 un paso solo para gestión, y pedidos programados solo para el día (después hasta 7 días).
+
+**Implementación — estados editables v1.**
+- *Modelo* (migración **`V21__estados_editables_y_canal_del_pedido.sql`**): tabla `estados_local`
+  (una fila por local y fase: `nombre` ≤ 30, `color` = token de una paleta cerrada de 10, `aviso_activo`,
+  `aviso_texto` ≤ 300, `salteado`; unique `(local_id, fase)`, `CHECK` de fase y de que solo se
+  salteen EN_PREPARACION, LISTO y EN_CAMINO), `locales.rubro` y `pedidos.canal` (WHATSAPP |
+  INSTAGRAM_DM | MESSENGER; null = panel). Backfill: los locales existentes quedan con la plantilla
+  **Clásico** y el canal de los pedidos viejos del bot sale de la conversación del inbox de ese
+  cliente (si no hay, WhatsApp, que era el único canal de pedidos antes de ADR-016). Un local sin
+  filas (los que crea el seed) se lee como Clásico. Se simplificó la propuesta de
+  `docs/RUBROS-Y-ESTADOS.md` §5.5 a lo que pide v1: sin `flujos_estado`, `estado_local_id`,
+  `transiciones_local` ni historial (quedan para v2).
+- *Fases y transiciones*: `pedidos.estado` no cambia. `PedidoStateMachine.transiciones(salteados)`
+  arma el flujo efectivo: saltear un paso quita las aristas que entran a él y las reemplaza por
+  las que salían, con sus actores (`PENDIENTE → LISTO` la hace cocina; `EN_PREPARACION → EN_CAMINO
+  / ENTREGADO`, mostrador, porque cocina nunca entrega); saltear el despacho solo quita las
+  aristas hacia EN_CAMINO. Las aristas que **salen** de un paso salteado se conservan para que un
+  pedido que ya estaba ahí no quede varado. No se puede saltear preparación y listo a la vez
+  (400). Sin pasos salteados es exactamente la tabla de ADR-007/015. Reportes (L8), stock
+  (ADR-008), `CocinaController` y el bot no cambian.
+- *API* `/api/local/estados` (local por `TenantGuard`): `GET` para ADMIN, COCINA, MOSTRADOR y
+  SUPERADMIN (fases con nombre, color, aviso, salteado, `salteable`, `avisable`, ayuda; transiciones
+  efectivas con roles del panel y `soloDelivery`; paleta y variables); `PUT` (las fases a cambiar),
+  `POST /plantilla` y `GET /catalogo` solo ADMIN/SUPERADMIN (COCINA/MOSTRADOR → 403). Validación
+  → 400: color fuera de la paleta, paso no salteable, aviso en Nuevo o sin texto, variable que no
+  sea `{nombre}`, `{numero}`, `{local}` o `{total}`. Al guardar se publica
+  `/topic/pedidos/{tel}/estados` y los tableros abiertos recargan el flujo.
+- *Avisos al cliente*: `PedidoService.cambiarEstado` publica `PedidoEstadoCambiadoEvent`;
+  `AvisoEstadoListener` (después del commit, en el pool `metaTaskExecutor`) llama a
+  `AvisoClienteService`: solo pedidos con canal conversacional y aviso prendido en esa fase (el de
+  LISTO solo para retiro, como el webhook viejo); dentro de la ventana de 24 h sale por el adapter
+  del canal (respeta dry-run) y queda en el inbox como mensaje del bot ENVIADO o FALLIDO; fuera de
+  la ventana no se envía y queda un aviso de SISTEMA. Los datos se leen en una transacción corta y
+  el envío a Meta queda fuera; nada de esto deshace el cambio de estado. Si Instagram/Messenger no
+  dieron el nombre del cliente ("Cliente Instagram"), `{nombre}` queda vacío y se acomodan los
+  signos. Las cancelaciones que hace el bot no avisan (la conversación ya lo dice). El bot guarda
+  el canal al crear el pedido (`crearPedido(..., canal)`). **Se borró `WebhookNotificacionService`**
+  (webhook a n8n de listo/en camino): la columna `url_webhook_notificaciones` queda sin uso y el
+  campo salió de Configuración.
+- *Rubro*: `POST /api/superadmin/locales` acepta `rubro` (hamburguesería, pizzería, heladería,
+  café, restaurante, rotisería, cervecería/bar, panadería/pastelería, otro). Precarga la plantilla
+  de estados del rubro (`PlantillaEstados`, sección 5.6: por ejemplo Heladería "Armando tu pote",
+  Café sin despacho, Rotisería sin preparación) y, si el bot no tenía saludo, el saludo sugerido.
+  Editar el rubro después es solo informativo; el admin puede aplicar cualquier plantilla.
+- *Front*: los botones salen de las transiciones del backend (`lib/pedidos/flujo.ts`,
+  `useFlujoEstados`; mientras carga o si falla, Clásico), así que `reglas.ts` y `transiciones.ts`
+  dejan de copiar la tabla (resuelve H6). Columnas de cocina y mostrador, badges, tabla de pedidos,
+  detalle (recorrido sin pasos salteados), dashboard y comanda usan nombres y colores del local; el
+  color vive solo en un punto decorativo y el texto queda en `foreground` (AA). Si la fase no se
+  renombró, se mantienen los títulos y botones de siempre. El origen del pedido muestra el canal
+  real ("Por Instagram"). Editor nuevo en `/admin/estados` (nombre, color, aviso, saltear, plantilla
+  con confirmación, vista previa del tablero y del mensaje) y selector de rubro en el alta de local.
+- *Pendientes*: `consultar_estado_pedido` del bot sigue devolviendo la fase técnica (no se tocaron
+  las tools en este cambio); avisos fuera de la ventana con plantillas pagas de WhatsApp; los
+  pendientes de este ADR (cancelación del bot configurable, retroceso de un paso).
