@@ -41,6 +41,8 @@ const usuarioSchema = z.object({
   password: z.string().min(6, "La contraseña debe tener al menos 6 caracteres").optional(),
   rol: z.nativeEnum(Rol),
   telefonoLocal: z.string().optional(),
+  // Opcional: si viene al crear, el usuario recibe la bienvenida y puede recuperar la contraseña.
+  email: z.union([z.literal(""), z.string().trim().email("El email no es válido")]).optional(),
 });
 
 type UsuarioFormData = z.infer<typeof usuarioSchema>;
@@ -77,6 +79,7 @@ export default function UsuariosPage() {
       password: "",
       rol: Rol.ADMIN,
       telefonoLocal: "",
+      email: "",
     },
   });
 
@@ -92,6 +95,7 @@ export default function UsuariosPage() {
         password: "", // No mostrar la contraseña
         rol: usuario.rol,
         telefonoLocal: usuario.telefonoLocal || "",
+        email: usuario.email || "",
       });
     } else {
       setSelectedUsuario(null);
@@ -100,6 +104,7 @@ export default function UsuariosPage() {
         password: "",
         rol: Rol.ADMIN,
         telefonoLocal: "",
+        email: "",
       });
     }
     setOpenDialog(true);
@@ -142,6 +147,7 @@ export default function UsuariosPage() {
           password: data.password || undefined,
           rol: data.rol,
           telefonoLocal: data.telefonoLocal || undefined,
+          email: data.email ?? "",
         });
         setSnackbar({ open: true, message: "Usuario actualizado exitosamente", severity: "success" });
       } else {
@@ -151,6 +157,7 @@ export default function UsuariosPage() {
           password: data.password || "",
           rol: data.rol,
           telefonoLocal: data.telefonoLocal || undefined,
+          email: data.email || undefined,
         };
         await createUsuario(createData);
         setSnackbar({ open: true, message: "Usuario creado exitosamente", severity: "success" });
@@ -366,6 +373,24 @@ export default function UsuariosPage() {
                     label="Teléfono del Local"
                     error={!!errors.telefonoLocal}
                     helperText={errors.telefonoLocal?.message || "Requerido para roles ADMIN y COCINA"}
+                    fullWidth
+                  />
+                )}
+              />
+
+              <Controller
+                name="email"
+                control={control}
+                render={({ field }) => (
+                  <TextField
+                    {...field}
+                    label="Email (opcional)"
+                    type="email"
+                    error={!!errors.email}
+                    helperText={
+                      errors.email?.message ||
+                      "Recibe la bienvenida y le sirve para recuperar la contraseña. Dejalo vacío si no tiene."
+                    }
                     fullWidth
                   />
                 )}

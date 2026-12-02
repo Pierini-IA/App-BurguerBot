@@ -289,6 +289,7 @@ public class DataInitializer {
             .username(usuarioNode.get("username").asText())
             .password(passwordHashed)
             .rol(rol)
+            .email(usuarioNode.hasNonNull("email") ? usuarioNode.get("email").asText().trim().toLowerCase() : null)
             .build();
     }
     

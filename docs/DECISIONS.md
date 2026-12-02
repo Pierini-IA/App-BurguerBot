@@ -219,3 +219,62 @@ permitidos eran `*`.
 la sesión sigue hasta que se corte (y solo ve pedidos de su propio local). Un usuario dado de
 baja deja de recibir al reconectar. Tests en `security/WebSocketSecurityTest` (servidor real y
 cliente STOMP sobre SockJS).
+
+## ADR-011 — Emails transaccionales (P0): SMTP, registro con dedupe y recuperar contraseña
+
+**Contexto.** El sistema no mandaba ningún email: un usuario que olvidaba la contraseña
+dependía de que el superadmin se la cambiara a mano, y ni `usuarios` ni `locales` tenían email.
+
+**Decisión.**
+- **SMTP por variables** `SMTP_HOST`, `SMTP_PORT` (587 STARTTLS por defecto; 465 = SSL),
+  `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`. No se usan las claves `spring.mail.*`: con host
+  vacío Spring Boot igual crea el sender y un health indicator que deja `/actuator/health` en
+  DOWN. `MailConfig` arma el `JavaMailSender` a mano:
+  - con `SMTP_HOST` → `SmtpEmailTransport`;
+  - sin `SMTP_HOST` y sin perfil `prod` → `LogEmailTransport` (el email se loguea, no falla);
+  - sin `SMTP_HOST` con perfil `prod` → **la app no arranca** (`IllegalStateException` con
+    la lista de variables). Un deploy sin emails dejaría el "recuperar contraseña" roto en
+    silencio.
+- **Una plantilla** (`PlantillaEmail`): dorado sobre carbón, tablas + estilos inline, sin
+  imágenes ni CSS externo, todo el contenido variable escapado, alternativa en texto plano.
+- **Registro `email_envios`** (V14): cada email tiene una `dedupe_key` única
+  (`bienvenida-usuario:{id}`, `bienvenida-local:{id}`, `reset-password:{tokenId}`). Se inserta
+  con `ON CONFLICT DO NOTHING`, así el mismo email lógico no sale dos veces aunque se llame
+  dos veces o en paralelo. Si el alta corre en una transacción, el envío sale **después del
+  commit** (rollback = no sale nada) y en un pool aparte (`mailTaskExecutor`): un SMTP lento
+  o caído no demora ni rompe el request.
+- **Reintento**: `@Scheduled` cada `MAIL_REINTENTO_MS` (5 min) reenvía los FALLIDO (y los
+  PENDIENTE de más de 10 min, por si la app se cayó en el medio) hasta `MAIL_MAX_INTENTOS` (5).
+  Para reintentar se guarda el cuerpo; los emails con secretos (`reintentable=false`: el link
+  de reseteo) **no** guardan el cuerpo y no se reintentan: el usuario pide otro.
+- **Email** opcional en `usuarios` (único sin distinguir mayúsculas, índice sobre
+  `LOWER(email)`, se guarda en minúsculas) y en `locales` (contacto). Alta de usuario o de
+  local con email → bienvenida. En las ediciones, `email` ausente/`null` = no se toca y `""` =
+  se borra (los clientes que no conocen el campo no lo pisan). Email repetido → 400. La
+  bienvenida nunca incluye la contraseña.
+- **Recuperar contraseña**:
+  - `POST /api/auth/recuperar {email}` responde **siempre 200 con el mismo mensaje**, exista o
+    no la cuenta (ni un error interno cambia la respuesta). Rate limit en memoria con la
+    misma ventana que el login: 3 pedidos por (email, IP) y 20 por IP cada 15 min → 429. Cuenta
+    todos los pedidos, no solo los "fallidos", para que el límite tampoco revele cuentas.
+  - Token: 32 bytes de `SecureRandom` en base64url; en `password_reset_tokens` se guarda solo
+    el **SHA-256**. Vence a los 30 min (`RESET_PASSWORD_MINUTOS`). Pedir uno nuevo invalida los
+    anteriores sin usar.
+  - `POST /api/auth/restablecer {token, password}` (mín. 8 caracteres): el token se consume
+    con un `UPDATE ... WHERE usado_en IS NULL AND expira_en > now` atómico, así dos requests
+    simultáneos no pueden usarlo los dos. Inexistente, usado o vencido → **400**.
+  - El link apunta a `APP_FRONT_URL/restablecer?token=...`; el front tiene `/recuperar` y
+    `/restablecer` con el estilo del login.
+
+**Consecuencias.**
+- En Render hay que cargar los `SMTP_*` antes del primer deploy con esta capa (el perfil
+  `prod` no arranca sin `SMTP_HOST`). `APP_FRONT_URL` apunta al front.
+- Registro, dedupe y rate limit asumen una sola instancia (igual que ADR-005): el dedupe es
+  por base (sirve con varias), pero el rate limit es en memoria.
+- **API para emails P1**: agregar un método en `EmailsTransaccionales` que arme el contenido
+  con `PlantillaEmail.builder(asunto)...build()` y llame a
+  `EmailService.encolar(new Solicitud(destinatario, TipoEmail.X, dedupeKey, contenido, reintentable))`.
+  Agregar un valor a `TipoEmail` no requiere migración (`tipo` es VARCHAR sin CHECK). Para
+  reaccionar a eventos de dominio (por ejemplo `StockBajoEvent`, ADR-008) usar un
+  `@TransactionalEventListener` que llame a `EmailsTransaccionales`.
+- Tests: `mail/EmailsIntegrationTest` contra GreenMail (SMTP embebido) y Postgres real.

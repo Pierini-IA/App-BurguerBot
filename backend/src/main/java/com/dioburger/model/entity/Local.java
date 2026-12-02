@@ -114,4 +114,10 @@ public class Local {
      */
     @Column(name = "fecha_fin_plan")
     private LocalDate fechaFinPlan;
+
+    /**
+     * Email de contacto del local (opcional). Recibe la bienvenida al darlo de alta (ADR-011).
+     */
+    @Column(length = 255)
+    private String email;
 }

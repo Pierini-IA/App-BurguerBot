@@ -19,6 +19,24 @@ export const authApi = {
   },
 
   /**
+   * Pide el email para restablecer la contraseña. El backend responde 200 igual
+   * exista o no la cuenta (no revela qué emails están registrados); 429 si se pidió
+   * demasiadas veces.
+   */
+  recuperarPassword: async (email: string): Promise<{ message: string }> => {
+    const { data } = await apiClient.post<{ message: string }>("/auth/recuperar", { email });
+    return data;
+  },
+
+  /**
+   * Cambia la contraseña con el token del email. 400 si el token no existe, ya se usó o venció.
+   */
+  restablecerPassword: async (token: string, password: string): Promise<{ message: string }> => {
+    const { data } = await apiClient.post<{ message: string }>("/auth/restablecer", { token, password });
+    return data;
+  },
+
+  /**
    * Logout - Limpia localStorage y la cookie de sesión del proxy
    * En el futuro podría invalidar el token en backend
    */

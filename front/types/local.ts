@@ -19,6 +19,7 @@ export interface Local {
   planActivo?: boolean;
   fechaInicioPlan?: string; // ISO date string
   fechaFinPlan?: string | null; // ISO date string o null si no expira
+  email?: string | null; // Email de contacto: recibe la bienvenida al crear el local
   createdAt?: string;
   updatedAt?: string;
 }
@@ -91,6 +92,8 @@ export interface LocalFormData {
   nombre: string;
   direccion: string;
   telefono: string;
+  /** Email de contacto (opcional). undefined/null = no se toca al editar; "" = se borra. */
+  email?: string | null;
   planSuscripcion?: PlanSuscripcion;
   planActivo?: boolean;
   fechaInicioPlan?: string;

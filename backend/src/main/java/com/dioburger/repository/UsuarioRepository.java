@@ -41,4 +41,11 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
      * @return true si existe, false en caso contrario
      */
     boolean existsByUsername(String username);
+
+    /** Busca por email sin distinguir mayúsculas (el email es único, ver V14). */
+    Optional<Usuario> findByEmailIgnoreCase(String email);
+
+    boolean existsByEmailIgnoreCase(String email);
+
+    boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
 }

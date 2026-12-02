@@ -2,8 +2,12 @@ package com.dioburger.controller;
 
 import com.dioburger.model.dto.JwtResponseDTO;
 import com.dioburger.model.dto.LoginDTO;
+import com.dioburger.model.dto.RecuperarPasswordDTO;
+import com.dioburger.model.dto.RestablecerPasswordDTO;
 import com.dioburger.security.LoginAttemptService;
+import com.dioburger.security.RecuperacionRateLimiter;
 import com.dioburger.service.AuthService;
+import com.dioburger.service.PasswordResetService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +31,12 @@ public class AuthController {
 
     private final AuthService authService;
     private final LoginAttemptService loginAttemptService;
+    private final PasswordResetService passwordResetService;
+    private final RecuperacionRateLimiter recuperacionRateLimiter;
+
+    /** Respuesta de /recuperar: idéntica exista o no la cuenta (no revela emails registrados). */
+    static final String MENSAJE_RECUPERAR =
+            "Si el email corresponde a una cuenta, te enviamos un enlace para restablecer la contraseña.";
 
     /**
      * Endpoint para autenticar usuarios y obtener un token JWT.
@@ -101,7 +111,44 @@ public class AuthController {
     }
 
     /**
+     * Pide un link para restablecer la contraseña.
+     *
+     * <p>Responde siempre 200 con el mismo mensaje, exista o no el email (ADR-011). Límite de
+     * pedidos por (email, IP) y por IP → 429.
+     */
+    @PostMapping("/recuperar")
+    public ResponseEntity<?> recuperar(@Valid @RequestBody RecuperarPasswordDTO dto, HttpServletRequest request) {
+        if (recuperacionRateLimiter.registrarYVerificarBloqueo(dto.getEmail(), request.getRemoteAddr())) {
+            return ResponseEntity.status(429).body(
+                    new ErrorResponse("Demasiados pedidos. Probá de nuevo en unos minutos."));
+        }
+        try {
+            passwordResetService.solicitar(dto.getEmail());
+        } catch (Exception e) {
+            // Ni un error interno puede cambiar la respuesta: revelaría que la cuenta existe.
+            log.error("❌ Error al procesar recuperar contraseña: {}", e.getMessage(), e);
+        }
+        return ResponseEntity.ok(new MensajeResponse(MENSAJE_RECUPERAR));
+    }
+
+    /**
+     * Cambia la contraseña con el token del email. Token inexistente, usado o vencido → 400.
+     */
+    @PostMapping("/restablecer")
+    public ResponseEntity<?> restablecer(@Valid @RequestBody RestablecerPasswordDTO dto, HttpServletRequest request) {
+        if (recuperacionRateLimiter.registrarYVerificarBloqueo("restablecer", request.getRemoteAddr())) {
+            return ResponseEntity.status(429).body(
+                    new ErrorResponse("Demasiados intentos. Probá de nuevo en unos minutos."));
+        }
+        passwordResetService.restablecer(dto.getToken(), dto.getPassword());
+        return ResponseEntity.ok(new MensajeResponse("Contraseña actualizada. Ya podés ingresar."));
+    }
+
+    /**
      * Clase interna para respuestas de error.
      */
     private record ErrorResponse(String message) {}
+
+    /** Respuesta OK con un mensaje para mostrar. */
+    private record MensajeResponse(String message) {}
 }

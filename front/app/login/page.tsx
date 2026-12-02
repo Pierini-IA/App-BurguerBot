@@ -194,9 +194,17 @@ export default function LoginPage() {
             </div>
 
             <div className="space-y-2.5">
-              <label htmlFor="password" className="block text-sm font-medium">
-                Contraseña
-              </label>
+              <div className="flex items-baseline justify-between gap-3">
+                <label htmlFor="password" className="block text-sm font-medium">
+                  Contraseña
+                </label>
+                <Link
+                  href="/recuperar"
+                  className="rounded text-sm font-medium text-brand-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  ¿Olvidaste tu contraseña?
+                </Link>
+              </div>
               <div className="relative">
                 <input
                   id="password"
