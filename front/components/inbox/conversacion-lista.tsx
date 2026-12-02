@@ -128,7 +128,7 @@ export function ConversacionLista({
                     </span>
                     {c.noLeidos > 0 ? (
                       <span
-                        className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground tabular-nums"
+                        className="grid h-5 min-w-5 shrink-0 place-items-center rounded-sm bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground tabular-nums"
                         data-testid="no-leidos"
                       >
                         {c.noLeidos > 99 ? "99+" : c.noLeidos}

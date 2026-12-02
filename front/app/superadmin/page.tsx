@@ -38,8 +38,8 @@ function Distribucion({ items, total }: { items: { label: string; valor: number 
             <span className="text-foreground">{label}</span>
             <span className="font-medium tabular-nums text-foreground">{valor}</span>
           </div>
-          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-            <div className="h-full rounded-full bg-primary" style={{ width: total ? `${(valor / total) * 100}%` : 0 }} />
+          <div className="mt-1.5 h-2 overflow-hidden rounded-sm bg-muted" aria-hidden="true">
+            <div className="h-full bg-primary" style={{ width: total ? `${(valor / total) * 100}%` : 0 }} />
           </div>
         </li>
       ))}

@@ -52,7 +52,8 @@
   --chart-4: oklch(0.45 0.03 80);
   --chart-5: oklch(0.88 0.08 88);
 
-  --radius: 0.5rem;
+  /* Esquinas casi rectas en todo el producto (2–6 px): estética técnica, no "pastilla". */
+  --radius: 0.25rem;
 
   --sidebar: oklch(0.17 0.01 80);
   --sidebar-foreground: oklch(0.97 0.006 85);
@@ -156,13 +157,15 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  /* Escala comprimida: ningún contenedor pasa de 6 px. Los círculos (avatares, puntos de estado,
+     switches) usan `rounded-full` a propósito. */
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: calc(var(--radius) - 1px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 16px);
-  --radius-4xl: calc(var(--radius) + 24px);
+  --radius-xl: calc(var(--radius) + 1px);
+  --radius-2xl: calc(var(--radius) + 2px);
+  --radius-3xl: calc(var(--radius) + 2px);
+  --radius-4xl: calc(var(--radius) + 2px);
 }
 
 @layer base {

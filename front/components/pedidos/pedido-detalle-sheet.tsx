@@ -113,7 +113,7 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <EstadoPedidoBadge estado={pedido.estado} />
                 {pedido.origenPedido === OrigenPedido.BOT ? (
-                  <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-border px-2.5 text-xs font-medium">
+                  <span className="inline-flex h-6 items-center gap-1.5 rounded-sm border border-border px-2.5 text-xs font-medium">
                     <MessageCircle className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                     Por WhatsApp
                   </span>

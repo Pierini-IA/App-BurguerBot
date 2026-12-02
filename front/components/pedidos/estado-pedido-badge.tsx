@@ -21,7 +21,7 @@ export function EstadoPedidoBadge({ estado, className }: { estado: EstadoPedido;
     <span
       data-estado={estado}
       className={cn(
-        "inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-background px-2.5 text-xs font-medium text-foreground",
+        "inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-sm border border-border bg-background px-2.5 text-xs font-medium text-foreground",
         estado === EstadoPedido.CANCELADO && "border-destructive/40",
         className
       )}

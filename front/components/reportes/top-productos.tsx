@@ -42,8 +42,8 @@ export function TopProductos({ productos }: { productos: ProductoTop[] }) {
                     <span
                       className={
                         i === 0
-                          ? "grid size-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
-                          : "grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
+                          ? "grid size-6 shrink-0 place-items-center rounded-sm bg-primary text-xs font-semibold text-primary-foreground"
+                          : "grid size-6 shrink-0 place-items-center rounded-sm bg-muted text-xs font-semibold text-muted-foreground"
                       }
                       aria-hidden="true"
                     >
@@ -56,8 +56,8 @@ export function TopProductos({ productos }: { productos: ProductoTop[] }) {
                     {precioAR.format(p.totalVentas)}
                   </span>
                 </div>
-                <div className="ml-[2.125rem] mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                  <div className="h-full rounded-full bg-brand-ink" style={{ width: `${pct}%` }} />
+                <div className="ml-[2.125rem] mt-1.5 h-1.5 overflow-hidden rounded-sm bg-muted" aria-hidden="true">
+                  <div className="h-full bg-brand-ink" style={{ width: `${pct}%` }} />
                 </div>
                 <span className="sr-only">{share}% de las unidades del ranking</span>
               </li>

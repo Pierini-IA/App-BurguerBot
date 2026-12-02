@@ -31,7 +31,7 @@ export function ColumnaPedidos({ id, titulo, cantidad, vacio, acento = "neutro",
       <h2 id={tituloId} className="flex flex-none items-center justify-between gap-2 px-4 py-3 text-lg font-semibold">
         <span>{titulo}</span>
         <span
-          className="inline-flex min-w-9 items-center justify-center rounded-full bg-foreground px-2.5 py-0.5 text-base font-bold text-background tabular-nums"
+          className="inline-flex min-w-9 items-center justify-center rounded-sm bg-foreground px-2.5 py-0.5 text-base font-bold text-background tabular-nums"
           aria-hidden="true"
         >
           {cantidad}

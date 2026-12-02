@@ -264,7 +264,7 @@ export function BotSimulador({
                   key={s}
                   type="button"
                   onClick={() => void enviar(s)}
-                  className="rounded-full border border-border bg-background px-3 py-1 text-xs text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                  className="rounded-sm border border-border bg-background px-3 py-1 text-xs text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                 >
                   {s}
                 </button>

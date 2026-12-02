@@ -93,14 +93,14 @@ export function ChipsInput({
           {value.map((v, i) => (
             <li
               key={`${v}-${i}`}
-              className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted py-0.5 pl-3 pr-0.5 text-sm"
+              className="inline-flex max-w-full items-center gap-1 rounded-sm border border-border bg-muted py-0.5 pl-3 pr-0.5 text-sm"
             >
               <span className="truncate">{v}</span>
               <button
                 type="button"
                 onClick={() => quitar(i)}
                 aria-label={`Quitar ${nombreItem} «${v}»`}
-                className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="grid size-6 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 <X className="size-3.5" aria-hidden="true" />
               </button>

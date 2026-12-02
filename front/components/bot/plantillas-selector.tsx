@@ -45,7 +45,7 @@ export function PlantillasSelector({
               <span className="flex w-full items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-foreground">{p.nombre}</span>
                 {elegida ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
+                  <span className="inline-flex items-center gap-1 rounded-sm bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
                     <Check className="size-3" strokeWidth={3} aria-hidden="true" />
                     En uso
                   </span>

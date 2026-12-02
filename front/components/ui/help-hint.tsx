@@ -86,7 +86,7 @@ export function SectionGuide({ id, title = "Cómo usar esta sección", intro, st
       <ol className="mt-3 grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-3">
         {steps.map((step, index) => (
           <li key={step.title} className="flex gap-3 rounded-xl bg-background/70 p-3">
-            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{index + 1}</span>
+            <span className="grid size-6 shrink-0 place-items-center rounded-sm bg-primary text-xs font-semibold text-primary-foreground">{index + 1}</span>
             <div className="min-w-0">
               <p className="text-sm font-medium text-secondary">{step.title}</p>
               <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{step.description}</p>

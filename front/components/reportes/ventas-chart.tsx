@@ -99,7 +99,7 @@ export function VentasAgrupadasChart({ datos }: { datos: PuntoAgrupado[] }) {
           <XAxis dataKey="etiqueta" {...ejeComun} />
           <YAxis {...ejeComun} width={56} tickFormatter={formatoEje} allowDecimals={false} />
           <Tooltip cursor={{ fill: "var(--muted)", opacity: 0.6 }} content={(props) => <TooltipAgrupado {...props} />} />
-          <Bar dataKey="ventas" name="Ventas" fill={SERIE_ACTUAL} radius={[4, 4, 0, 0]} maxBarSize={48} isAnimationActive={false} />
+          <Bar dataKey="ventas" name="Ventas" fill={SERIE_ACTUAL} radius={[2, 2, 0, 0]} maxBarSize={48} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>

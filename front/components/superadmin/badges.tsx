@@ -5,7 +5,7 @@ import { Rol } from "@/types/usuario";
 import { PLANES, ROLES, type EstadoPlan } from "./plan";
 
 /** Pastilla base: texto con contraste AA en claro y oscuro (no usa el dorado como texto). */
-const pill = "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium";
+const pill = "inline-flex items-center gap-1 whitespace-nowrap rounded-sm border px-2.5 py-0.5 text-xs font-medium";
 
 const PLAN_CLASES: Record<PlanSuscripcion, string> = {
   [PlanSuscripcion.BASICO]: "border-border bg-muted text-foreground",
