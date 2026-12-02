@@ -53,4 +53,4 @@ Postgres real.
 ## Huecos conocidos (pendientes del plan)
 
 - Sin tests: `ai/` fuera de prompt y simulador (loop real del agente con memoria, tools en modo real), parseo de los adapters de Meta con payloads reales,
-- Front: sin tests unitarios; los E2E de Playwright no corren en CI todavía.
+- Front: sin tests unitarios. En CI corre el proyecto `sin-backend` de Playwright (API simulada, axe AA de todas las rutas); los E2E contra el backend real (`con-backend`) se corren a mano.

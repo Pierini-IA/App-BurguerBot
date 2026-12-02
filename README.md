@@ -184,7 +184,7 @@ Los del navegador necesitan el servidor corriendo — ver [`docs/PRUEBAS-LOCALES
 | Parte | Con qué |
 |---|---|
 | Servidor | Java 21, Spring Boot 3.2, PostgreSQL, autenticación con JWT |
-| Panel | Next.js 16, React 19, TypeScript, Material UI |
+| Panel | Next.js 16, React 19, TypeScript, Tailwind CSS + shadcn/ui |
 | Tiempo real | WebSocket — los pedidos entran a la pantalla de cocina sin refrescar |
 | Bot | Integración directa con WhatsApp (API de Meta) + OpenAI para entender los mensajes |
 | Deploy | **Render** — servidor, panel y base de datos |
