@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { CUENTAS, login, seedPedido, vigilarConsola, assertSinErrores } from "./helpers";
 
+/** Requiere el backend en :8080 (ver playwright.config.ts). */
 test.describe("Admin — Dashboard", () => {
   test("muestra KPIs, últimos pedidos y stock bajo; refresca", async ({ page, request }) => {
     const errores = vigilarConsola(page);
@@ -8,22 +9,21 @@ test.describe("Admin — Dashboard", () => {
 
     await login(page, CUENTAS.adminRecoleta, /\/admin\/dashboard/);
 
-    await expect(page.getByText(/ingresos de hoy/i)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/pedidos hoy/i)).toBeVisible();
-    await expect(page.getByText(/reservas hoy/i)).toBeVisible();
-    await expect(page.getByText(/últimos pedidos/i)).toBeVisible();
-    await expect(page.getByText(/stock bajo/i)).toBeVisible();
+    await expect(page.getByTestId("kpi-ingresos")).toContainText("$", { timeout: 15_000 });
+    await expect(page.getByTestId("kpi-pedidos")).toContainText(/\d/);
+    await expect(page.getByTestId("kpi-reservas")).toContainText(/\d/);
+    await expect(page.getByTestId("kpi-ticket")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Últimos pedidos" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Stock bajo" })).toBeVisible();
 
     // el pedido recién creado aparece en "últimos pedidos"
     await expect(page.getByText(new RegExp(`#${pedido.id}\\b`)).first()).toBeVisible({ timeout: 15_000 });
 
-    // botón de actualizar
     await page.getByRole("button", { name: /actualizar dashboard/i }).click();
-    await expect(page.getByText(/ingresos de hoy/i)).toBeVisible();
+    await expect(page.getByTestId("kpi-ingresos")).toContainText("$", { timeout: 15_000 });
 
-    // link "Ver todo" lleva a Pedidos
-    await page.getByRole("button", { name: /ver todo/i }).first().click();
-    await expect(page).toHaveURL(/\/admin\/(pedidos|ingredientes)/);
+    await page.getByRole("link", { name: "Ver todos los pedidos" }).click();
+    await expect(page).toHaveURL(/\/admin\/pedidos/);
 
     await assertSinErrores(errores);
   });
