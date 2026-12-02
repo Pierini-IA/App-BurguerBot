@@ -17,12 +17,14 @@ import com.dioburger.repository.UsuarioRepository;
 import com.dioburger.service.LocalService;
 import com.dioburger.service.PlanService;
 import jakarta.validation.Valid;
+import jakarta.validation.groups.Default;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -125,6 +127,17 @@ public class SuperAdminController extends BaseController {
                 .telefono(localDTO.getTelefono())
                 .email(normalizarEmail(localDTO.getEmail()))
                 .build();
+            // El plan del alta se respeta; lo que no venga conserva los defaults de la entidad.
+            if (localDTO.getPlanSuscripcion() != null) {
+                nuevoLocal.setPlanSuscripcion(localDTO.getPlanSuscripcion());
+            }
+            if (localDTO.getPlanActivo() != null) {
+                nuevoLocal.setPlanActivo(localDTO.getPlanActivo());
+            }
+            if (localDTO.getFechaInicioPlan() != null) {
+                nuevoLocal.setFechaInicioPlan(localDTO.getFechaInicioPlan());
+            }
+            nuevoLocal.setFechaFinPlan(localDTO.getFechaFinPlan());
 
             // Un local sin ConfiguracionLocal queda inutilizable: no hay ningun
             // endpoint que la cree despues (PUT /api/local/mi-local/configuracion
@@ -288,7 +301,8 @@ public class SuperAdminController extends BaseController {
      * @return usuario creado
      */
     @PostMapping("/usuarios")
-    public ResponseEntity<UsuarioDTO> crearUsuario(@Valid @RequestBody UsuarioCreateDTO usuarioDTO) {
+    public ResponseEntity<UsuarioDTO> crearUsuario(
+            @Validated({Default.class, UsuarioCreateDTO.Alta.class}) @RequestBody UsuarioCreateDTO usuarioDTO) {
         logOperacionInicio("SuperAdmin crea usuario", usuarioDTO.getUsername());
         
         try {

@@ -54,6 +54,9 @@ app:
 
 server:
   port: ${PORT:8080}
+  # Detrás del proxy de Render: tomar la IP real del cliente de X-Forwarded-For, así los
+  # límites por IP (login, recuperar contraseña, contacto) no ven a todos como el proxy.
+  forward-headers-strategy: native
   compression:
     enabled: true
   error:

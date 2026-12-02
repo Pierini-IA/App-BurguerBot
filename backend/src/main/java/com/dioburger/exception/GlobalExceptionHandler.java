@@ -261,6 +261,16 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, "Bad Request", "El request es inválido o le faltan datos");
     }
 
+    /**
+     * Una constraint de la base (único, FK) que se escapó de las validaciones del service: es un
+     * conflicto con datos existentes, no un error interno. Red de seguridad, no el camino normal.
+     */
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrity(org.springframework.dao.DataIntegrityViolationException ex) {
+        log.warn("Conflicto de integridad de datos: {}", ex.getMostSpecificCause().getMessage());
+        return error(HttpStatus.CONFLICT, "Conflict", "El dato ya existe o está en uso por otro registro");
+    }
+
     @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ErrorResponse> handleMediaType(org.springframework.web.HttpMediaTypeNotSupportedException ex) {
         return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", ex.getMessage());

@@ -6,6 +6,7 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
+import jakarta.validation.groups.Default;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -281,7 +282,7 @@ class UsuarioCreateDTOTest {
     // ===============================
 
     @Test
-    @DisplayName("Password null - Debe tener violación @NotBlank")
+    @DisplayName("Alta: password null - Debe tener violación @NotBlank")
     void passwordNull_hasViolation() {
         // Given
         UsuarioCreateDTO dto = UsuarioCreateDTO.builder()
@@ -292,7 +293,7 @@ class UsuarioCreateDTOTest {
                 .build();
 
         // When
-        Set<ConstraintViolation<UsuarioCreateDTO>> violations = validator.validate(dto);
+        Set<ConstraintViolation<UsuarioCreateDTO>> violations = validator.validate(dto, Default.class, UsuarioCreateDTO.Alta.class);
 
         // Then
         assertFalse(violations.isEmpty());
@@ -301,7 +302,7 @@ class UsuarioCreateDTOTest {
     }
 
     @Test
-    @DisplayName("Password vacío - Debe tener violación @NotBlank")
+    @DisplayName("Alta: password vacío - Debe tener violación @NotBlank")
     void passwordEmpty_hasViolation() {
         // Given
         UsuarioCreateDTO dto = UsuarioCreateDTO.builder()
@@ -312,10 +313,27 @@ class UsuarioCreateDTOTest {
                 .build();
 
         // When
-        Set<ConstraintViolation<UsuarioCreateDTO>> violations = validator.validate(dto);
+        Set<ConstraintViolation<UsuarioCreateDTO>> violations = validator.validate(dto, Default.class, UsuarioCreateDTO.Alta.class);
 
         // Then
         assertFalse(violations.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Edición: password null o vacío - Sin violaciones (no se cambia)")
+    void edicionSinPassword_noViolations() {
+        for (String password : new String[]{null, ""}) {
+            UsuarioCreateDTO dto = UsuarioCreateDTO.builder()
+                    .username("admin_user")
+                    .password(password)
+                    .rol(Rol.ROLE_ADMIN)
+                    .telefonoLocal("+549349366512")
+                    .build();
+
+            Set<ConstraintViolation<UsuarioCreateDTO>> violations = validator.validate(dto);
+
+            assertTrue(violations.isEmpty(), "password=" + password);
+        }
     }
 
     // ===============================

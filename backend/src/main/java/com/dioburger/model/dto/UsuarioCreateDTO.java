@@ -35,10 +35,17 @@ public class UsuarioCreateDTO {
     private String username;
 
     /**
-     * Contraseña del usuario (será hasheada).
+     * Grupo de validación del alta: la contraseña es obligatoria al crear, pero al editar
+     * puede faltar (null o vacía = no se cambia).
      */
-    @NotBlank(message = "La contraseña es obligatoria")
-    @Size(min = 8, max = 100, message = "La contraseña debe tener al menos 8 caracteres")
+    public interface Alta {}
+
+    /**
+     * Contraseña del usuario (será hasheada). Obligatoria solo en el alta (grupo {@link Alta}).
+     * Si viene, debe tener al menos 8 caracteres; vacía al editar = no se cambia.
+     */
+    @NotBlank(groups = Alta.class, message = "La contraseña es obligatoria")
+    @Pattern(regexp = "^$|^.{8,100}$", message = "La contraseña debe tener al menos 8 caracteres (máximo 100)")
     private String password;
 
     /**

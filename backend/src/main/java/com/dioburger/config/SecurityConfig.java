@@ -85,7 +85,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/bot/**").permitAll()
                         .requestMatchers("/api/webhooks/meta/**").permitAll()
                         .requestMatchers("/api", "/api/status", "/api/ping", "/api/health", "/api/locales").permitAll()
-                        .requestMatchers("/actuator/**").permitAll()
+                        // Actuator: solo health e info son públicos (health check de Render).
+                        // metrics/prometheus exponen datos internos: solo SUPERADMIN.
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                        .requestMatchers("/actuator/**").hasRole("SUPERADMIN")
                         // Formulario de contacto de la landing (ADR-014): rate limit propio.
                         .requestMatchers(HttpMethod.POST, "/api/public/contacto").permitAll()
                         // Menú del local: público (lo ve el cliente, ej. desde un QR).

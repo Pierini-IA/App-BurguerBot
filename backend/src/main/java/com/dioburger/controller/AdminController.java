@@ -432,6 +432,7 @@ public class AdminController extends BaseController {
                 mesa.getNumero(), telefonoLocal);
 
         Local local = obtenerLocal(telefonoLocal);
+        validarNumeroMesaLibre(mesa.getNumero(), local, null);
 
         mesa.setLocal(local);
         mesa.setDisponible(true);
@@ -458,6 +459,7 @@ public class AdminController extends BaseController {
         log.info("👨‍💼 Admin actualiza mesa ID: {}", id);
 
         Mesa mesaExistente = buscarMesa(id);
+        validarNumeroMesaLibre(mesa.getNumero(), mesaExistente.getLocal(), mesaExistente.getId());
 
         mesaExistente.setNumero(mesa.getNumero());
         mesaExistente.setCapacidad(mesa.getCapacidad());
@@ -476,6 +478,21 @@ public class AdminController extends BaseController {
      * @param id ID de la mesa
      * @return Response vacía
      */
+    /**
+     * El número de mesa es único por local (constraint {@code local_id, numero}). Se valida antes
+     * de guardar para responder 400 con un mensaje claro en vez del 500 de la constraint.
+     */
+    private void validarNumeroMesaLibre(Integer numero, Local local, Long idPropio) {
+        if (numero == null) {
+            return;
+        }
+        mesaRepository.findByNumeroAndLocal(numero, local)
+                .filter(otra -> !otra.getId().equals(idPropio))
+                .ifPresent(otra -> {
+                    throw new IllegalArgumentException("Ya existe la mesa " + numero + " en este local");
+                });
+    }
+
     @DeleteMapping("/mesas/{id}")
     public ResponseEntity<Void> eliminarMesa(@PathVariable Long id) {
         
