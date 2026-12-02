@@ -8,7 +8,7 @@
 
 import { apiClient } from "./axios";
 import { Producto, ProductoFormData } from "@/types/producto";
-import { Extra } from "@/types/producto";
+import { Extra, ProductoExtraAsignacion } from "@/types/producto";
 
 export const productosApi = {
   /**
@@ -65,6 +65,15 @@ export const productosApi = {
    */
   getExtras: async (id: number): Promise<Extra[]> => {
     const { data } = await apiClient.get<Extra[]>(`/admin/productos/${id}/extras`);
+    return data;
+  },
+
+  /**
+   * Reemplaza los extras asociados a un producto (`[]` los quita todos).
+   * Devuelve los extras que quedaron asociados, activos o no.
+   */
+  asignarExtras: async (id: number, extras: ProductoExtraAsignacion[]): Promise<Extra[]> => {
+    const { data } = await apiClient.put<Extra[]>(`/admin/productos/${id}/extras`, extras);
     return data;
   },
 };

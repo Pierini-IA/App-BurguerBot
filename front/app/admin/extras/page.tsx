@@ -1,74 +1,98 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { Plus, Sparkles } from "lucide-react";
+import { SectionHeader } from "@/components/ui/section-layout";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { GestionTabla, type ColumnaGestion } from "@/components/admin/gestion/GestionTabla";
+import { FormularioDialog } from "@/components/admin/gestion/FormularioDialog";
 import {
-  Box,
-  Button,
-  Chip,
-  FormControlLabel,
-  IconButton,
-  MenuItem,
-  Switch,
-  TextField,
-  Typography,
-} from "@mui/material";
-import {
-  Add as AddIcon,
-  Edit as EditIcon,
-  DeleteOutline as DeleteIcon,
-} from "@mui/icons-material";
-import {
-  PageHeader,
-  DataTable,
-  FormDialog,
-  ConfirmDialog,
-  FeedbackSnackbar,
-  type Column,
-} from "@/components/shared";
+  AccionesFila,
+  Buscador,
+  Campo,
+  ConfirmarEliminar,
+  ariaCampo,
+  normalizar,
+  precioAR,
+} from "@/components/admin/gestion/piezas";
+import { ExtrasPorProducto } from "@/components/admin/gestion/ExtrasPorProducto";
 import { useExtrasStore } from "@/lib/stores/extrasStore";
 import { useCategoriasStore } from "@/lib/stores/categoriasStore";
-import { useSnackbar } from "@/lib/hooks/useSnackbar";
+import { useProductosStore } from "@/lib/stores/productosStore";
 import { getErrorMessage } from "@/lib/api/axios";
 import type { Extra } from "@/types/producto";
 
-const precioAR = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
+const schema = z.object({
+  nombre: z.string().trim().min(1, "Ingresá un nombre").max(100, "Máximo 100 caracteres"),
+  descripcion: z.string().max(500, "Máximo 500 caracteres"),
+  precio: z.string().refine((v) => {
+    const n = Number(v);
+    return v.trim() !== "" && Number.isFinite(n) && n >= 0;
+  }, "Ingresá un precio de 0 o más"),
+  categoriaId: z.string(),
+  activo: z.boolean(),
+});
+type FormValues = z.infer<typeof schema>;
 
-interface FormState {
-  nombre: string;
-  descripcion: string;
-  precio: string;
-  categoriaId: string; // "" = sin categoría
-  activo: boolean;
-}
-
-const FORM_VACIO: FormState = { nombre: "", descripcion: "", precio: "", categoriaId: "", activo: true };
+const VACIO: FormValues = { nombre: "", descripcion: "", precio: "", categoriaId: "", activo: true };
 
 export default function ExtrasPage() {
   const { extras, isLoading, error, fetchExtras, createExtra, updateExtra, deleteExtra } = useExtrasStore();
   const { categorias, fetchCategorias } = useCategoriasStore();
-  const snackbar = useSnackbar();
+  const { productos, fetchProductos } = useProductosStore();
 
+  const [busqueda, setBusqueda] = useState("");
   const [dialogAbierto, setDialogAbierto] = useState(false);
   const [editando, setEditando] = useState<Extra | null>(null);
-  const [form, setForm] = useState<FormState>(FORM_VACIO);
-  const [guardando, setGuardando] = useState(false);
   const [aEliminar, setAEliminar] = useState<Extra | null>(null);
-  const [eliminando, setEliminando] = useState(false);
+
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: VACIO });
+  const errors = form.formState.errors;
 
   useEffect(() => {
     void fetchExtras();
     void fetchCategorias();
-  }, [fetchExtras, fetchCategorias]);
+    void fetchProductos();
+  }, [fetchExtras, fetchCategorias, fetchProductos]);
+
+  /** extraId → cantidad de productos que lo ofrecen. */
+  const usoPorExtra = useMemo(() => {
+    const uso = new Map<number, number>();
+    for (const p of productos) {
+      for (const pe of p.extras ?? []) {
+        const id = pe.id?.extraId;
+        if (id != null) uso.set(id, (uso.get(id) ?? 0) + 1);
+      }
+    }
+    return uso;
+  }, [productos]);
+
+  const filas = useMemo(() => {
+    const q = normalizar(busqueda.trim());
+    return [...extras]
+      .sort((a, b) => a.nombre.localeCompare(b.nombre))
+      .filter((x) => !q || normalizar(`${x.nombre} ${x.descripcion ?? ""} ${x.categoriaNombre ?? ""}`).includes(q));
+  }, [extras, busqueda]);
 
   const abrirNuevo = () => {
     setEditando(null);
-    setForm(FORM_VACIO);
+    form.reset(VACIO);
     setDialogAbierto(true);
   };
 
   const abrirEdicion = (x: Extra) => {
     setEditando(x);
-    setForm({
+    form.reset({
       nombre: x.nombre,
       descripcion: x.descripcion ?? "",
       precio: String(x.precioAdicional ?? ""),
@@ -78,232 +102,204 @@ export default function ExtrasPage() {
     setDialogAbierto(true);
   };
 
-  const guardar = async () => {
-    if (!form.nombre.trim()) {
-      snackbar.showSnackbar("El extra necesita un nombre", "warning");
-      return;
-    }
-    const precio = Number(form.precio);
-    if (Number.isNaN(precio) || precio < 0) {
-      snackbar.showSnackbar("Ingresá un precio válido", "warning");
-      return;
-    }
-    setGuardando(true);
+  const guardar = form.handleSubmit(async (v) => {
+    // El PUT de extras reemplaza todo: se mandan siempre todos los campos.
+    const datos = {
+      nombre: v.nombre.trim(),
+      descripcion: v.descripcion.trim() || undefined,
+      precioAdicional: Number(v.precio),
+      categoriaId: v.categoriaId ? Number(v.categoriaId) : undefined,
+      activo: v.activo,
+    };
     try {
-      const datos = {
-        nombre: form.nombre.trim(),
-        descripcion: form.descripcion.trim() || undefined,
-        precioAdicional: precio,
-        categoriaId: form.categoriaId ? Number(form.categoriaId) : undefined,
-        activo: form.activo,
-      };
       if (editando) {
         await updateExtra(editando.id, datos);
-        snackbar.showSnackbar("Extra actualizado", "success");
+        toast.success("Extra actualizado");
       } else {
         await createExtra(datos);
-        snackbar.showSnackbar("Extra creado", "success");
+        toast.success("Extra creado");
       }
       setDialogAbierto(false);
     } catch (e) {
-      snackbar.showSnackbar(getErrorMessage(e) || "No se pudo guardar el extra", "error");
-    } finally {
-      setGuardando(false);
+      toast.error(getErrorMessage(e) || "No se pudo guardar el extra");
     }
-  };
+  });
 
-  const confirmarEliminar = async () => {
-    if (!aEliminar) return;
-    setEliminando(true);
+  const eliminar = async () => {
+    if (!aEliminar) return false;
     try {
       await deleteExtra(aEliminar.id);
-      snackbar.showSnackbar("Extra eliminado", "success");
-      setAEliminar(null);
+      toast.success("Extra eliminado");
+      void fetchProductos();
+      return true;
     } catch (e) {
-      snackbar.showSnackbar(getErrorMessage(e) || "No se pudo eliminar el extra", "error");
-    } finally {
-      setEliminando(false);
+      toast.error(getErrorMessage(e) || "No se pudo eliminar el extra");
+      return false;
     }
   };
 
-  const columnas: Column<Extra>[] = [
+  const columnas: ColumnaGestion<Extra>[] = [
     {
       key: "nombre",
       header: "Nombre",
       render: (x) => (
-        <Box>
-          <Typography variant="body2" fontWeight={600}>
-            {x.nombre}
-          </Typography>
-          {x.descripcion && (
-            <Typography variant="caption" color="text.secondary">
-              {x.descripcion}
-            </Typography>
-          )}
-        </Box>
+        <div className="min-w-0">
+          <p className="font-medium text-foreground">{x.nombre}</p>
+          {x.descripcion ? <p className="line-clamp-1 text-xs text-muted-foreground">{x.descripcion}</p> : null}
+        </div>
       ),
     },
     {
       key: "precio",
       header: "Precio",
       align: "right",
-      width: 120,
-      render: (x) => precioAR.format(x.precioAdicional ?? 0),
+      render: (x) => <span className="tabular-nums">{precioAR.format(x.precioAdicional ?? 0)}</span>,
     },
     {
       key: "categoria",
       header: "Categoría",
-      width: 160,
-      render: (x) => x.categoriaNombre ?? "—",
+      ocultarEnMovil: true,
+      render: (x) => x.categoriaNombre ?? <span className="text-muted-foreground">—</span>,
+    },
+    {
+      key: "productos",
+      header: "Productos",
+      align: "center",
+      ocultarEnMovil: true,
+      render: (x) => {
+        const n = usoPorExtra.get(x.id) ?? 0;
+        return n > 0 ? (
+          <span className="tabular-nums">{n}</span>
+        ) : (
+          <span className="text-xs text-muted-foreground">Sin asignar</span>
+        );
+      },
     },
     {
       key: "estado",
       header: "Estado",
-      width: 120,
-      render: (x) => (
-        <Chip
-          label={x.activo ? "Activo" : "Inactivo"}
-          size="small"
-          color={x.activo ? "success" : "default"}
-          variant={x.activo ? "filled" : "outlined"}
-        />
-      ),
+      render: (x) => (x.activo ? <Badge variant="secondary">Activo</Badge> : <Badge variant="outline">Inactivo</Badge>),
     },
     {
       key: "acciones",
-      header: "",
+      header: <span className="sr-only">Acciones</span>,
       align: "right",
-      width: "1%",
       render: (x) => (
-        <Box sx={{ whiteSpace: "nowrap" }}>
-          <IconButton
-            size="small"
-            aria-label={`Editar ${x.nombre}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              abrirEdicion(x);
-            }}
-          >
-            <EditIcon fontSize="small" />
-          </IconButton>
-          <IconButton
-            size="small"
-            aria-label={`Eliminar ${x.nombre}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setAEliminar(x);
-            }}
-          >
-            <DeleteIcon fontSize="small" />
-          </IconButton>
-        </Box>
+        <AccionesFila nombre={x.nombre} onEditar={() => abrirEdicion(x)} onEliminar={() => setAEliminar(x)} />
       ),
     },
   ];
 
+  const botonNuevo = (
+    <Button onClick={abrirNuevo}>
+      <Plus aria-hidden="true" />
+      Nuevo extra
+    </Button>
+  );
+
   return (
-    <Box>
-      <PageHeader
+    <div>
+      <SectionHeader
+        eyebrow="Menú"
         title="Extras"
-        subtitle="Adicionales que el cliente puede sumar a un producto"
-        action={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={abrirNuevo}>
-            Nuevo extra
-          </Button>
-        }
+        icon={Sparkles}
+        description="Adicionales que el cliente puede sumar a un producto. Cada producto solo acepta los extras que le asignes abajo."
+        actions={botonNuevo}
       />
 
-      <DataTable
+      {extras.length > 0 ? (
+        <div className="mb-4">
+          <Buscador value={busqueda} onChange={setBusqueda} label="Buscar extras" />
+        </div>
+      ) : null}
+
+      <GestionTabla
+        label="Extras"
         columns={columnas}
-        rows={extras}
+        rows={filas}
         getRowId={(x) => x.id}
         loading={isLoading}
         error={error}
         onRetry={fetchExtras}
         onRowClick={abrirEdicion}
-        emptyTitle="Todavía no hay extras"
-        emptyDescription="Creá adicionales como “Bacon”, “Cheddar extra” o “Papas”."
-        emptyAction={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={abrirNuevo}>
-            Nuevo extra
-          </Button>
+        empty={
+          extras.length > 0
+            ? { icon: Sparkles, title: "Sin resultados", description: `Ningún extra coincide con “${busqueda}”.` }
+            : {
+                icon: Sparkles,
+                title: "Todavía no hay extras",
+                description: "Creá adicionales como “Bacon”, “Cheddar extra” o “Papas”.",
+                action: botonNuevo,
+              }
         }
       />
 
-      <FormDialog
+      {extras.length > 0 ? (
+        <ExtrasPorProducto productos={productos} extras={extras} onGuardado={() => fetchProductos()} />
+      ) : null}
+
+      <FormularioDialog
         open={dialogAbierto}
-        title={editando ? "Editar extra" : "Nuevo extra"}
-        onClose={() => setDialogAbierto(false)}
+        onOpenChange={setDialogAbierto}
+        titulo={editando ? "Editar extra" : "Nuevo extra"}
         onSubmit={guardar}
-        submitting={guardando}
-        submitLabel={editando ? "Guardar cambios" : "Crear extra"}
+        guardando={form.formState.isSubmitting}
+        textoGuardar={editando ? "Guardar cambios" : "Crear extra"}
       >
-        <TextField
-          label="Nombre"
-          value={form.nombre}
-          onChange={(e) => setForm((f) => ({ ...f, nombre: e.target.value }))}
-          autoFocus
-          required
-          fullWidth
-        />
-        <TextField
-          label="Descripción"
-          value={form.descripcion}
-          onChange={(e) => setForm((f) => ({ ...f, descripcion: e.target.value }))}
-          multiline
-          minRows={2}
-          fullWidth
-        />
-        <TextField
-          label="Precio adicional ($)"
-          type="number"
-          value={form.precio}
-          onChange={(e) => setForm((f) => ({ ...f, precio: e.target.value }))}
-          required
-          fullWidth
-        />
-        <TextField
-          label="Categoría"
-          select
-          value={form.categoriaId}
-          onChange={(e) => setForm((f) => ({ ...f, categoriaId: e.target.value }))}
-          helperText="Opcional: acota a qué productos aplica"
-          fullWidth
-        >
-          <MenuItem value="">Sin categoría</MenuItem>
-          {categorias.map((c) => (
-            <MenuItem key={c.id} value={String(c.id)}>
-              {c.nombre}
-            </MenuItem>
-          ))}
-        </TextField>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={form.activo}
-              onChange={(e) => setForm((f) => ({ ...f, activo: e.target.checked }))}
+        <Campo id="extra-nombre" label="Nombre" error={errors.nombre?.message}>
+          <Input {...ariaCampo("extra-nombre", errors.nombre?.message)} autoFocus {...form.register("nombre")} />
+        </Campo>
+        <Campo id="extra-descripcion" label="Descripción" error={errors.descripcion?.message}>
+          <Textarea
+            rows={2}
+            {...ariaCampo("extra-descripcion", errors.descripcion?.message)}
+            {...form.register("descripcion")}
+          />
+        </Campo>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Campo id="extra-precio" label="Precio adicional ($)" error={errors.precio?.message}>
+            <Input
+              type="number"
+              min={0}
+              step="any"
+              inputMode="decimal"
+              {...ariaCampo("extra-precio", errors.precio?.message)}
+              {...form.register("precio")}
             />
-          }
-          label="Extra activo"
+          </Campo>
+          <Campo id="extra-categoria" label="Categoría" descripcion="Opcional, para ordenarlos.">
+            <NativeSelect {...ariaCampo("extra-categoria", undefined, true)} {...form.register("categoriaId")}>
+              <option value="">Sin categoría</option>
+              {categorias.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.nombre}
+                </option>
+              ))}
+            </NativeSelect>
+          </Campo>
+        </div>
+        <Controller
+          control={form.control}
+          name="activo"
+          render={({ field }) => (
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
+              <div>
+                <Label htmlFor="extra-activo">Extra activo</Label>
+                <p className="mt-1 text-xs text-muted-foreground">Los inactivos no se ofrecen aunque estén asignados.</p>
+              </div>
+              <Switch id="extra-activo" checked={field.value} onCheckedChange={field.onChange} />
+            </div>
+          )}
         />
-      </FormDialog>
+      </FormularioDialog>
 
-      <ConfirmDialog
+      <ConfirmarEliminar
         open={!!aEliminar}
-        title="Eliminar extra"
-        message={aEliminar ? `¿Eliminar "${aEliminar.nombre}"?` : ""}
-        confirmText={eliminando ? "Eliminando…" : "Eliminar"}
-        severity="error"
-        onConfirm={confirmarEliminar}
+        titulo="Eliminar extra"
+        descripcion={aEliminar ? `¿Eliminar “${aEliminar.nombre}”? Se quita de todos los productos.` : ""}
         onCancel={() => setAEliminar(null)}
+        onConfirm={eliminar}
       />
-
-      <FeedbackSnackbar
-        open={snackbar.open}
-        message={snackbar.message}
-        severity={snackbar.severity}
-        onClose={snackbar.hideSnackbar}
-      />
-    </Box>
+    </div>
   );
 }

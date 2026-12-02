@@ -1,280 +1,245 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { FolderTree, Plus } from "lucide-react";
+import { SectionHeader } from "@/components/ui/section-layout";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { GestionTabla, type ColumnaGestion } from "@/components/admin/gestion/GestionTabla";
+import { FormularioDialog } from "@/components/admin/gestion/FormularioDialog";
 import {
-  Box,
-  Button,
-  Chip,
-  FormControlLabel,
-  IconButton,
-  Switch,
-  TextField,
-  Typography,
-} from "@mui/material";
-import {
-  Add as AddIcon,
-  Edit as EditIcon,
-  DeleteOutline as DeleteIcon,
-} from "@mui/icons-material";
-import {
-  PageHeader,
-  DataTable,
-  FormDialog,
-  ConfirmDialog,
-  FeedbackSnackbar,
-  type Column,
-} from "@/components/shared";
+  AccionesFila,
+  Buscador,
+  Campo,
+  ConfirmarEliminar,
+  ariaCampo,
+  normalizar,
+} from "@/components/admin/gestion/piezas";
 import { useCategoriasStore } from "@/lib/stores/categoriasStore";
-import { useSnackbar } from "@/lib/hooks/useSnackbar";
 import { getErrorMessage } from "@/lib/api/axios";
 import type { Categoria } from "@/types/producto";
 
-interface FormState {
-  nombre: string;
-  descripcion: string;
-  orden: string;
-  activo: boolean;
-}
+const schema = z.object({
+  nombre: z.string().trim().min(1, "Ingresá un nombre").max(100, "Máximo 100 caracteres"),
+  descripcion: z.string().max(500, "Máximo 500 caracteres"),
+  orden: z
+    .string()
+    .refine((v) => v.trim() === "" || (Number.isInteger(Number(v)) && Number(v) >= 0), "Usá un número entero, 0 o mayor"),
+  activo: z.boolean(),
+});
+type FormValues = z.infer<typeof schema>;
 
-const FORM_VACIO: FormState = { nombre: "", descripcion: "", orden: "0", activo: true };
+const VACIO: FormValues = { nombre: "", descripcion: "", orden: "0", activo: true };
 
 export default function CategoriasPage() {
   const { categorias, isLoading, error, fetchCategorias, createCategoria, updateCategoria, deleteCategoria } =
     useCategoriasStore();
-  const snackbar = useSnackbar();
 
+  const [busqueda, setBusqueda] = useState("");
   const [dialogAbierto, setDialogAbierto] = useState(false);
   const [editando, setEditando] = useState<Categoria | null>(null);
-  const [form, setForm] = useState<FormState>(FORM_VACIO);
-  const [guardando, setGuardando] = useState(false);
   const [aEliminar, setAEliminar] = useState<Categoria | null>(null);
-  const [eliminando, setEliminando] = useState(false);
+
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: VACIO });
+  const { register, handleSubmit, reset, control, formState } = form;
+  const errors = formState.errors;
 
   useEffect(() => {
     void fetchCategorias();
   }, [fetchCategorias]);
 
+  const filas = useMemo(() => {
+    const q = normalizar(busqueda.trim());
+    return [...categorias]
+      .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0) || a.nombre.localeCompare(b.nombre))
+      .filter((c) => !q || normalizar(`${c.nombre} ${c.descripcion ?? ""}`).includes(q));
+  }, [categorias, busqueda]);
+
   const abrirNueva = () => {
     setEditando(null);
-    setForm(FORM_VACIO);
+    reset(VACIO);
     setDialogAbierto(true);
   };
 
   const abrirEdicion = (c: Categoria) => {
     setEditando(c);
-    setForm({
-      nombre: c.nombre,
-      descripcion: c.descripcion ?? "",
-      orden: String(c.orden ?? 0),
-      activo: c.activo,
-    });
+    reset({ nombre: c.nombre, descripcion: c.descripcion ?? "", orden: String(c.orden ?? 0), activo: c.activo });
     setDialogAbierto(true);
   };
 
-  const guardar = async () => {
-    if (!form.nombre.trim()) {
-      snackbar.showSnackbar("La categoría necesita un nombre", "warning");
-      return;
-    }
-    setGuardando(true);
+  const guardar = handleSubmit(async (v) => {
+    const datos = {
+      nombre: v.nombre.trim(),
+      descripcion: v.descripcion.trim() || undefined,
+      orden: v.orden.trim() === "" ? 0 : Number(v.orden),
+      activo: v.activo,
+    };
     try {
-      const datos = {
-        nombre: form.nombre.trim(),
-        descripcion: form.descripcion.trim() || undefined,
-        orden: Number(form.orden) || 0,
-        activo: form.activo,
-      };
       if (editando) {
         await updateCategoria(editando.id, datos);
-        snackbar.showSnackbar("Categoría actualizada", "success");
+        toast.success("Categoría actualizada");
       } else {
         await createCategoria(datos);
-        snackbar.showSnackbar("Categoría creada", "success");
+        toast.success("Categoría creada");
       }
       setDialogAbierto(false);
     } catch (e) {
-      snackbar.showSnackbar(getErrorMessage(e) || "No se pudo guardar la categoría", "error");
-    } finally {
-      setGuardando(false);
+      toast.error(getErrorMessage(e) || "No se pudo guardar la categoría");
     }
-  };
+  });
 
-  const confirmarEliminar = async () => {
-    if (!aEliminar) return;
-    setEliminando(true);
+  const eliminar = async () => {
+    if (!aEliminar) return false;
     try {
       await deleteCategoria(aEliminar.id);
-      snackbar.showSnackbar("Categoría eliminada", "success");
-      setAEliminar(null);
+      toast.success("Categoría eliminada");
+      return true;
     } catch (e) {
-      snackbar.showSnackbar(getErrorMessage(e) || "No se pudo eliminar la categoría", "error");
-    } finally {
-      setEliminando(false);
+      toast.error(getErrorMessage(e) || "No se pudo eliminar la categoría");
+      return false;
     }
   };
 
-  const columnas: Column<Categoria>[] = [
+  const columnas: ColumnaGestion<Categoria>[] = [
     {
       key: "nombre",
       header: "Nombre",
       render: (c) => (
-        <Box>
-          <Typography variant="body2" fontWeight={600}>
-            {c.nombre}
-          </Typography>
-          {c.descripcion && (
-            <Typography variant="caption" color="text.secondary">
-              {c.descripcion}
-            </Typography>
-          )}
-        </Box>
+        <div className="min-w-0">
+          <p className="font-medium text-foreground">{c.nombre}</p>
+          {c.descripcion ? <p className="line-clamp-1 text-xs text-muted-foreground">{c.descripcion}</p> : null}
+        </div>
       ),
     },
-    { key: "orden", header: "Orden", align: "center", width: 80, render: (c) => c.orden ?? 0 },
+    { key: "orden", header: "Orden", align: "center", ocultarEnMovil: true, render: (c) => c.orden ?? 0 },
     {
       key: "productos",
       header: "Productos",
       align: "center",
-      width: 110,
-      render: (c) => c.cantidadProductos ?? 0,
+      ocultarEnMovil: true,
+      render: (c) => <span className="tabular-nums">{c.cantidadProductos ?? 0}</span>,
     },
     {
       key: "estado",
       header: "Estado",
-      width: 120,
-      render: (c) => (
-        <Chip
-          label={c.activo ? "Activa" : "Inactiva"}
-          size="small"
-          color={c.activo ? "success" : "default"}
-          variant={c.activo ? "filled" : "outlined"}
-        />
-      ),
+      render: (c) =>
+        c.activo ? <Badge variant="secondary">Activa</Badge> : <Badge variant="outline">Inactiva</Badge>,
     },
     {
       key: "acciones",
-      header: "",
+      header: <span className="sr-only">Acciones</span>,
       align: "right",
-      width: "1%",
       render: (c) => (
-        <Box sx={{ whiteSpace: "nowrap" }}>
-          <IconButton
-            size="small"
-            aria-label={`Editar ${c.nombre}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              abrirEdicion(c);
-            }}
-          >
-            <EditIcon fontSize="small" />
-          </IconButton>
-          <IconButton
-            size="small"
-            aria-label={`Eliminar ${c.nombre}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setAEliminar(c);
-            }}
-          >
-            <DeleteIcon fontSize="small" />
-          </IconButton>
-        </Box>
+        <AccionesFila nombre={c.nombre} onEditar={() => abrirEdicion(c)} onEliminar={() => setAEliminar(c)} />
       ),
     },
   ];
 
+  const botonNueva = (
+    <Button onClick={abrirNueva}>
+      <Plus aria-hidden="true" />
+      Nueva categoría
+    </Button>
+  );
+
   return (
-    <Box>
-      <PageHeader
+    <div>
+      <SectionHeader
+        eyebrow="Menú"
         title="Categorías"
-        subtitle="Las secciones en las que se agrupa el menú"
-        action={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={abrirNueva}>
-            Nueva categoría
-          </Button>
-        }
+        icon={FolderTree}
+        description="Las secciones en las que se agrupa el menú. El orden define cómo las ve el cliente."
+        actions={botonNueva}
       />
 
-      <DataTable
+      {categorias.length > 0 ? (
+        <div className="mb-4">
+          <Buscador value={busqueda} onChange={setBusqueda} label="Buscar categorías" />
+        </div>
+      ) : null}
+
+      <GestionTabla
+        label="Categorías"
         columns={columnas}
-        rows={[...categorias].sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0))}
+        rows={filas}
         getRowId={(c) => c.id}
         loading={isLoading}
         error={error}
         onRetry={fetchCategorias}
         onRowClick={abrirEdicion}
-        emptyTitle="Todavía no hay categorías"
-        emptyDescription="Creá la primera para empezar a ordenar el menú."
-        emptyAction={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={abrirNueva}>
-            Nueva categoría
-          </Button>
+        empty={
+          busqueda && categorias.length > 0
+            ? { icon: FolderTree, title: "Sin resultados", description: `Ninguna categoría coincide con “${busqueda}”.` }
+            : {
+                icon: FolderTree,
+                title: "Todavía no hay categorías",
+                description: "Creá la primera para empezar a ordenar el menú.",
+                action: botonNueva,
+              }
         }
       />
 
-      <FormDialog
+      <FormularioDialog
         open={dialogAbierto}
-        title={editando ? "Editar categoría" : "Nueva categoría"}
-        onClose={() => setDialogAbierto(false)}
+        onOpenChange={setDialogAbierto}
+        titulo={editando ? "Editar categoría" : "Nueva categoría"}
         onSubmit={guardar}
-        submitting={guardando}
-        submitLabel={editando ? "Guardar cambios" : "Crear categoría"}
+        guardando={formState.isSubmitting}
+        textoGuardar={editando ? "Guardar cambios" : "Crear categoría"}
       >
-        <TextField
-          label="Nombre"
-          value={form.nombre}
-          onChange={(e) => setForm((f) => ({ ...f, nombre: e.target.value }))}
-          autoFocus
-          required
-          fullWidth
-        />
-        <TextField
-          label="Descripción"
-          value={form.descripcion}
-          onChange={(e) => setForm((f) => ({ ...f, descripcion: e.target.value }))}
-          multiline
-          minRows={2}
-          fullWidth
-        />
-        <TextField
+        <Campo id="cat-nombre" label="Nombre" error={errors.nombre?.message}>
+          <Input {...ariaCampo("cat-nombre", errors.nombre?.message)} autoFocus {...register("nombre")} />
+        </Campo>
+        <Campo id="cat-descripcion" label="Descripción" error={errors.descripcion?.message}>
+          <Textarea {...ariaCampo("cat-descripcion", errors.descripcion?.message)} rows={2} {...register("descripcion")} />
+        </Campo>
+        <Campo
+          id="cat-orden"
           label="Orden"
-          type="number"
-          value={form.orden}
-          onChange={(e) => setForm((f) => ({ ...f, orden: e.target.value }))}
-          helperText="Menor número, aparece primero"
-          fullWidth
+          descripcion="Menor número, aparece primero."
+          error={errors.orden?.message}
+        >
+          <Input
+            type="number"
+            min={0}
+            step={1}
+            inputMode="numeric"
+            {...ariaCampo("cat-orden", errors.orden?.message, true)}
+            {...register("orden")}
+          />
+        </Campo>
+        <Controller
+          control={control}
+          name="activo"
+          render={({ field }) => (
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
+              <div>
+                <Label htmlFor="cat-activo">Categoría activa</Label>
+                <p className="mt-1 text-xs text-muted-foreground">Las inactivas no se muestran en el menú.</p>
+              </div>
+              <Switch id="cat-activo" checked={field.value} onCheckedChange={field.onChange} />
+            </div>
+          )}
         />
-        <FormControlLabel
-          control={
-            <Switch
-              checked={form.activo}
-              onChange={(e) => setForm((f) => ({ ...f, activo: e.target.checked }))}
-            />
-          }
-          label="Categoría activa"
-        />
-      </FormDialog>
+      </FormularioDialog>
 
-      <ConfirmDialog
+      <ConfirmarEliminar
         open={!!aEliminar}
-        title="Eliminar categoría"
-        message={
-          aEliminar
-            ? `¿Eliminar "${aEliminar.nombre}"? Los productos que la usen quedan sin categoría.`
-            : ""
+        titulo="Eliminar categoría"
+        descripcion={
+          aEliminar ? `¿Eliminar “${aEliminar.nombre}”? Los productos que la usen quedan sin categoría.` : ""
         }
-        confirmText={eliminando ? "Eliminando…" : "Eliminar"}
-        severity="error"
-        onConfirm={confirmarEliminar}
         onCancel={() => setAEliminar(null)}
+        onConfirm={eliminar}
       />
-
-      <FeedbackSnackbar
-        open={snackbar.open}
-        message={snackbar.message}
-        severity={snackbar.severity}
-        onClose={snackbar.hideSnackbar}
-      />
-    </Box>
+    </div>
   );
 }

@@ -158,6 +158,13 @@ ingrediente inexistente o de otro local → **400** sin modificar nada. Producto
 | POST | `/api/admin/extras` | Crear extra |
 | PUT | `/api/admin/extras/{id}` | Actualizar |
 | DELETE | `/api/admin/extras/{id}` | Eliminar |
+| GET | `/api/admin/productos/{id}/extras` | Extras activos asociados al producto |
+| PUT | `/api/admin/productos/{id}/extras` | Reemplazar los extras asociados al producto |
+
+**PUT extras del producto**: body `[{"extraId": 1, "esObligatorio": false}, ...]` (`[]` quita todos).
+Devuelve los extras asociados (activos e inactivos) con `esObligatorio`. Extra inexistente, de otro
+local o repetido → **400** sin cambios. El GET de productos ya trae `extras: [{id: {productoId, extraId}, esObligatorio}]`.
+Un pedido con un extra no asociado al producto se rechaza con 400.
 
 ### Ingredientes
 
