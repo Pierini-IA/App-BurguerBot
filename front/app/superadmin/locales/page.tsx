@@ -18,7 +18,7 @@ import { ProtectedRoute } from "@/components/shared/ProtectedRoute";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { LocalesTable } from "@/components/superadmin/LocalesTable";
 import { LocalFormDialog } from "@/components/superadmin/LocalFormDialog";
-import { Rol } from "@/types/usuario";
+import { ROUTE_ROLES } from "@/lib/auth/route-access";
 import { Local, LocalFormData } from "@/types/local";
 import { useLocalesStore } from "@/lib/stores/localesStore";
 import { useSnackbar } from "@/lib/hooks/useSnackbar";
@@ -223,7 +223,7 @@ function LocalesContent() {
 
 export default function LocalesPage() {
   return (
-    <ProtectedRoute allowedRoles={[Rol.SUPERADMIN]}>
+    <ProtectedRoute allowedRoles={ROUTE_ROLES["/superadmin"]}>
       <LocalesContent />
     </ProtectedRoute>
   );

@@ -5,10 +5,13 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { AppShell } from "@/components/layout/app-shell";
 import { superadminNav } from "@/components/layout/nav-config";
+import { ProtectedRoute } from "@/components/shared/ProtectedRoute";
+import { ROUTE_ROLES } from "@/lib/auth/route-access";
 
 /**
  * Layout del panel de SuperAdmin: mismo shell que el admin, con su propia navegación.
- * La protección por rol la hace cada página con `ProtectedRoute`.
+ * Protegido en el servidor por `proxy.ts` y en el cliente por `ProtectedRoute`
+ * (antes solo lo hacía cada página, y `/superadmin/usuarios` había quedado sin guard).
  */
 export default function SuperAdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -20,13 +23,15 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
   };
 
   return (
-    <AppShell
-      sections={superadminNav}
-      area="Administración de Platto"
-      account={{ name: user?.username ?? "", detail: "Super Admin" }}
-      onLogout={handleLogout}
-    >
-      {children}
-    </AppShell>
+    <ProtectedRoute allowedRoles={ROUTE_ROLES["/superadmin"]}>
+      <AppShell
+        sections={superadminNav}
+        area="Administración de Platto"
+        account={{ name: user?.username ?? "", detail: "Super Admin" }}
+        onLogout={handleLogout}
+      >
+        {children}
+      </AppShell>
+    </ProtectedRoute>
   );
 }

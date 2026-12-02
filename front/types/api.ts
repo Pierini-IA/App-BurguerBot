@@ -13,6 +13,7 @@ export enum Rol {
   SUPERADMIN = "ROLE_SUPERADMIN",
   ADMIN = "ROLE_ADMIN",
   COCINA = "ROLE_COCINA",
+  MOSTRADOR = "ROLE_MOSTRADOR",
 }
 
 export enum EstadoPedido {

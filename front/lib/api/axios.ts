@@ -2,6 +2,7 @@ import axios from "axios";
 import { env } from "@/lib/config/env";
 import { defaults } from "@/lib/config/defaults";
 import { ApiError } from "@/types/api";
+import { clearSessionCookie } from "@/lib/auth/session-cookie";
 
 /**
  * Lee el `telefonoLocal` del usuario autenticado desde el store persistido
@@ -81,6 +82,8 @@ apiClient.interceptors.response.use(
       console.error("❌ Token expirado o inválido");
       localStorage.removeItem(defaults.storage.token);
       localStorage.removeItem(defaults.storage.user);
+      // Sin esto el proxy seguiría dejando entrar con el token rechazado
+      clearSessionCookie();
 
       // Redirigir a login solo si no estamos ya ahí
       if (typeof window !== "undefined" && !window.location.pathname.includes("/login")) {

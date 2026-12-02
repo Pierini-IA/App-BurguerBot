@@ -5,6 +5,7 @@ export enum Rol {
   SUPERADMIN = "ROLE_SUPERADMIN",
   ADMIN = "ROLE_ADMIN",
   COCINA = "ROLE_COCINA",
+  MOSTRADOR = "ROLE_MOSTRADOR",
 }
 
 /**
@@ -14,9 +15,9 @@ export interface Usuario {
   id?: number; // Opcional porque el JWT no devuelve id
   username: string;
   rol: Rol;
-  localId?: number; // Solo para ADMIN y COCINA
-  localNombre?: string; // Solo para ADMIN y COCINA
-  telefonoLocal?: string; // Solo para ADMIN y COCINA
+  localId?: number; // Solo para roles de un local (ADMIN, COCINA, MOSTRADOR)
+  localNombre?: string; // Solo para roles de un local
+  telefonoLocal?: string; // Solo para roles de un local
 }
 
 /**
@@ -34,7 +35,7 @@ export interface LoginResponse {
   token: string;
   type: string; // "Bearer"
   username: string;
-  rol: string; // "ROLE_SUPERADMIN", "ROLE_ADMIN", "ROLE_COCINA"
+  rol: string; // "ROLE_SUPERADMIN", "ROLE_ADMIN", "ROLE_COCINA", "ROLE_MOSTRADOR"
   telefonoLocal?: string;
 }
 

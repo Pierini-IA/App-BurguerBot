@@ -49,6 +49,13 @@ export const useAuth = () => {
     return hasRole(Rol.COCINA);
   };
 
+  /**
+   * Verificar si el usuario es Mostrador
+   */
+  const isMostrador = (): boolean => {
+    return hasRole(Rol.MOSTRADOR);
+  };
+
   return {
     // State
     user,
@@ -71,5 +78,6 @@ export const useAuth = () => {
     isSuperAdmin,
     isAdmin,
     isCocina,
+    isMostrador,
   };
 };
