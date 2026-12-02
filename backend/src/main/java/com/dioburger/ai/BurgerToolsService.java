@@ -167,7 +167,13 @@ public class BurgerToolsService {
                 .observaciones(asString(args, "observaciones"))
                 .build();
 
-        Pedido pedido = pedidoService.modificarPedido(pedidoId, dto, context.local().getTelefono());
+        if (context.telefonoCliente() == null || context.telefonoCliente().isBlank()) {
+            return errorJson("No se pudo identificar al cliente para modificar el pedido");
+        }
+
+        // Solo pedidos del mismo teléfono que escribe (si no, el servicio responde "no encontrado")
+        Pedido pedido = pedidoService.modificarPedido(pedidoId, dto, context.local().getTelefono(),
+                context.telefonoCliente());
         return toJson(Map.of(
                 "pedidoId", pedido.getId(),
                 "estado", pedido.getEstado().name(),
@@ -190,7 +196,13 @@ public class BurgerToolsService {
                 .motivo(asString(args, "motivo"))
                 .build();
 
-        Pedido pedido = pedidoService.cancelarPedido(pedidoId, dto, context.local().getTelefono());
+        if (context.telefonoCliente() == null || context.telefonoCliente().isBlank()) {
+            return errorJson("No se pudo identificar al cliente para cancelar el pedido");
+        }
+
+        // Solo pedidos del mismo teléfono que escribe (si no, el servicio responde "no encontrado")
+        Pedido pedido = pedidoService.cancelarPedido(pedidoId, dto, context.local().getTelefono(),
+                context.telefonoCliente());
         return toJson(Map.of("pedidoId", pedido.getId(), "estado", pedido.getEstado().name()));
     }
 

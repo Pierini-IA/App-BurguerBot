@@ -1,12 +1,15 @@
 package com.dioburger.service;
 
+import com.dioburger.exception.EstadoPedidoInvalidoException;
 import com.dioburger.exception.HorarioNoDisponibleException;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.exception.StockInsuficienteException;
 import com.dioburger.model.dto.PedidoDTO;
+import com.dioburger.model.dto.PedidoItemDTO;
 import com.dioburger.model.entity.*;
 import com.dioburger.model.enums.*;
 import com.dioburger.repository.*;
+import com.dioburger.service.PedidoStateMachine.Actor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -17,15 +20,20 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Servicio para gestionar el ciclo completo de pedidos.
  * Implementa la lógica de negocio para crear, validar y procesar pedidos.
  *
+ * <p>Todo cambio de estado pasa por acá y se valida con {@link PedidoStateMachine}
+ * (ver docs/DECISIONS.md, ADR-007).
+ *
  * @author Dio Burger Team
- * @version 1.0
+ * @version 1.1
  */
 @Service
 @RequiredArgsConstructor
@@ -35,11 +43,14 @@ public class PedidoService {
     private final PedidoRepository pedidoRepository;
     private final ClienteRepository clienteRepository;
     private final ProductoRepository productoRepository;
+    private final ExtraRepository extraRepository;
     private final StockService stockService;
     private final WebSocketService webSocketService;
     private final PrinterService printerService;
     private final WebhookDeliveryService webhookDeliveryService;
+    private final WebhookNotificacionService webhookNotificacionService;
     private final LocalService localService;
+    private final PedidoStateMachine stateMachine;
 
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -49,8 +60,8 @@ public class PedidoService {
      * 1. Verificar idempotencia (requestId)
      * 2. Validar local y cliente
      * 3. Validar horario disponible
-     * 4. Validar stock de ingredientes
-     * 5. Crear pedido y descontar stock
+     * 4. Validar stock de ingredientes y extras
+     * 5. Crear pedido (total = productos + extras) y descontar stock
      * 6. Emitir a cocina (WebSocket)
      * 7. Enviar a impresora (Webhook)
      *
@@ -103,20 +114,12 @@ public class PedidoService {
             validarHorario(dto.getHoraPedido(), local);
         }
 
-        // 6. Crear items del pedido y calcular total
+        // 6. Crear items del pedido (con extras) y calcular total
         List<PedidoItem> items = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO;
 
         for (var itemDTO : dto.getItems()) {
-            Producto producto = productoRepository.findById(itemDTO.getProductoId())
-                    .orElseThrow(() -> new NotFoundException(
-                            "Producto no encontrado con ID: " + itemDTO.getProductoId()));
-
-            // Verificar que el producto pertenezca al local
-            if (!producto.getLocal().getId().equals(local.getId())) {
-                throw new IllegalArgumentException(
-                        "El producto " + producto.getNombre() + " no pertenece al local");
-            }
+            Producto producto = buscarProductoDelLocal(itemDTO.getProductoId(), local);
 
             // Verificar disponibilidad de stock
             if (!stockService.verificarDisponibilidad(producto)) {
@@ -124,18 +127,9 @@ public class PedidoService {
                         "El producto " + producto.getNombre() + " no tiene stock suficiente");
             }
 
-            PedidoItem item = PedidoItem.builder()
-                    .producto(producto)
-                    .cantidad(itemDTO.getCantidad())
-                    .observaciones(itemDTO.getObservaciones())
-                    .build();
-
+            PedidoItem item = construirItem(itemDTO, producto, local);
             items.add(item);
-
-            // Calcular subtotal
-            BigDecimal subtotal = producto.getPrecio()
-                    .multiply(BigDecimal.valueOf(itemDTO.getCantidad()));
-            total = total.add(subtotal);
+            total = total.add(item.calcularSubtotal());
         }
 
         // 7. Crear el pedido
@@ -162,7 +156,7 @@ public class PedidoService {
         // 8. Guardar en base de datos
         Pedido pedidoGuardado = pedidoRepository.save(pedido);
 
-        log.info("✅ Pedido {} creado exitosamente. Total: ${}", 
+        log.info("✅ Pedido {} creado exitosamente. Total: ${}",
                 pedidoGuardado.getId(), pedidoGuardado.getTotal());
 
         // 9. Descontar stock de ingredientes
@@ -198,7 +192,7 @@ public class PedidoService {
         if (pedidoGuardado.getModalidad() == Modalidad.DELIVERY) {
             try {
                 webhookDeliveryService.solicitarAsignacionRepartidor(pedidoGuardado);
-                log.info("🚚 Solicitud de repartidor enviada para pedido DELIVERY {}", 
+                log.info("🚚 Solicitud de repartidor enviada para pedido DELIVERY {}",
                         pedidoGuardado.getId());
             } catch (Exception e) {
                 log.error("❌ Error al solicitar repartidor: {}", e.getMessage(), e);
@@ -208,6 +202,81 @@ public class PedidoService {
 
         return pedidoGuardado;
     }
+
+    // ==================== Cambio de estado (máquina de estados) ====================
+
+    /**
+     * Cambia el estado de un pedido validando la transición contra {@link PedidoStateMachine}.
+     * Es el único camino para mover un pedido desde el panel (cocina, mostrador, admin).
+     *
+     * <ul>
+     *   <li>Si el nuevo estado es CANCELADO, restaura el stock de los items.</li>
+     *   <li>LISTO en un pedido RETIRAR avisa al cliente; EN_CAMINO avisa al cliente.</li>
+     * </ul>
+     *
+     * <p>La pertenencia del pedido al local del usuario la verifica el controller
+     * (TenantGuard) antes de llamar.
+     *
+     * @param pedidoId    pedido a mover
+     * @param nuevoEstado estado destino
+     * @param actor       quién ejecuta el cambio (según su rol)
+     * @return pedido actualizado
+     * @throws NotFoundException si el pedido no existe (404)
+     * @throws EstadoPedidoInvalidoException si la transición no existe (409)
+     * @throws com.dioburger.exception.TransicionNoPermitidaException si el rol no puede hacerla (403)
+     */
+    @Transactional
+    public Pedido cambiarEstado(Long pedidoId, EstadoPedido nuevoEstado, Actor actor) {
+        Pedido pedido = pedidoRepository.findById(pedidoId)
+                .orElseThrow(() -> new NotFoundException("Pedido no encontrado con ID: " + pedidoId));
+
+        EstadoPedido estadoAnterior = pedido.getEstado();
+        stateMachine.validar(pedido, nuevoEstado, actor);
+
+        if (nuevoEstado == EstadoPedido.CANCELADO) {
+            restaurarStockDelPedido(pedido);
+        }
+        pedido.setEstado(nuevoEstado);
+        Pedido actualizado = pedidoRepository.save(pedido);
+
+        log.info("✅ Pedido {} actualizado por {}: {} → {}", pedidoId, actor, estadoAnterior, nuevoEstado);
+
+        notificarCambioDeEstado(actualizado);
+        return actualizado;
+    }
+
+    /** Avisos posteriores a un cambio de estado. Nunca hacen fallar la operación. */
+    private void notificarCambioDeEstado(Pedido pedido) {
+        try {
+            if (pedido.getEstado() == EstadoPedido.CANCELADO) {
+                webSocketService.notificarPedidoCancelado(pedido);
+            } else {
+                webSocketService.emitirActualizacionPedido(pedido);
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ Error al emitir actualización WebSocket: {}", e.getMessage());
+        }
+
+        try {
+            if (pedido.getEstado() == EstadoPedido.LISTO && pedido.getModalidad() == Modalidad.RETIRAR) {
+                webhookNotificacionService.notificarPedidoListo(pedido);
+            } else if (pedido.getEstado() == EstadoPedido.EN_CAMINO) {
+                webhookNotificacionService.notificarPedidoEnCamino(pedido);
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ Error al notificar al cliente el cambio de estado: {}", e.getMessage());
+        }
+    }
+
+    /** Devuelve al inventario los ingredientes de todos los items del pedido. */
+    private void restaurarStockDelPedido(Pedido pedido) {
+        log.info("♻️ Restaurando stock de todos los items del pedido {}", pedido.getId());
+        for (PedidoItem item : pedido.getItems()) {
+            stockService.restaurarStock(item.getProducto(), item.getCantidad());
+        }
+    }
+
+    // ==================== Validaciones ====================
 
     /**
      * Valida que la modalidad solicitada esté permitida por el local.
@@ -265,55 +334,165 @@ public class PedidoService {
     }
 
     /**
-     * Modifica un pedido existente.
-     * Proceso:
-     * 1. Validar que el pedido exista y esté en estado modificable (PENDIENTE)
-     * 2. Restaurar stock de los items anteriores
-     * 3. Validar stock de los nuevos items
-     * 4. Descontar stock de los nuevos items
-     * 5. Actualizar el pedido
-     * 6. Notificar via WebSocket
-     * 
-     * @param pedidoId ID del pedido a modificar
-     * @param dto Datos de modificación
-     * @param telefonoLocal Teléfono del local (Multi-Tenant)
-     * @return Pedido modificado
-     * @throws NotFoundException si el pedido no existe
-     * @throws IllegalStateException si el pedido no está en estado modificable
+     * Busca un producto y verifica que sea del local del pedido.
+     *
+     * @throws NotFoundException si no existe
+     * @throws IllegalArgumentException si es de otro local (400)
      */
-    @Transactional
-    public Pedido modificarPedido(Long pedidoId, com.dioburger.model.dto.ModificarPedidoDTO dto, String telefonoLocal) {
-        log.info("✏️ Modificando pedido {} con requestId: {}", pedidoId, dto.getRequestId());
+    private Producto buscarProductoDelLocal(Long productoId, Local local) {
+        Producto producto = productoRepository.findById(productoId)
+                .orElseThrow(() -> new NotFoundException(
+                        "Producto no encontrado con ID: " + productoId));
 
-        // 1. Buscar el pedido
+        if (producto.getLocal() == null || !producto.getLocal().getId().equals(local.getId())) {
+            throw new IllegalArgumentException(
+                    "El producto " + producto.getNombre() + " no pertenece al local");
+        }
+        return producto;
+    }
+
+    /**
+     * Arma un item con sus extras. Cada extra tiene que existir, ser del mismo local, estar
+     * activo y estar asociado al producto (tabla producto_extras). Su precio se cobra por
+     * unidad: subtotal = (precio producto + extras) × cantidad.
+     *
+     * @throws NotFoundException si un extra no existe
+     * @throws IllegalArgumentException si un extra es de otro local, está inactivo, no aplica
+     *                                  al producto o viene repetido (400)
+     */
+    private PedidoItem construirItem(PedidoItemDTO itemDTO, Producto producto, Local local) {
+        PedidoItem item = PedidoItem.builder()
+                .producto(producto)
+                .cantidad(itemDTO.getCantidad())
+                .observaciones(itemDTO.getObservaciones())
+                .build();
+
+        List<Long> extrasIds = itemDTO.getExtrasIds();
+        if (extrasIds == null || extrasIds.isEmpty()) {
+            return item;
+        }
+
+        Set<Long> aplicables = new HashSet<>();
+        extraRepository.findExtrasDisponiblesParaProducto(producto.getId())
+                .forEach(e -> aplicables.add(e.getId()));
+
+        Set<Long> vistos = new HashSet<>();
+        for (Long extraId : extrasIds) {
+            if (extraId == null) {
+                throw new IllegalArgumentException("Hay un extra sin ID en el producto " + producto.getNombre());
+            }
+            if (!vistos.add(extraId)) {
+                throw new IllegalArgumentException(
+                        "El extra " + extraId + " está repetido en el producto " + producto.getNombre());
+            }
+
+            Extra extra = extraRepository.findById(extraId)
+                    .orElseThrow(() -> new NotFoundException("Extra no encontrado con ID: " + extraId));
+
+            if (extra.getLocal() == null || !extra.getLocal().getId().equals(local.getId())) {
+                throw new IllegalArgumentException(
+                        "El extra " + extra.getNombre() + " no pertenece al local");
+            }
+            if (!Boolean.TRUE.equals(extra.getActivo())) {
+                throw new IllegalArgumentException(
+                        "El extra " + extra.getNombre() + " no está disponible");
+            }
+            if (!aplicables.contains(extraId)) {
+                throw new IllegalArgumentException(
+                        "El extra " + extra.getNombre() + " no se puede agregar a " + producto.getNombre());
+            }
+
+            item.agregarExtra(extra);
+        }
+        return item;
+    }
+
+    /**
+     * Si viene el teléfono del cliente (bot), el pedido tiene que ser suyo. Si no lo es se
+     * responde 404, igual que un pedido inexistente, para no revelar pedidos de terceros.
+     */
+    private void verificarDuenoDelPedido(Pedido pedido, String telefonoCliente) {
+        if (telefonoCliente == null) {
+            return;
+        }
+        String telefonoDueno = pedido.getCliente() != null ? pedido.getCliente().getTelefono() : null;
+        if (!telefonoCliente.equals(telefonoDueno)) {
+            log.warn("🚫 El cliente {} intentó operar el pedido {} de otro cliente",
+                    telefonoCliente, pedido.getId());
+            throw new NotFoundException("Pedido no encontrado con ID: " + pedido.getId());
+        }
+    }
+
+    /** Busca el pedido y verifica que sea del local indicado (si no → 400, comportamiento previo). */
+    private Pedido buscarPedidoDelLocal(Long pedidoId, String telefonoLocal) {
         Pedido pedido = pedidoRepository.findById(pedidoId)
                 .orElseThrow(() -> new NotFoundException("Pedido no encontrado con ID: " + pedidoId));
 
-        // 2. Validar que pertenezca al local correcto
         if (!pedido.getLocal().getTelefono().equals(telefonoLocal)) {
             throw new IllegalArgumentException("El pedido no pertenece a este local");
         }
+        return pedido;
+    }
 
-        // 3. Validar estado modificable (solo PENDIENTE puede modificarse)
+    // ==================== Modificación ====================
+
+    /**
+     * Modifica un pedido sin verificar el cliente dueño. Lo usa la API REST del bot
+     * ({@code /api/bot/**}, autenticada con API key de sistema).
+     *
+     * @see #modificarPedido(Long, com.dioburger.model.dto.ModificarPedidoDTO, String, String)
+     */
+    @Transactional
+    public Pedido modificarPedido(Long pedidoId, com.dioburger.model.dto.ModificarPedidoDTO dto, String telefonoLocal) {
+        return modificarPedido(pedidoId, dto, telefonoLocal, null);
+    }
+
+    /**
+     * Modifica un pedido existente.
+     * Proceso:
+     * 1. Validar que el pedido exista, sea del local (y del cliente, si se indica)
+     *    y esté en estado modificable (PENDIENTE)
+     * 2. Restaurar stock de los items anteriores
+     * 3. Validar que los nuevos productos/extras sean del local y tengan stock
+     * 4. Descontar stock de los nuevos items
+     * 5. Actualizar el pedido (total = productos + extras)
+     * 6. Notificar via WebSocket
+     *
+     * @param pedidoId ID del pedido a modificar
+     * @param dto Datos de modificación
+     * @param telefonoLocal Teléfono del local (Multi-Tenant)
+     * @param telefonoCliente Teléfono del cliente que pide el cambio (bot); null = no se verifica
+     * @return Pedido modificado
+     * @throws NotFoundException si el pedido no existe o no es del cliente
+     * @throws EstadoPedidoInvalidoException si el pedido no está en estado modificable (409)
+     */
+    @Transactional
+    public Pedido modificarPedido(Long pedidoId, com.dioburger.model.dto.ModificarPedidoDTO dto,
+                                  String telefonoLocal, String telefonoCliente) {
+        log.info("✏️ Modificando pedido {} con requestId: {}", pedidoId, dto.getRequestId());
+
+        // 1. Buscar el pedido, validar local y cliente
+        Pedido pedido = buscarPedidoDelLocal(pedidoId, telefonoLocal);
+        verificarDuenoDelPedido(pedido, telefonoCliente);
+
+        // 2. Validar estado modificable (solo PENDIENTE puede modificarse)
         if (pedido.getEstado() != EstadoPedido.PENDIENTE) {
-            throw new IllegalStateException(
+            throw new EstadoPedidoInvalidoException(
                     "Solo se pueden modificar pedidos en estado PENDIENTE. Estado actual: " + pedido.getEstado());
         }
 
-        // 4. Restaurar stock de items anteriores
-        log.info("♻️ Restaurando stock de items anteriores");
-        for (PedidoItem item : pedido.getItems()) {
-            stockService.restaurarStock(item.getProducto(), item.getCantidad());
-        }
+        Local local = pedido.getLocal();
 
-        // 5. Validar y crear nuevos items
+        // 3. Restaurar stock de items anteriores
+        log.info("♻️ Restaurando stock de items anteriores");
+        restaurarStockDelPedido(pedido);
+
+        // 4. Validar y crear nuevos items
         List<PedidoItem> nuevosItems = new ArrayList<>();
         BigDecimal nuevoTotal = BigDecimal.ZERO;
 
         for (var itemDTO : dto.getItems()) {
-            Producto producto = productoRepository.findById(itemDTO.getProductoId())
-                    .orElseThrow(() -> new NotFoundException(
-                            "Producto no encontrado con ID: " + itemDTO.getProductoId()));
+            Producto producto = buscarProductoDelLocal(itemDTO.getProductoId(), local);
 
             // Verificar stock
             if (!stockService.verificarStock(producto, itemDTO.getCantidad())) {
@@ -321,31 +500,26 @@ public class PedidoService {
                         "Stock insuficiente para el producto: " + producto.getNombre());
             }
 
-            PedidoItem nuevoItem = PedidoItem.builder()
-                    .pedido(pedido)
-                    .producto(producto)
-                    .cantidad(itemDTO.getCantidad())
-                    .observaciones(itemDTO.getObservaciones())
-                    .build();
-
+            PedidoItem nuevoItem = construirItem(itemDTO, producto, local);
+            nuevoItem.setPedido(pedido);
             nuevosItems.add(nuevoItem);
-            nuevoTotal = nuevoTotal.add(producto.getPrecio().multiply(BigDecimal.valueOf(itemDTO.getCantidad())));
+            nuevoTotal = nuevoTotal.add(nuevoItem.calcularSubtotal());
         }
 
-        // 6. Descontar stock de nuevos items
+        // 5. Descontar stock de nuevos items
         log.info("📦 Descontando stock de nuevos items");
         for (PedidoItem item : nuevosItems) {
             stockService.descontarStock(item.getProducto(), item.getCantidad());
         }
 
-        // 7. Actualizar pedido
+        // 6. Actualizar pedido
         pedido.getItems().clear();
         pedido.getItems().addAll(nuevosItems);
         pedido.setTotal(nuevoTotal);
 
         // Actualizar otros campos si se proporcionaron
         if (dto.getHoraPedido() != null && !dto.getHoraPedido().isBlank()) {
-            validarHorario(dto.getHoraPedido(), pedido.getLocal());
+            validarHorario(dto.getHoraPedido(), local);
             pedido.setHoraPedido(LocalDateTime.of(
                     LocalDateTime.now().toLocalDate(),
                     LocalTime.parse(dto.getHoraPedido(), TIME_FORMATTER)
@@ -360,55 +534,60 @@ public class PedidoService {
 
         Pedido pedidoGuardado = pedidoRepository.save(pedido);
 
-        // 8. Notificar via WebSocket
+        // 7. Notificar via WebSocket
         webSocketService.notificarPedidoModificado(pedidoGuardado);
 
-        log.info("✅ Pedido {} modificado exitosamente. Nuevo total: ${}", 
+        log.info("✅ Pedido {} modificado exitosamente. Nuevo total: ${}",
                 pedidoId, nuevoTotal);
 
         return pedidoGuardado;
     }
 
+    // ==================== Cancelación por el bot ====================
+
     /**
-     * Cancela un pedido existente.
+     * Cancela un pedido sin verificar el cliente dueño. Lo usa la API REST del bot
+     * ({@code /api/bot/**}, autenticada con API key de sistema).
+     *
+     * @see #cancelarPedido(Long, com.dioburger.model.dto.CancelarPedidoDTO, String, String)
+     */
+    @Transactional
+    public Pedido cancelarPedido(Long pedidoId, com.dioburger.model.dto.CancelarPedidoDTO dto, String telefonoLocal) {
+        return cancelarPedido(pedidoId, dto, telefonoLocal, null);
+    }
+
+    /**
+     * Cancela un pedido a pedido del cliente (bot).
      * Proceso:
-     * 1. Validar que el pedido exista
-     * 2. Validar que esté en estado cancelable (PENDIENTE o EN_PREPARACION)
+     * 1. Validar que el pedido exista, sea del local y del cliente (si se indica)
+     * 2. Validar la transición → CANCELADO con la máquina de estados (actor BOT)
      * 3. Validar tiempo de anticipación mínimo
      * 4. Restaurar stock de los items
      * 5. Cambiar estado a CANCELADO
      * 6. Notificar via WebSocket
-     * 
+     *
      * @param pedidoId ID del pedido a cancelar
      * @param dto Datos de cancelación
      * @param telefonoLocal Teléfono del local (Multi-Tenant)
+     * @param telefonoCliente Teléfono del cliente que cancela; null = no se verifica
      * @return Pedido cancelado
-     * @throws NotFoundException si el pedido no existe
-     * @throws IllegalStateException si el pedido no está en estado cancelable
+     * @throws NotFoundException si el pedido no existe o no es del cliente
+     * @throws EstadoPedidoInvalidoException si el pedido no está en estado cancelable (409)
      * @throws com.dioburger.exception.CancelacionNoPermitidaException si no hay anticipación suficiente
      */
     @Transactional
-    public Pedido cancelarPedido(Long pedidoId, com.dioburger.model.dto.CancelarPedidoDTO dto, String telefonoLocal) {
+    public Pedido cancelarPedido(Long pedidoId, com.dioburger.model.dto.CancelarPedidoDTO dto,
+                                 String telefonoLocal, String telefonoCliente) {
         log.info("❌ Cancelando pedido {} con requestId: {}", pedidoId, dto.getRequestId());
 
-        // 1. Buscar el pedido
-        Pedido pedido = pedidoRepository.findById(pedidoId)
-                .orElseThrow(() -> new NotFoundException("Pedido no encontrado con ID: " + pedidoId));
+        // 1. Buscar el pedido, validar local y cliente
+        Pedido pedido = buscarPedidoDelLocal(pedidoId, telefonoLocal);
+        verificarDuenoDelPedido(pedido, telefonoCliente);
 
-        // 2. Validar que pertenezca al local correcto
-        if (!pedido.getLocal().getTelefono().equals(telefonoLocal)) {
-            throw new IllegalArgumentException("El pedido no pertenece a este local");
-        }
+        // 2. Validar estado cancelable (máquina de estados)
+        stateMachine.validar(pedido, EstadoPedido.CANCELADO, Actor.BOT);
 
-        // 3. Validar estado cancelable
-        if (pedido.getEstado() != EstadoPedido.PENDIENTE && 
-            pedido.getEstado() != EstadoPedido.EN_PREPARACION) {
-            throw new IllegalStateException(
-                    "Solo se pueden cancelar pedidos en estado PENDIENTE o EN_PREPARACION. Estado actual: " 
-                    + pedido.getEstado());
-        }
-
-        // 4. Validar tiempo de anticipacion.
+        // 3. Validar tiempo de anticipacion.
         // Solo aplica si el local configuro una anticipacion minima positiva: 0 (o
         // null) significa "sin restriccion". Sin este corte la regla es imposible de
         // cumplir para los pedidos inmediatos, que son la mayoria: crearPedido guarda
@@ -430,24 +609,21 @@ public class PedidoService {
             }
         }
 
-        // 5. Restaurar stock
-        log.info("♻️ Restaurando stock de todos los items del pedido");
-        for (PedidoItem item : pedido.getItems()) {
-            stockService.restaurarStock(item.getProducto(), item.getCantidad());
-        }
+        // 4. Restaurar stock
+        restaurarStockDelPedido(pedido);
 
-        // 6. Cambiar estado a CANCELADO
+        // 5. Cambiar estado a CANCELADO
         pedido.setEstado(EstadoPedido.CANCELADO);
-        
+
         // Nota: El motivo de cancelación se podría guardar en un campo de auditoría
         // Por ahora solo se registra en los logs
 
         Pedido pedidoGuardado = pedidoRepository.save(pedido);
 
-        // 7. Notificar via WebSocket
+        // 6. Notificar via WebSocket
         webSocketService.notificarPedidoCancelado(pedidoGuardado);
 
-        log.info("✅ Pedido {} cancelado exitosamente. Motivo: {}", 
+        log.info("✅ Pedido {} cancelado exitosamente. Motivo: {}",
                 pedidoId, dto.getMotivo() != null ? dto.getMotivo() : "No especificado");
 
         return pedidoGuardado;
@@ -488,4 +664,3 @@ public class PedidoService {
                 });
     }
 }
-

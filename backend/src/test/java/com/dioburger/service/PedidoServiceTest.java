@@ -65,6 +65,15 @@ class PedidoServiceTest {
     @Mock
     private LocalService localService;
 
+    @Mock
+    private ExtraRepository extraRepository;
+
+    @Mock
+    private WebhookNotificacionService webhookNotificacionService;
+
+    @org.mockito.Spy
+    private PedidoStateMachine stateMachine = new PedidoStateMachine();
+
     @InjectMocks
     private PedidoService pedidoService;
 
