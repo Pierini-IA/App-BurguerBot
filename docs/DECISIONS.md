@@ -88,3 +88,47 @@ todos esos endpoints daban 500. Un plan vencido también daba 500.
 parámetro `telefonoLocal` (con usuario autenticado vía `TenantGuard`; sin usuario, por
 teléfono). Feature fuera del plan o plan vencido/inactivo → **402**. Los locales demo ya no
 traen fecha de vencimiento fija en el seed (se vencían solas con el calendario).
+
+## ADR-008 — Stock: lock pesimista por ingrediente, nunca negativo
+
+**Contexto.** `StockService` leía el stock, comparaba y escribía sin ningún lock: dos pedidos
+simultáneos sobre la última unidad leían el mismo valor y pasaban los dos (lost update).
+Además `descontarStock(producto, cantidad)` (usado al modificar pedidos) no validaba
+suficiencia y podía dejar stock negativo, y la API aceptaba stock negativo.
+
+**Decisión.**
+- **Lock pesimista** (`PESSIMISTIC_WRITE` → `SELECT ... FOR UPDATE`) sobre los ingredientes
+  a descontar o restaurar: `IngredienteRepository.findAllByIdForUpdate`, ordenado por id para
+  que dos pedidos que comparten ingredientes tomen los locks en el mismo orden (sin deadlock).
+  Se descartó `@Version` + reintento: obliga a una política de reintentos en cada llamador
+  (`PedidoService`, bot), y con pocas filas muy disputadas (el pan lo usa todo el menú) el
+  optimista falla seguido. El lock dura solo la transacción del pedido y no agrega columna.
+- Tras el lock se hace `flush` + `refresh`: la query con lock devuelve la instancia ya cacheada
+  en el contexto de persistencia (con el stock viejo); el refresh la pisa con la fila bloqueada,
+  y el flush previo evita perder cambios propios no escritos (modificar pedido = restaurar y
+  descontar en la misma transacción).
+- Se suma lo que piden todos los items por ingrediente, se **valida todo antes de descontar
+  nada** y si falta algo se lanza `StockInsuficienteException` (400). Ambas variantes de
+  `descontarStock` usan el mismo camino.
+- Stock negativo imposible en tres niveles: `@DecimalMin(0)` en `Ingrediente` (→ 400 en
+  POST/PUT), chequeo explícito en `PUT /ingredientes/{id}/stock` (→ 400) y `CHECK` en la base.
+- Migración **`V12__stock_minimo_ingredientes.sql`**: agrega `ingredientes.stock_minimo`
+  (nullable) y los `CHECK (stock_actual >= 0)` / `(stock_minimo >= 0)`. Normaliza a 0 los
+  stocks negativos que hubiera antes de crear el CHECK.
+- **`StockBajoEvent`** (Spring `ApplicationEventPublisher`) cuando un descuento hace que el
+  stock pase de estar por encima del mínimo a quedar **en o por debajo** de él (solo en el
+  cruce, no en cada pedido). Sin `stockMinimo` no hay evento. Hoy lo escucha
+  `StockBajoLogListener` (`@TransactionalEventListener`, después del commit) que solo loguea;
+  la capa de emails agrega su listener.
+
+**Consecuencias.** Los pedidos que comparten ingredientes se serializan durante el descuento
+(milisegundos; aceptable para el volumen de un local). Probado con hilos reales contra Postgres
+en `StockConcurrenciaIntegrationTest`, que falla si se quita el lock.
+
+**Decisión abierta — producto sin receta.** Un producto sin receta (por ejemplo, una bebida
+comprada) hoy figura **siempre NO disponible** (`verificarDisponibilidad` devuelve `false`,
+`calcularCantidadMaximaDisponible` devuelve 0) y no descuenta stock. No se cambia en L4.
+Opciones a decidir: (a) siempre disponible, (b) stock propio por producto (columna en
+`productos`), (c) modelarla como receta de 1 unidad de un ingrediente "Coca 500ml" (funciona
+hoy sin cambios de código). Existe `TipoProducto` (`SIMPLE` / `CON_RECETA`) que podría usarse
+para distinguir el caso.

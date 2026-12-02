@@ -31,7 +31,7 @@ Postgres real.
 | L1 Auth, roles y tenancy | `security/TenantIsolationTest` (cross-tenant: 403 por teléfono ajeno, 404 por id ajeno, el recurso no cambia; roles COCINA/MOSTRADOR; superadmin; sin exposición de password) · `security/LoginAttemptServiceTest` · `controller/AuthControllerTest` | integración + unitario |
 | L2 Planes y features | `security/PlanGatingTest` (gating sobre controllers reales: 402 por plan o vencimiento, API key del bot) · `aspect/PlanValidationAspectTest` · `integration/PlanValidationIntegrationTest` · `service/PlanServiceTest` | unitario + integración |
 | L3 Menú | `controller/AdminControllerTest` · `service/MenuServiceTest` · `service/CatalogoServiceTest` · `service/PromocionServiceTest` · `mapper/ProductoMapperTest` | unitario (repos mockeados) |
-| L4 Stock | `service/StockServiceTest` | unitario |
+| L4 Stock | `service/StockConcurrenciaIntegrationTest` (sin `@Transactional`, hilos reales contra Postgres: 2 pedidos sobre la última unidad → 1 pasa, 1 falla, stock 0; 10 pedidos con stock 3 → exactamente 3 pasan; restaurar + descontar en la misma transacción; cancelar un pedido restaura el stock) · `controller/IngredienteStockApiTest` (stock o mínimo negativo por API → 400) · `service/StockServiceTest` (validación antes de descontar, suma de items, ingrediente limitante, evento de stock bajo, restauración) | integración + unitario |
 | L5 Pedidos | `service/PedidoServiceTest` · `dto/Pedido*Test` · `mapper/PedidoMapperTest` | unitario |
 | L6 Cocina / tiempo real | `controller/CocinaControllerTest` · `service/WebSocketServiceTest` | unitario |
 | L7 Reservas | `service/ReservaServiceTest` · `mapper/ReservaMapperTest` | unitario |
@@ -53,5 +53,5 @@ Postgres real.
 
 - Sin tests: `ai/` (agente, prompt, tools), parseo de los adapters de Meta con payloads reales,
   endpoints funcionales de `BotController`, `SuperAdminController`, auth del WebSocket.
-- Sin tests de concurrencia de stock (L4) ni de la máquina de estados de pedidos (L5).
+- Sin tests de la máquina de estados de pedidos (L5).
 - Front: sin tests unitarios; los E2E de Playwright no corren en CI todavía.

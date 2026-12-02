@@ -1,20 +1,25 @@
 package com.dioburger.service;
 
+import com.dioburger.event.StockBajoEvent;
 import com.dioburger.exception.StockInsuficienteException;
 import com.dioburger.model.entity.*;
 import com.dioburger.model.enums.UnidadMedida;
 import com.dioburger.repository.IngredienteRepository;
 import com.dioburger.repository.ProductoRepository;
 import com.dioburger.repository.RecetaRepository;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -40,6 +45,12 @@ class StockServiceTest {
 
     @Mock
     private ProductoRepository productoRepository;
+
+    @Mock
+    private EntityManager entityManager;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private StockService stockService;
@@ -186,170 +197,276 @@ class StockServiceTest {
     }
 
     // ==================== TESTS - descontarStock ====================
+    // El descuento bloquea las filas con IngredienteRepository.findAllByIdForUpdate (ADR-008).
+    // Acá el repo es un mock que devuelve las mismas instancias; la concurrencia real se prueba
+    // contra Postgres en StockConcurrenciaIntegrationTest.
+
+    /** El "SELECT ... FOR UPDATE" mockeado devuelve los ingredientes pedidos, ordenados por id. */
+    private void stubLock() {
+        List<Ingrediente> todos = List.of(ingredientePan, ingredienteCarne, ingredienteQueso);
+        when(ingredienteRepository.findAllByIdForUpdate(any())).thenAnswer(inv -> {
+            Collection<Long> ids = inv.getArgument(0);
+            return todos.stream().filter(i -> ids.contains(i.getId())).toList();
+        });
+    }
+
+    private PedidoItem item(int cantidad) {
+        PedidoItem item = new PedidoItem();
+        item.setProducto(producto);
+        item.setCantidad(cantidad);
+        return item;
+    }
 
     @Test
     @DisplayName("descontarStock - Descuenta correctamente el stock de un item")
     void descontarStock_unItem_descontaCorrectamente() {
-        PedidoItem item = new PedidoItem();
-        item.setProducto(producto);
-        item.setCantidad(1);
-
         when(recetaRepository.findByProducto(producto))
                 .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+        stubLock();
 
-        stockService.descontarStock(List.of(item));
+        stockService.descontarStock(List.of(item(1)));
 
-        // Verificar que se descontó el stock: 1 hamburguesa = 2 panes + 1 porción + 2 fetas
-        assertEquals(BigDecimal.valueOf(98), ingredientePan.getStockActual()); // 100 - 2
-        assertEquals(BigDecimal.valueOf(49), ingredienteCarne.getStockActual()); // 50 - 1
-        assertEquals(BigDecimal.valueOf(98), ingredienteQueso.getStockActual()); // 100 - 2
+        // 1 hamburguesa = 2 panes + 1 porción + 2 fetas
+        assertEquals(BigDecimal.valueOf(98), ingredientePan.getStockActual());
+        assertEquals(BigDecimal.valueOf(49), ingredienteCarne.getStockActual());
+        assertEquals(BigDecimal.valueOf(98), ingredienteQueso.getStockActual());
 
-        // Verificar que se guardaron los ingredientes
-        verify(ingredienteRepository, times(3)).save(any(Ingrediente.class));
+        verify(entityManager).flush();
+        verify(entityManager, times(3)).refresh(any(Ingrediente.class));
+        verify(ingredienteRepository).saveAll(any());
     }
 
     @Test
     @DisplayName("descontarStock - Descuenta correctamente con cantidad mayor a 1")
     void descontarStock_cantidadMayor_descontaCorrectamente() {
-        PedidoItem item = new PedidoItem();
-        item.setProducto(producto);
-        item.setCantidad(5); // 5 hamburguesas
-
         when(recetaRepository.findByProducto(producto))
                 .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+        stubLock();
 
-        stockService.descontarStock(List.of(item));
+        stockService.descontarStock(List.of(item(5)));
 
-        // Verificar descuento: 5 hamburguesas = 10 panes + 5 porciones + 10 fetas
         assertEquals(BigDecimal.valueOf(90), ingredientePan.getStockActual()); // 100 - (2*5)
         assertEquals(BigDecimal.valueOf(45), ingredienteCarne.getStockActual()); // 50 - (1*5)
         assertEquals(BigDecimal.valueOf(90), ingredienteQueso.getStockActual()); // 100 - (2*5)
-
-        verify(ingredienteRepository, times(3)).save(any(Ingrediente.class));
     }
 
     @Test
-    @DisplayName("descontarStock - Múltiples items se descuentan correctamente")
+    @DisplayName("descontarStock - Múltiples items se suman y se bloquea una sola vez")
     void descontarStock_multipleItems_descontaCorrectamente() {
-        PedidoItem item1 = new PedidoItem();
-        item1.setProducto(producto);
-        item1.setCantidad(2);
-
-        PedidoItem item2 = new PedidoItem();
-        item2.setProducto(producto);
-        item2.setCantidad(3);
-
         when(recetaRepository.findByProducto(producto))
                 .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+        stubLock();
 
-        stockService.descontarStock(List.of(item1, item2));
+        stockService.descontarStock(List.of(item(2), item(3)));
 
         // Total: 5 hamburguesas (2+3) = 10 panes + 5 porciones + 10 fetas
-        assertEquals(BigDecimal.valueOf(90), ingredientePan.getStockActual()); // 100 - (2*5)
-        assertEquals(BigDecimal.valueOf(45), ingredienteCarne.getStockActual()); // 50 - (1*5)
-        assertEquals(BigDecimal.valueOf(90), ingredienteQueso.getStockActual()); // 100 - (2*5)
+        assertEquals(BigDecimal.valueOf(90), ingredientePan.getStockActual());
+        assertEquals(BigDecimal.valueOf(45), ingredienteCarne.getStockActual());
+        assertEquals(BigDecimal.valueOf(90), ingredienteQueso.getStockActual());
 
-        verify(ingredienteRepository, times(6)).save(any(Ingrediente.class)); // 3 ingredientes x 2 items
+        verify(ingredienteRepository, times(1)).findAllByIdForUpdate(any());
     }
 
     @Test
-    @DisplayName("descontarStock - Stock insuficiente lanza StockInsuficienteException")
+    @DisplayName("descontarStock - Stock insuficiente lanza StockInsuficienteException y no toca nada")
     void descontarStock_stockInsuficiente_lanzaException() {
-        PedidoItem item = new PedidoItem();
-        item.setProducto(producto);
-        item.setCantidad(60); // Requiere 60 porciones de carne, solo hay 50
-
         when(recetaRepository.findByProducto(producto))
                 .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+        stubLock();
 
-        assertThrows(StockInsuficienteException.class, () -> {
-            stockService.descontarStock(List.of(item));
-        });
+        // Requiere 60 porciones de carne, solo hay 50
+        assertThrows(StockInsuficienteException.class,
+                () -> stockService.descontarStock(List.of(item(60))));
 
-        // Verificar que NO se guardó ningún ingrediente (rollback)
-        verify(ingredienteRepository, never()).save(any(Ingrediente.class));
+        assertEquals(BigDecimal.valueOf(100), ingredientePan.getStockActual());
+        assertEquals(BigDecimal.valueOf(50), ingredienteCarne.getStockActual());
+        assertEquals(BigDecimal.valueOf(100), ingredienteQueso.getStockActual());
+        verify(ingredienteRepository, never()).saveAll(any());
     }
 
     @Test
-    @DisplayName("descontarStock - Stock insuficiente en segundo ingrediente lanza excepción")
-    void descontarStock_stockInsuficienteSegundoIngrediente_lanzaException() {
-        // Pan suficiente, carne suficiente, pero queso insuficiente
+    @DisplayName("descontarStock - Falta el último ingrediente: valida todo antes de descontar")
+    void descontarStock_stockInsuficienteUltimoIngrediente_noDescuentaLosAnteriores() {
         ingredienteQueso.setStockActual(BigDecimal.ONE); // Solo 1 feta, requiere 2
-
-        PedidoItem item = new PedidoItem();
-        item.setProducto(producto);
-        item.setCantidad(1);
-
         when(recetaRepository.findByProducto(producto))
                 .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+        stubLock();
 
-        assertThrows(StockInsuficienteException.class, () -> {
-            stockService.descontarStock(List.of(item));
-        });
+        assertThrows(StockInsuficienteException.class,
+                () -> stockService.descontarStock(List.of(item(1))));
 
-        // Nota: El servicio actual SÍ guarda los ingredientes anteriores antes de fallar
-        // Esto es parte del comportamiento transaccional, pero la transacción hace rollback
-        verify(ingredienteRepository, atLeastOnce()).save(any(Ingrediente.class));
+        // Antes se descontaba pan y carne y se confiaba en el rollback; ahora no se toca nada.
+        assertEquals(BigDecimal.valueOf(100), ingredientePan.getStockActual());
+        assertEquals(BigDecimal.valueOf(50), ingredienteCarne.getStockActual());
+        verify(ingredienteRepository, never()).saveAll(any());
+    }
+
+    @Test
+    @DisplayName("descontarStock - Dos items que juntos superan el stock fallan aunque cada uno alcance")
+    void descontarStock_sumaDeItemsSuperaStock_lanzaException() {
+        ingredienteCarne.setStockActual(BigDecimal.valueOf(4));
+        when(recetaRepository.findByProducto(producto))
+                .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+        stubLock();
+
+        assertThrows(StockInsuficienteException.class,
+                () -> stockService.descontarStock(List.of(item(3), item(2))));
+        assertEquals(BigDecimal.valueOf(4), ingredienteCarne.getStockActual());
     }
 
     @Test
     @DisplayName("descontarStock - Stock exacto descuenta hasta cero")
     void descontarStock_stockExacto_descontaHastaCero() {
-        // Stock justo para 1 hamburguesa: 2 panes + 1 porción + 2 fetas
         ingredientePan.setStockActual(BigDecimal.valueOf(2));
         ingredienteCarne.setStockActual(BigDecimal.ONE);
         ingredienteQueso.setStockActual(BigDecimal.valueOf(2));
-
-        PedidoItem item = new PedidoItem();
-        item.setProducto(producto);
-        item.setCantidad(1);
-
         when(recetaRepository.findByProducto(producto))
                 .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+        stubLock();
 
-        stockService.descontarStock(List.of(item));
+        stockService.descontarStock(List.of(item(1)));
 
-        // Verificar que el stock quedó en 0
-        assertEquals(BigDecimal.ZERO, ingredientePan.getStockActual());
-        assertEquals(BigDecimal.ZERO, ingredienteCarne.getStockActual());
-        assertEquals(BigDecimal.ZERO, ingredienteQueso.getStockActual());
-
-        verify(ingredienteRepository, times(3)).save(any(Ingrediente.class));
+        assertEquals(0, BigDecimal.ZERO.compareTo(ingredientePan.getStockActual()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(ingredienteCarne.getStockActual()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(ingredienteQueso.getStockActual()));
     }
 
     @Test
-    @DisplayName("descontarStock - Producto sin recetas no descuenta nada")
+    @DisplayName("descontarStock - Producto sin recetas no descuenta ni bloquea nada")
     void descontarStock_productoSinRecetas_noDescontaNada() {
-        PedidoItem item = new PedidoItem();
-        item.setProducto(producto);
-        item.setCantidad(5);
-
         when(recetaRepository.findByProducto(producto)).thenReturn(List.of());
 
-        stockService.descontarStock(List.of(item));
+        stockService.descontarStock(List.of(item(5)));
 
-        // No debe haber guardado ningún ingrediente
-        verify(ingredienteRepository, never()).save(any(Ingrediente.class));
+        verify(ingredienteRepository, never()).findAllByIdForUpdate(any());
+        verify(ingredienteRepository, never()).saveAll(any());
     }
 
     @Test
     @DisplayName("descontarStock - Cantidad cero no descuenta stock")
     void descontarStock_cantidadCero_noDescontaStock() {
-        PedidoItem item = new PedidoItem();
-        item.setProducto(producto);
-        item.setCantidad(0);
+        stockService.descontarStock(List.of(item(0)));
 
-        when(recetaRepository.findByProducto(producto))
-                .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
-
-        stockService.descontarStock(List.of(item));
-
-        // Stock no debería cambiar
         assertEquals(BigDecimal.valueOf(100), ingredientePan.getStockActual());
         assertEquals(BigDecimal.valueOf(50), ingredienteCarne.getStockActual());
         assertEquals(BigDecimal.valueOf(100), ingredienteQueso.getStockActual());
+        verify(ingredienteRepository, never()).findAllByIdForUpdate(any());
+    }
 
-        verify(ingredienteRepository, times(3)).save(any(Ingrediente.class));
+    @Test
+    @DisplayName("descontarStock - Cantidad negativa → IllegalArgumentException")
+    void descontarStock_cantidadNegativa_lanzaIllegalArgument() {
+        assertThrows(IllegalArgumentException.class,
+                () -> stockService.descontarStock(producto, -1));
+    }
+
+    @Test
+    @DisplayName("descontarStock(producto, cantidad) - valida suficiencia antes de descontar")
+    void descontarStockProducto_stockInsuficiente_lanzaExceptionSinDescontar() {
+        ingredienteCarne.setStockActual(BigDecimal.valueOf(2));
+        when(recetaRepository.findByProducto(producto))
+                .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+        stubLock();
+
+        assertThrows(StockInsuficienteException.class,
+                () -> stockService.descontarStock(producto, 3));
+
+        // Antes esta variante no validaba y dejaba el stock en -1.
+        assertEquals(BigDecimal.valueOf(2), ingredienteCarne.getStockActual());
+        assertEquals(BigDecimal.valueOf(100), ingredientePan.getStockActual());
+    }
+
+    // ==================== TESTS - evento de stock bajo ====================
+
+    @Test
+    @DisplayName("StockBajoEvent - se publica al cruzar el mínimo")
+    void descontarStock_cruzaMinimo_publicaEvento() {
+        ingredienteCarne.setStockMinimo(BigDecimal.valueOf(48));
+        when(recetaRepository.findByProducto(producto)).thenReturn(List.of(recetaCarne));
+        stubLock();
+
+        stockService.descontarStock(producto, 2); // 50 -> 48
+
+        ArgumentCaptor<StockBajoEvent> captor = ArgumentCaptor.forClass(StockBajoEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        StockBajoEvent evento = captor.getValue();
+        assertEquals(2L, evento.ingredienteId());
+        assertEquals("Carne", evento.nombreIngrediente());
+        assertEquals(0, BigDecimal.valueOf(48).compareTo(evento.stockActual()));
+        assertEquals(0, BigDecimal.valueOf(48).compareTo(evento.stockMinimo()));
+    }
+
+    @Test
+    @DisplayName("StockBajoEvent - no se repite si el ingrediente ya estaba bajo")
+    void descontarStock_yaEstabaBajo_noRepiteEvento() {
+        ingredienteCarne.setStockActual(BigDecimal.valueOf(5));
+        ingredienteCarne.setStockMinimo(BigDecimal.valueOf(10));
+        when(recetaRepository.findByProducto(producto)).thenReturn(List.of(recetaCarne));
+        stubLock();
+
+        stockService.descontarStock(producto, 1);
+
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    @DisplayName("StockBajoEvent - sin mínimo configurado no se publica")
+    void descontarStock_sinMinimo_noPublica() {
+        when(recetaRepository.findByProducto(producto)).thenReturn(List.of(recetaCarne));
+        stubLock();
+
+        stockService.descontarStock(producto, 50); // queda en 0
+
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    // ==================== TESTS - restaurarStock ====================
+
+    @Test
+    @DisplayName("restaurarStock - suma lo que consume la receta y bloquea las filas")
+    void restaurarStock_sumaStock() {
+        when(recetaRepository.findByProducto(producto))
+                .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+        stubLock();
+
+        stockService.restaurarStock(producto, 3);
+
+        assertEquals(BigDecimal.valueOf(106), ingredientePan.getStockActual());
+        assertEquals(BigDecimal.valueOf(53), ingredienteCarne.getStockActual());
+        assertEquals(BigDecimal.valueOf(106), ingredienteQueso.getStockActual());
+        verify(ingredienteRepository).findAllByIdForUpdate(any());
+    }
+
+    // ==================== TESTS - ingrediente limitante ====================
+
+    @Test
+    @DisplayName("calcularCantidadMaximaDisponible - manda el ingrediente más limitante")
+    void calcularCantidadMaxima_ingredienteLimitante() {
+        ingredientePan.setStockActual(BigDecimal.valueOf(9));   // 9 / 2 = 4
+        ingredienteCarne.setStockActual(BigDecimal.valueOf(7)); // 7 / 1 = 7
+        ingredienteQueso.setStockActual(BigDecimal.valueOf(20)); // 20 / 2 = 10
+        when(recetaRepository.findByProducto(producto))
+                .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+
+        assertEquals(4, stockService.calcularCantidadMaximaDisponible(producto));
+    }
+
+    @Test
+    @DisplayName("calcularCantidadMaximaDisponible - redondea hacia abajo con decimales")
+    void calcularCantidadMaxima_decimales_redondeaAbajo() {
+        ingredienteCarne.setStockActual(new BigDecimal("3.70"));
+        recetaCarne.setCantidadRequerida(new BigDecimal("1.25")); // 2.96 → 2
+        when(recetaRepository.findByProducto(producto)).thenReturn(List.of(recetaCarne));
+
+        assertEquals(2, stockService.calcularCantidadMaximaDisponible(producto));
+    }
+
+    @Test
+    @DisplayName("calcularCantidadMaximaDisponible - sin receta da 0")
+    void calcularCantidadMaxima_sinReceta_cero() {
+        when(recetaRepository.findByProducto(producto)).thenReturn(List.of());
+
+        assertEquals(0, stockService.calcularCantidadMaximaDisponible(producto));
     }
 
     // ==================== TESTS - Edge Cases ====================
@@ -368,43 +485,31 @@ class StockServiceTest {
     @Test
     @DisplayName("descontarStock - Descuento con decimales funciona correctamente")
     void descontarStock_conDecimales_funciona() {
-        // Ingrediente con stock decimal
         ingredienteCarne.setStockActual(BigDecimal.valueOf(50.50));
         recetaCarne.setCantidadRequerida(BigDecimal.valueOf(1.25));
-
-        PedidoItem item = new PedidoItem();
-        item.setProducto(producto);
-        item.setCantidad(2); // 2 hamburguesas = 2.50 porciones
-
         when(recetaRepository.findByProducto(producto))
                 .thenReturn(List.of(recetaCarne));
+        stubLock();
 
-        stockService.descontarStock(List.of(item));
+        stockService.descontarStock(List.of(item(2))); // 2.50 porciones
 
-        // 50.50 - (1.25 * 2) = 50.50 - 2.50 = 48.00
+        // 50.50 - (1.25 * 2) = 48.00
         assertEquals(0, BigDecimal.valueOf(48.00).compareTo(ingredienteCarne.getStockActual()));
-
-        verify(ingredienteRepository, times(1)).save(ingredienteCarne);
     }
 
     @Test
     @DisplayName("descontarStock - Exception contiene información detallada")
     void descontarStock_exception_contieneDetalles() {
         ingredienteQueso.setStockActual(BigDecimal.ONE); // Solo 1 feta
-
-        PedidoItem item = new PedidoItem();
-        item.setProducto(producto);
-        item.setCantidad(1);
-
         when(recetaRepository.findByProducto(producto))
                 .thenReturn(List.of(recetaPan, recetaCarne, recetaQueso));
+        stubLock();
 
         StockInsuficienteException exception = assertThrows(
                 StockInsuficienteException.class,
-                () -> stockService.descontarStock(List.of(item))
+                () -> stockService.descontarStock(List.of(item(1)))
         );
 
-        // Verificar que el mensaje contiene información útil
         assertTrue(exception.getMessage().contains("Queso"));
         assertTrue(exception.getMessage().contains("2")); // Cantidad requerida
         assertTrue(exception.getMessage().contains("1")); // Stock disponible
