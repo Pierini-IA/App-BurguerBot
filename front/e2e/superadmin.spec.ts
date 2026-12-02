@@ -1,16 +1,6 @@
-import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { test, expect } from "@playwright/test";
+import { auditar } from "./axe";
 import { CUENTAS, login, uniq, vigilarConsola, assertSinErrores } from "./helpers";
-
-const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
-
-async function auditar(page: Page) {
-  const resultado = await new AxeBuilder({ page }).withTags(WCAG_AA).analyze();
-  const resumen = resultado.violations.map(
-    (v) => `${v.id} (${v.impact}): ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`
-  );
-  expect(resumen, `violaciones de axe:\n${resumen.join("\n")}`).toEqual([]);
-}
 
 test.describe("SuperAdmin", () => {
   test.beforeEach(async ({ page }) => {

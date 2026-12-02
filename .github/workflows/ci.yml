@@ -52,3 +52,41 @@ jobs:
       - run: npm run build
         env:
           NEXT_PUBLIC_API_URL: http://localhost:8080
+
+  e2e:
+    name: Frontend E2E (Playwright + axe, API simulada)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: front
+    env:
+      CI: "true"
+      # El front apunta a :8080 pero ahí no corre nada: los specs del proyecto `sin-backend`
+      # interceptan esas llamadas en el navegador (ver front/e2e/api-simulada.ts).
+      NEXT_PUBLIC_API_URL: http://localhost:8080/api
+      NEXT_PUBLIC_WS_URL: http://localhost:8080
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+      - run: npm ci
+      - name: Navegadores de Playwright
+        run: npx playwright install --with-deps chromium
+      # Next fija las NEXT_PUBLIC_* al compilar; playwright.config.ts levanta `next start` en CI.
+      - name: Build del front
+        run: npm run build
+      - name: E2E sin backend (a11y de todas las rutas, dashboard/pedidos, proxy y reglas)
+        run: npx playwright test --project=sin-backend
+      - name: Reporte de Playwright
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            front/playwright-report/
+            front/test-results/
+          retention-days: 14

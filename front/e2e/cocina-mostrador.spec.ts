@@ -1,16 +1,15 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { auditar } from "./axe";
 import { API, CUENTAS, login, seedPedido, tokenApi, vigilarConsola, assertSinErrores } from "./helpers";
 
 /** Espía de `window.print` que instala el test para capturar la comanda impresa. */
 type PrintSpy = { __print: { calls: number; comanda: string } };
 
-/** Usuario MOSTRADOR del local Recoleta (el seed no trae uno): se crea por API si falta. */
-const MOSTRADOR_RECOLETA = {
-  username: "mostrador_recoleta_e2e",
-  password: "Mostrador123!",
-  tel: CUENTAS.cocinaRecoleta.tel,
-};
+/**
+ * Usuario MOSTRADOR del local Recoleta. Viene en el seed; si la base es anterior al seed que
+ * lo agregó, se crea por API (un 400 = ya existe).
+ */
+const MOSTRADOR_RECOLETA = CUENTAS.mostradorRecoleta;
 
 async function asegurarMostrador(request: APIRequestContext) {
   const token = await tokenApi(request, CUENTAS.superadmin);
@@ -228,16 +227,6 @@ test.describe("Mostrador", () => {
     await expect(card.getByRole("button")).toHaveCount(0);
   });
 });
-
-const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
-
-async function auditar(page: Page) {
-  const resultado = await new AxeBuilder({ page }).withTags(WCAG_AA).analyze();
-  const resumen = resultado.violations.map(
-    (v) => `${v.id} (${v.impact}): ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`
-  );
-  expect(resumen, `violaciones de axe:\n${resumen.join("\n")}`).toEqual([]);
-}
 
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(`Accesibilidad AA de cocina y mostrador — modo ${colorScheme === "light" ? "claro" : "oscuro"}`, () => {
