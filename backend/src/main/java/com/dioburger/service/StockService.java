@@ -49,11 +49,19 @@ public class StockService {
     }
 
     /**
+     * Unidades que se informan como disponibles de un producto simple (sin receta) prendido: no
+     * tiene tope de stock, pero el menú y el bot esperan un número (ADR-015).
+     */
+    public static final int CANTIDAD_PRODUCTO_SIMPLE = 99;
+
+    /**
      * Verifica si hay stock suficiente para preparar un producto.
      * Itera sobre todas las recetas del producto y verifica que cada
      * ingrediente tenga stock >= cantidadRequerida.
      *
-     * <p>Un producto sin receta figura como NO disponible (decisión abierta, ver ADR-008).
+     * <p><b>Producto simple (sin receta, ADR-015):</b> está disponible siempre que su
+     * interruptor de disponibilidad esté prendido ({@code estaAgotado = false}); no depende ni
+     * descuenta stock. Por eso recalcular la disponibilidad no le pisa el interruptor.
      *
      * @param producto Producto a verificar
      * @return true si hay stock suficiente, false si algún ingrediente está agotado
@@ -62,8 +70,7 @@ public class StockService {
         List<Receta> recetas = recetaRepository.findByProducto(producto);
 
         if (recetas.isEmpty()) {
-            log.warn("El producto {} no tiene recetas asociadas", producto.getNombre());
-            return false;
+            return simpleDisponible(producto);
         }
 
         for (Receta receta : recetas) {
@@ -187,8 +194,8 @@ public class StockService {
         List<Receta> recetas = recetaRepository.findByProducto(producto);
 
         if (recetas.isEmpty()) {
-            log.warn("El producto {} no tiene recetas asociadas", producto.getNombre());
-            return false;
+            // Producto simple: sin tope de stock, solo el interruptor (ADR-015)
+            return simpleDisponible(producto);
         }
 
         for (Receta receta : recetas) {
@@ -237,8 +244,8 @@ public class StockService {
         List<Receta> recetas = recetaRepository.findByProducto(producto);
 
         if (recetas.isEmpty()) {
-            log.warn("El producto {} no tiene recetas asociadas", producto.getNombre());
-            return 0;
+            // Producto simple: sin tope de stock (ADR-015); 0 solo si está apagado
+            return simpleDisponible(producto) ? CANTIDAD_PRODUCTO_SIMPLE : 0;
         }
 
         int cantidadMaxima = Integer.MAX_VALUE;
@@ -265,6 +272,14 @@ public class StockService {
     }
 
     // ==================== internos ====================
+
+    /**
+     * Disponibilidad de un producto simple (sin receta): su interruptor. {@code estaAgotado}
+     * null cuenta como prendido (default de la entidad).
+     */
+    private boolean simpleDisponible(Producto producto) {
+        return !Boolean.TRUE.equals(producto.getEstaAgotado());
+    }
 
     /**
      * Núcleo del descuento: bloquea, valida todo y recién después descuenta.

@@ -209,11 +209,11 @@ class CocinaControllerTest {
         when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedido));
         when(pedidoRepository.save(any(Pedido.class))).thenReturn(pedido);
 
-        // PENDIENTE → CONFIRMADO no existe en la máquina de estados → 409
+        // CONFIRMADO salió del flujo (ADR-015): no es destino de nadie → 409
         mockMvc.perform(patch("/api/cocina/pedidos/1/estado")
                         .param("nuevoEstado", "CONFIRMADO"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("PENDIENTE a CONFIRMADO")));
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("CONFIRMADO ya no se usa")));
 
         // PENDIENTE → EN_PREPARACION → LISTO: permitido a COCINA
         mockMvc.perform(patch("/api/cocina/pedidos/1/estado")

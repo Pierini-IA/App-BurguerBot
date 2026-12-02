@@ -92,6 +92,8 @@ public class PrinterService {
         ticket.put("estado", pedido.getEstado().name());
         ticket.put("modalidad", pedido.getModalidad().name());
         ticket.put("total", pedido.getTotal());
+        // Línea "Envío" del ticket (ADR-015); 0 en RETIRAR o sin costo configurado
+        ticket.put("costoEnvio", pedido.getCostoEnvio() != null ? pedido.getCostoEnvio() : java.math.BigDecimal.ZERO);
         ticket.put("horaPedido", pedido.getHoraPedido().toString());
 
         // Información del cliente

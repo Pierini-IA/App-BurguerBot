@@ -77,9 +77,11 @@ public class OpenApiConfig {
                                 
                                 ## Estados de Pedido
                                 
-                                PENDIENTE → CONFIRMADO → EN_PREPARACION → LISTO → EN_CAMINO → ENTREGADO
-                                
-                                También puede ser CANCELADO en cualquier momento (con restricciones).
+                                PENDIENTE → EN_PREPARACION → LISTO → (EN_CAMINO, solo DELIVERY) → ENTREGADO
+
+                                CANCELADO desde PENDIENTE o EN_PREPARACION (devuelve stock) y, solo ADMIN,
+                                desde LISTO (sin devolver stock). CONFIRMADO queda solo para datos viejos
+                                (ADR-007 / ADR-015).
                                 """)
                         .contact(new Contact()
                                 .name("Dio Burger Team")

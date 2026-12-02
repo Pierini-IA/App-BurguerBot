@@ -88,10 +88,19 @@ public class Pedido {
     private OrigenPedido origenPedido;
 
     /**
-     * Monto total del pedido.
+     * Monto total del pedido: ítems (precio cobrado + extras) + {@link #costoEnvio}.
      */
     @Column(precision = 10, scale = 2)
     private BigDecimal total;
+
+    /**
+     * Costo de envío sumado al total (ADR-015). Solo DELIVERY: sale del {@code costoEnvio} de la
+     * personalización del bot del local al crear el pedido; 0 = sin costo. Se guarda acá para que
+     * tickets y reportes no dependan de la configuración actual.
+     */
+    @Column(name = "costo_envio", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal costoEnvio = BigDecimal.ZERO;
 
     /**
      * Dirección de envío (solo si modalidad es DELIVERY).

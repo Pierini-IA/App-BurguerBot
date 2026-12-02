@@ -74,6 +74,14 @@ class PedidoServiceTest {
     @org.mockito.Spy
     private PedidoStateMachine stateMachine = new PedidoStateMachine();
 
+    // Real: sin promo configurada cobra el precio del producto (ADR-015)
+    @org.mockito.Spy
+    private PromocionService promocionService = new PromocionService();
+
+    // Sin stub devuelve null → sin costo de envío
+    @Mock
+    private com.dioburger.ai.personalizacion.PersonalizacionBotService personalizacionBotService;
+
     @InjectMocks
     private PedidoService pedidoService;
 
@@ -150,7 +158,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(any(Producto.class))).thenReturn(true);
         
@@ -176,7 +184,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(any(Producto.class))).thenReturn(true);
 
@@ -200,7 +208,7 @@ class PedidoServiceTest {
         
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(any(Producto.class))).thenReturn(true);
 
@@ -248,7 +256,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId("REQ-12345")).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(any(Producto.class))).thenReturn(true);
 
@@ -295,7 +303,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(1L)).thenReturn(Optional.empty());
 
         // When & Then
@@ -325,7 +333,7 @@ class PedidoServiceTest {
 
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(1L)).thenReturn(Optional.of(productoOtroLocal));
 
         // When & Then
@@ -347,7 +355,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(producto)).thenReturn(false);
 
@@ -366,7 +374,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(producto)).thenReturn(true);
 
@@ -392,7 +400,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(any(Producto.class))).thenReturn(true);
 
@@ -421,7 +429,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(any(Producto.class))).thenReturn(true);
 
@@ -442,7 +450,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(any(Producto.class))).thenReturn(true);
 
@@ -463,7 +471,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(any(Producto.class))).thenReturn(true);
 
@@ -493,7 +501,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono("549123456789")).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), eq("549123456789"))).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(any(Producto.class))).thenReturn(true);
 
@@ -504,7 +512,7 @@ class PedidoServiceTest {
         pedidoService.crearPedido(pedidoDTO, "549349366512");
 
         // Then
-        verify(clienteRepository, times(1)).findByTelefono("549123456789");
+        verify(clienteRepository, times(1)).findByLocalAndTelefono(any(), eq("549123456789"));
         verify(clienteRepository, never()).save(any(Cliente.class));
     }
 
@@ -514,7 +522,7 @@ class PedidoServiceTest {
         // Given
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
         when(localService.buscarPorTelefono(anyString())).thenReturn(local);
-        when(clienteRepository.findByTelefono("549123456789")).thenReturn(Optional.empty());
+        when(clienteRepository.findByLocalAndTelefono(any(), eq("549123456789"))).thenReturn(Optional.empty());
         when(clienteRepository.save(any(Cliente.class))).thenReturn(cliente);
         when(productoRepository.findById(anyLong())).thenReturn(Optional.of(producto));
         when(stockService.verificarDisponibilidad(any(Producto.class))).thenReturn(true);
@@ -526,7 +534,7 @@ class PedidoServiceTest {
         pedidoService.crearPedido(pedidoDTO, "549349366512");
 
         // Then
-        verify(clienteRepository, times(1)).findByTelefono("549123456789");
+        verify(clienteRepository, times(1)).findByLocalAndTelefono(any(), eq("549123456789"));
         verify(clienteRepository, times(1)).save(any(Cliente.class));
     }
 }

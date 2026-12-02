@@ -52,7 +52,10 @@ class PedidoEstadosIntegrationTest {
     static final String TEL_PALERMO = "+5491187654321";
     static final String MOSTRADOR = "mostrador_palermo_l5";
 
-    /** Especificación de ADR-007 escrita a mano: transición → usuarios que pueden ejecutarla. */
+    /**
+     * Especificación de ADR-007 (con los cambios de ADR-015) escrita a mano: transición →
+     * usuarios que pueden ejecutarla. CONFIRMADO no es destino de nada.
+     */
     static final Map<String, Set<String>> ESPERADO = Map.of(
             "PENDIENTE>EN_PREPARACION", Set.of("superadmin", "admin_palermo", "cocina_palermo"),
             "CONFIRMADO>EN_PREPARACION", Set.of("superadmin", "admin_palermo", "cocina_palermo"),
@@ -62,7 +65,8 @@ class PedidoEstadosIntegrationTest {
             "EN_CAMINO>ENTREGADO", Set.of("superadmin", "admin_palermo", MOSTRADOR),
             "PENDIENTE>CANCELADO", Set.of("superadmin", "admin_palermo"),
             "CONFIRMADO>CANCELADO", Set.of("superadmin", "admin_palermo"),
-            "EN_PREPARACION>CANCELADO", Set.of("superadmin", "admin_palermo")
+            "EN_PREPARACION>CANCELADO", Set.of("superadmin", "admin_palermo"),
+            "LISTO>CANCELADO", Set.of("superadmin", "admin_palermo")
     );
 
     @Autowired MockMvc mvc;
@@ -92,7 +96,7 @@ class PedidoEstadosIntegrationTest {
                     .username(MOSTRADOR).password(passwordEncoder.encode("x"))
                     .rol(Rol.ROLE_MOSTRADOR).local(palermo).build());
         }
-        cliente = clienteRepository.save(Cliente.builder()
+        cliente = clienteRepository.save(Cliente.builder().local(palermo)
                 .nombre("Cliente L5").telefono("+54911" + System.nanoTime() % 100_000_000).build());
     }
 
@@ -200,6 +204,65 @@ class PedidoEstadosIntegrationTest {
                 .isEqualByComparingTo(antes.add(receta.getCantidadRequerida().multiply(BigDecimal.valueOf(3))));
         assertThat(pedidoRepository.findById(pedido.getId()).orElseThrow().getEstado())
                 .isEqualTo(EstadoPedido.CANCELADO);
+    }
+
+    @Test
+    @DisplayName("ADR-015: ADMIN cancela un LISTO → 200, CANCELADO y el stock NO vuelve")
+    void adminCancelaListoSinDevolverStock() throws Exception {
+        Producto producto = productoConReceta();
+        Receta receta = primeraReceta(producto);
+        BigDecimal antes = stock(receta.getIngrediente());
+        Pedido pedido = pedidoConItem(EstadoPedido.LISTO, producto, 2);
+
+        mvc.perform(patch("/api/cocina/pedidos/" + pedido.getId() + "/estado")
+                        .param("nuevoEstado", "CANCELADO")
+                        .header("Authorization", bearer("admin_palermo")))
+                .andExpect(status().isOk());
+
+        em.flush();
+        em.clear();
+        assertThat(stock(receta.getIngrediente())).isEqualByComparingTo(antes);
+        assertThat(pedidoRepository.findById(pedido.getId()).orElseThrow().getEstado())
+                .isEqualTo(EstadoPedido.CANCELADO);
+    }
+
+    @Test
+    @DisplayName("ADR-015: COCINA no cancela un LISTO → 403 y el pedido sigue LISTO")
+    void cocinaNoCancelaListo() throws Exception {
+        Pedido pedido = pedido(EstadoPedido.LISTO, Modalidad.RETIRAR);
+
+        mvc.perform(patch("/api/cocina/pedidos/" + pedido.getId() + "/estado")
+                        .param("nuevoEstado", "CANCELADO")
+                        .header("Authorization", bearer("cocina_palermo")))
+                .andExpect(status().isForbidden());
+
+        em.flush();
+        em.clear();
+        assertThat(pedidoRepository.findById(pedido.getId()).orElseThrow().getEstado())
+                .isEqualTo(EstadoPedido.LISTO);
+    }
+
+    @Test
+    @DisplayName("ADR-015: pedir CONFIRMADO → 409 incluso para ADMIN; un CONFIRMADO viejo pasa a EN_PREPARACION")
+    void confirmadoFueraDelFlujo() throws Exception {
+        Pedido pendiente = pedido(EstadoPedido.PENDIENTE, Modalidad.RETIRAR);
+        mvc.perform(patch("/api/cocina/pedidos/" + pendiente.getId() + "/estado")
+                        .param("nuevoEstado", "CONFIRMADO")
+                        .header("Authorization", bearer("admin_palermo")))
+                .andExpect(status().isConflict());
+
+        Pedido viejo = pedido(EstadoPedido.CONFIRMADO, Modalidad.RETIRAR);
+        mvc.perform(patch("/api/cocina/pedidos/" + viejo.getId() + "/estado")
+                        .param("nuevoEstado", "EN_PREPARACION")
+                        .header("Authorization", bearer("cocina_palermo")))
+                .andExpect(status().isOk());
+
+        em.flush();
+        em.clear();
+        assertThat(pedidoRepository.findById(pendiente.getId()).orElseThrow().getEstado())
+                .isEqualTo(EstadoPedido.PENDIENTE);
+        assertThat(pedidoRepository.findById(viejo.getId()).orElseThrow().getEstado())
+                .isEqualTo(EstadoPedido.EN_PREPARACION);
     }
 
     @Test

@@ -13,11 +13,24 @@ export interface TransicionAdmin {
   label: string;
   /** Las destructivas (cancelar) piden confirmación. */
   destructiva?: boolean;
+  /** Si al hacerla se devuelve el stock de los ingredientes (cancelar un LISTO no lo devuelve). */
+  devuelveStock?: boolean;
 }
 
-const CANCELAR: TransicionAdmin = { hacia: EstadoPedido.CANCELADO, label: "Cancelar pedido", destructiva: true };
+const CANCELAR: TransicionAdmin = {
+  hacia: EstadoPedido.CANCELADO,
+  label: "Cancelar pedido",
+  destructiva: true,
+  devuelveStock: true,
+};
 
-/** Aristas del grafo de ADR-007 disponibles para ADMIN según el estado y la modalidad del pedido. */
+/** Cancelar un pedido LISTO (cliente que no retira): la comida ya se hizo, el stock no vuelve (ADR-015). */
+const CANCELAR_LISTO: TransicionAdmin = { ...CANCELAR, devuelveStock: false };
+
+/**
+ * Aristas del grafo de ADR-007/ADR-015 disponibles para ADMIN según el estado y la modalidad.
+ * CONFIRMADO ya no es destino de nada; un pedido viejo en CONFIRMADO sigue como uno PENDIENTE.
+ */
 export function transicionesAdmin(pedido: Pick<Pedido, "estado" | "modalidad">): TransicionAdmin[] {
   switch (pedido.estado) {
     case EstadoPedido.PENDIENTE:
@@ -30,8 +43,9 @@ export function transicionesAdmin(pedido: Pick<Pedido, "estado" | "modalidad">):
         ? [
             { hacia: EstadoPedido.EN_CAMINO, label: "Marcar en camino" },
             { hacia: EstadoPedido.ENTREGADO, label: "Marcar entregado" },
+            CANCELAR_LISTO,
           ]
-        : [{ hacia: EstadoPedido.ENTREGADO, label: "Marcar entregado" }];
+        : [{ hacia: EstadoPedido.ENTREGADO, label: "Marcar entregado" }, CANCELAR_LISTO];
     case EstadoPedido.EN_CAMINO:
       return [{ hacia: EstadoPedido.ENTREGADO, label: "Marcar entregado" }];
     default:

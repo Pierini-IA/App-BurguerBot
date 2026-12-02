@@ -147,10 +147,11 @@ public class ReservaService {
                     String.format("No hay mesas libres para %d personas en ese horario", dto.getNumeroPersonas()));
         }
 
-        // 7. Cliente
-        Cliente cliente = clienteRepository.findByTelefono(dto.getCliente().getTelefono())
+        // 7. Cliente (único por local + teléfono, ADR-015)
+        Cliente cliente = clienteRepository.findByLocalAndTelefono(local, dto.getCliente().getTelefono())
                 .orElseGet(() -> {
                     Cliente nuevo = new Cliente();
+                    nuevo.setLocal(local);
                     nuevo.setNombre(dto.getCliente().getNombre());
                     nuevo.setTelefono(dto.getCliente().getTelefono());
                     return clienteRepository.save(nuevo);

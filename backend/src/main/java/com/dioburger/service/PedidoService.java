@@ -1,5 +1,7 @@
 package com.dioburger.service;
 
+import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
+import com.dioburger.ai.personalizacion.PersonalizacionBotService;
 import com.dioburger.exception.EstadoPedidoInvalidoException;
 import com.dioburger.exception.HorarioNoDisponibleException;
 import com.dioburger.exception.NotFoundException;
@@ -51,6 +53,8 @@ public class PedidoService {
     private final WebhookNotificacionService webhookNotificacionService;
     private final LocalService localService;
     private final PedidoStateMachine stateMachine;
+    private final PromocionService promocionService;
+    private final PersonalizacionBotService personalizacionBotService;
 
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -106,8 +110,8 @@ public class PedidoService {
         // 3. Validar modalidad permitida
         validarModalidad(dto.getModalidad(), local.getConfiguracion());
 
-        // 4. Obtener o crear cliente
-        Cliente cliente = obtenerOCrearCliente(dto.getCliente());
+        // 4. Obtener o crear cliente (único por local + teléfono, ADR-015)
+        Cliente cliente = obtenerOCrearCliente(dto.getCliente(), local);
 
         // 5. Validar horario si se especificó
         if (dto.getHoraPedido() != null && !dto.getHoraPedido().isBlank()) {
@@ -121,7 +125,7 @@ public class PedidoService {
         for (var itemDTO : dto.getItems()) {
             Producto producto = buscarProductoDelLocal(itemDTO.getProductoId(), local);
 
-            // Verificar disponibilidad de stock
+            // Verificar disponibilidad (con receta: stock; simple: su interruptor, ADR-015)
             if (!stockService.verificarDisponibilidad(producto)) {
                 throw new StockInsuficienteException(
                         "El producto " + producto.getNombre() + " no tiene stock suficiente");
@@ -132,15 +136,21 @@ public class PedidoService {
             total = total.add(item.calcularSubtotal());
         }
 
+        // 6b. Envío: los DELIVERY suman el costo de envío del local (ADR-015)
+        Modalidad modalidad = Modalidad.valueOf(dto.getModalidad().toUpperCase());
+        BigDecimal costoEnvio = calcularCostoEnvio(modalidad, local);
+        total = total.add(costoEnvio);
+
         // 7. Crear el pedido
         Pedido pedido = Pedido.builder()
                 .local(local)
                 .cliente(cliente)
-                .modalidad(Modalidad.valueOf(dto.getModalidad().toUpperCase()))
+                .modalidad(modalidad)
                 .estado(EstadoPedido.PENDIENTE)
                 .medioPago(MedioPago.valueOf(dto.getMedioPago().toUpperCase()))
                 .estadoPago(EstadoPago.PENDIENTE)
                 .origenPedido(origen)
+                .costoEnvio(costoEnvio)
                 .total(total)
                 .direccionEnvio(dto.getDireccionEnvio())
                 .horaPedido(LocalDateTime.now())
@@ -210,7 +220,8 @@ public class PedidoService {
      * Es el único camino para mover un pedido desde el panel (cocina, mostrador, admin).
      *
      * <ul>
-     *   <li>Si el nuevo estado es CANCELADO, restaura el stock de los items.</li>
+     *   <li>Si el nuevo estado es CANCELADO, restaura el stock de los items (salvo que el
+     *       pedido estuviera LISTO: ADMIN/SUPERADMIN pueden cancelarlo pero el stock no vuelve).</li>
      *   <li>LISTO en un pedido RETIRAR avisa al cliente; EN_CAMINO avisa al cliente.</li>
      * </ul>
      *
@@ -233,7 +244,8 @@ public class PedidoService {
         EstadoPedido estadoAnterior = pedido.getEstado();
         stateMachine.validar(pedido, nuevoEstado, actor);
 
-        if (nuevoEstado == EstadoPedido.CANCELADO) {
+        // Cancelar devuelve el stock, salvo desde LISTO: la comida ya se hizo (ADR-015).
+        if (nuevoEstado == EstadoPedido.CANCELADO && PedidoStateMachine.cancelarRestauraStock(estadoAnterior)) {
             restaurarStockDelPedido(pedido);
         }
         pedido.setEstado(nuevoEstado);
@@ -364,6 +376,8 @@ public class PedidoService {
         PedidoItem item = PedidoItem.builder()
                 .producto(producto)
                 .cantidad(itemDTO.getCantidad())
+                // Precio de promo si está vigente ahora (hora argentina), congelado en el item.
+                .precioProducto(promocionService.precioDeVenta(producto))
                 .observaciones(itemDTO.getObservaciones())
                 .build();
 
@@ -405,6 +419,22 @@ public class PedidoService {
             item.agregarExtra(extra);
         }
         return item;
+    }
+
+    /**
+     * Costo de envío que se suma al pedido (ADR-015): para DELIVERY, el {@code costoEnvio} de la
+     * personalización del bot del local (ADR-010); {@code null} o 0 = sin costo. RETIRAR no paga
+     * envío.
+     */
+    private BigDecimal calcularCostoEnvio(Modalidad modalidad, Local local) {
+        if (modalidad != Modalidad.DELIVERY) {
+            return BigDecimal.ZERO;
+        }
+        PersonalizacionBotDTO personalizacion = personalizacionBotService.obtener(local);
+        BigDecimal costo = personalizacion != null && personalizacion.getNegocio() != null
+                ? personalizacion.getNegocio().getCostoEnvio()
+                : null;
+        return costo != null && costo.signum() > 0 ? costo : BigDecimal.ZERO;
     }
 
     /**
@@ -512,7 +542,10 @@ public class PedidoService {
             stockService.descontarStock(item.getProducto(), item.getCantidad());
         }
 
-        // 6. Actualizar pedido
+        // 6. Actualizar pedido. El envío no cambia al modificar (la modalidad es la misma):
+        //    se conserva el que se cobró al crear el pedido.
+        BigDecimal costoEnvio = pedido.getCostoEnvio() != null ? pedido.getCostoEnvio() : BigDecimal.ZERO;
+        nuevoTotal = nuevoTotal.add(costoEnvio);
         pedido.getItems().clear();
         pedido.getItems().addAll(nuevosItems);
         pedido.setTotal(nuevoTotal);
@@ -645,15 +678,19 @@ public class PedidoService {
     }
 
     /**
-     * Obtiene un cliente existente o crea uno nuevo.
+     * Obtiene el cliente del local con ese teléfono o lo crea. El cliente es único por
+     * (local, teléfono) (ADR-015): el mismo teléfono en otro local es otro cliente, así un local
+     * nunca ve ni pisa el nombre que cargó otro.
      *
      * @param clienteDTO Datos del cliente
+     * @param local      Local del pedido
      * @return Cliente existente o recién creado
      */
-    private Cliente obtenerOCrearCliente(com.dioburger.model.dto.ClienteDTO clienteDTO) {
-        return clienteRepository.findByTelefono(clienteDTO.getTelefono())
+    private Cliente obtenerOCrearCliente(com.dioburger.model.dto.ClienteDTO clienteDTO, Local local) {
+        return clienteRepository.findByLocalAndTelefono(local, clienteDTO.getTelefono())
                 .orElseGet(() -> {
                     Cliente nuevoCliente = Cliente.builder()
+                            .local(local)
                             .nombre(clienteDTO.getNombre())
                             .telefono(clienteDTO.getTelefono())
                             .build();

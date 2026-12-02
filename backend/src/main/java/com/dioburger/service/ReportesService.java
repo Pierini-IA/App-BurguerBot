@@ -284,9 +284,11 @@ public class ReportesService {
                     String nombreProducto = item.getProducto().getNombre();
                     conteoProductos.merge(nombreProducto, (long) item.getCantidad(), Long::sum);
                     
-                    // Usar el precio del producto ya que PedidoItem no tiene precioUnitario
-                    BigDecimal subtotal = item.getProducto().getPrecio()
-                            .multiply(BigDecimal.valueOf(item.getCantidad()));
+                    // Precio cobrado (promo incluida, ADR-015); en items anteriores a V17, el del producto
+                    BigDecimal precio = item.getPrecioProducto() != null
+                            ? item.getPrecioProducto()
+                            : item.getProducto().getPrecio();
+                    BigDecimal subtotal = precio.multiply(BigDecimal.valueOf(item.getCantidad()));
                     totalPorProducto.merge(nombreProducto, subtotal, BigDecimal::add);
                 });
 

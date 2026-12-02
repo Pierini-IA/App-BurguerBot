@@ -39,8 +39,9 @@ class PedidoStateMachineTest {
     private static final Set<Actor> COCINA_Y_GESTION = EnumSet.of(SUPERADMIN, ADMIN, COCINA);
     private static final Set<Actor> MOSTRADOR_Y_GESTION = EnumSet.of(SUPERADMIN, ADMIN, MOSTRADOR);
     private static final Set<Actor> CANCELAN = EnumSet.of(SUPERADMIN, ADMIN, BOT);
+    private static final Set<Actor> SOLO_GESTION = EnumSet.of(SUPERADMIN, ADMIN);
 
-    /** Especificación (ADR-007): transición → actores habilitados. Lo que no está, no existe. */
+    /** Especificación (ADR-007 + ADR-015): transición → actores habilitados. Lo que no está, no existe. */
     static final Map<String, Set<Actor>> ESPERADO = Map.of(
             "PENDIENTE>EN_PREPARACION", COCINA_Y_GESTION,
             "CONFIRMADO>EN_PREPARACION", COCINA_Y_GESTION,
@@ -50,7 +51,8 @@ class PedidoStateMachineTest {
             "EN_CAMINO>ENTREGADO", MOSTRADOR_Y_GESTION,
             "PENDIENTE>CANCELADO", CANCELAN,
             "CONFIRMADO>CANCELADO", CANCELAN,
-            "EN_PREPARACION>CANCELADO", CANCELAN
+            "EN_PREPARACION>CANCELADO", CANCELAN,
+            "LISTO>CANCELADO", SOLO_GESTION
     );
 
     private final PedidoStateMachine maquina = new PedidoStateMachine();
@@ -94,9 +96,40 @@ class PedidoStateMachineTest {
     }
 
     @Test
-    @DisplayName("CONFIRMADO no tiene transiciones de entrada (decisión abierta, ADR-007)")
+    @DisplayName("CONFIRMADO no tiene transiciones de entrada (ADR-015)")
     void confirmadoSinEntradas() {
         assertThat(maquina.transiciones()).noneMatch(t -> t.hacia() == CONFIRMADO);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Actor.class)
+    @DisplayName("Pedir CONFIRMADO → 409 para cualquier actor, con un mensaje que lo explica")
+    void confirmadoRechazado(Actor actor) {
+        assertThatThrownBy(() -> maquina.validar(pedido(PENDIENTE, Modalidad.RETIRAR), CONFIRMADO, actor))
+                .isInstanceOf(EstadoPedidoInvalidoException.class)
+                .hasMessageContaining("CONFIRMADO ya no se usa");
+    }
+
+    @Test
+    @DisplayName("Un pedido viejo en CONFIRMADO puede seguir a EN_PREPARACION o CANCELADO")
+    void confirmadoViejoSigue() {
+        assertDoesNotThrow(() -> maquina.validar(pedido(CONFIRMADO, Modalidad.RETIRAR), EN_PREPARACION, COCINA));
+        assertDoesNotThrow(() -> maquina.validar(pedido(CONFIRMADO, Modalidad.RETIRAR), CANCELADO, ADMIN));
+    }
+
+    @Test
+    @DisplayName("Cancelar un LISTO: ADMIN y SUPERADMIN sí; COCINA, MOSTRADOR y BOT → 403; no devuelve stock")
+    void cancelarListo() {
+        Pedido listo = pedido(LISTO, Modalidad.RETIRAR);
+        assertDoesNotThrow(() -> maquina.validar(listo, CANCELADO, ADMIN));
+        assertDoesNotThrow(() -> maquina.validar(listo, CANCELADO, SUPERADMIN));
+        for (Actor actor : List.of(COCINA, MOSTRADOR, BOT)) {
+            assertThatThrownBy(() -> maquina.validar(listo, CANCELADO, actor))
+                    .isInstanceOf(TransicionNoPermitidaException.class);
+        }
+        assertThat(PedidoStateMachine.cancelarRestauraStock(LISTO)).isFalse();
+        assertThat(PedidoStateMachine.cancelarRestauraStock(PENDIENTE)).isTrue();
+        assertThat(PedidoStateMachine.cancelarRestauraStock(EN_PREPARACION)).isTrue();
     }
 
     @ParameterizedTest
@@ -133,6 +166,7 @@ class PedidoStateMachineTest {
         assertThat(maquina.destinosPermitidos(PENDIENTE, COCINA)).containsExactly(EN_PREPARACION);
         assertThat(maquina.destinosPermitidos(LISTO, COCINA)).isEmpty();
         assertThat(maquina.destinosPermitidos(LISTO, MOSTRADOR)).containsExactlyInAnyOrder(EN_CAMINO, ENTREGADO);
+        assertThat(maquina.destinosPermitidos(LISTO, ADMIN)).containsExactlyInAnyOrder(EN_CAMINO, ENTREGADO, CANCELADO);
         assertThat(maquina.destinosPermitidos(PENDIENTE, ADMIN)).containsExactlyInAnyOrder(EN_PREPARACION, CANCELADO);
         assertThat(maquina.destinosPermitidos(PENDIENTE, BOT)).containsExactly(CANCELADO);
     }

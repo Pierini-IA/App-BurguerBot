@@ -50,9 +50,13 @@ function precioExtra(e: NonNullable<PedidoItem["extrasSeleccionados"]>[number]):
   return Number(e.extra?.precioAdicional ?? 0);
 }
 
-/** Subtotal del item: el que calcula el backend o, si no vino, (producto + extras) × cantidad. */
+/**
+ * Subtotal del item: el que calcula el backend; si no, `precioUnitario` × cantidad (el backend
+ * lo manda con el precio cobrado, promo incluida); si tampoco, (producto + extras) × cantidad.
+ */
 export function subtotalItem(item: PedidoItem): number {
   if (item.subtotal != null) return Number(item.subtotal);
+  if (item.precioUnitario != null) return Number(item.precioUnitario) * (item.cantidad ?? 0);
   const extras = (item.extrasSeleccionados ?? []).reduce((acc, e) => acc + precioExtra(e), 0);
   return (Number(item.producto?.precio ?? 0) + extras) * (item.cantidad ?? 0);
 }
@@ -180,6 +184,12 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
             </section>
 
             <section aria-label="Total" className="border-t border-dashed border-border px-6 py-4">
+              {Number(pedido.costoEnvio ?? 0) > 0 ? (
+                <div className="mb-2 flex items-baseline justify-between text-sm" data-testid="detalle-envio">
+                  <span className="text-muted-foreground">Envío</span>
+                  <span className="tabular-nums">{precioAR.format(Number(pedido.costoEnvio))}</span>
+                </div>
+              ) : null}
               <div className="flex items-baseline justify-between">
                 <span className="font-medium">Total</span>
                 <span className="text-xl font-bold tabular-nums" data-testid="detalle-total">
@@ -236,8 +246,9 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
                 <AlertDialogHeader>
                   <AlertDialogTitle>¿Cancelar el pedido #{pedido.id}?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    El pedido pasa a Cancelado y se devuelve el stock de sus ingredientes. Esta acción no se puede
-                    deshacer.
+                    {cancelar?.devuelveStock === false
+                      ? "El pedido ya está listo: pasa a Cancelado y el stock de sus ingredientes no se devuelve, porque la comida ya se preparó. Esta acción no se puede deshacer."
+                      : "El pedido pasa a Cancelado y se devuelve el stock de sus ingredientes. Esta acción no se puede deshacer."}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -268,7 +279,7 @@ function Recorrido({ estado, modalidad }: { estado: EstadoPedido; modalidad: Mod
     );
   }
   const pasos = CAMINO[modalidad];
-  // CONFIRMADO no tiene paso propio (ADR-007, decisión abierta 1): se muestra como PENDIENTE.
+  // CONFIRMADO salió del flujo (ADR-015) y solo aparece en datos viejos: se muestra como PENDIENTE.
   const actual = pasos.indexOf(estado === EstadoPedido.CONFIRMADO ? EstadoPedido.PENDIENTE : estado);
 
   return (

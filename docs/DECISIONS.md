@@ -104,28 +104,32 @@ de cualquier cliente del local conociendo el id.
   (`EstadoPedidoInvalidoException`). Transición existente pero el rol no puede → **403**
   (`TransicionNoPermitidaException`) con un mensaje que dice qué roles pueden. Modificar un
   pedido que ya no está PENDIENTE también es 409 (antes daba 500).
-- Cancelar (panel o bot) restaura el stock de todos los items con `StockService.restaurarStock`.
+- Cancelar (panel o bot) restaura el stock de todos los items con `StockService.restaurarStock`,
+  salvo desde LISTO (ADR-015: la comida ya se hizo).
 
 | Desde → hacia | SUPERADMIN | ADMIN | COCINA | MOSTRADOR | BOT |
 |---|:-:|:-:|:-:|:-:|:-:|
 | PENDIENTE → EN_PREPARACION | ✔ | ✔ | ✔ | | |
-| CONFIRMADO → EN_PREPARACION | ✔ | ✔ | ✔ | | |
+| CONFIRMADO → EN_PREPARACION (solo datos viejos, ADR-015) | ✔ | ✔ | ✔ | | |
 | EN_PREPARACION → LISTO | ✔ | ✔ | ✔ | | |
 | LISTO → EN_CAMINO (solo DELIVERY) | ✔ | ✔ | | ✔ | |
 | LISTO → ENTREGADO | ✔ | ✔ | | ✔ | |
 | EN_CAMINO → ENTREGADO | ✔ | ✔ | | ✔ | |
 | PENDIENTE → CANCELADO | ✔ | ✔ | | | ✔ |
-| CONFIRMADO → CANCELADO | ✔ | ✔ | | | ✔ |
+| CONFIRMADO → CANCELADO (solo datos viejos, ADR-015) | ✔ | ✔ | | | ✔ |
 | EN_PREPARACION → CANCELADO | ✔ | ✔ | | | ✔ |
+| LISTO → CANCELADO (sin devolver stock, ADR-015) | ✔ | ✔ | | | |
 
-Cualquier otro par (incluidos ENTREGADO y CANCELADO como origen) no existe → 409. "ADMIN
-puede todo" se interpreta como "todas las aristas del grafo", no saltos arbitrarios. El bot
-además exige la anticipación mínima de cancelación del local (regla existente).
+Cualquier otro par (incluidos ENTREGADO y CANCELADO como origen) no existe → 409. Pedir
+**CONFIRMADO** como destino es siempre 409, para cualquier rol (ADR-015). "ADMIN puede todo"
+se interpreta como "todas las aristas del grafo", no saltos arbitrarios. El bot además exige
+la anticipación mínima de cancelación del local (regla existente).
 
 - **Extras.** Cada `extrasIds` del item se guarda en `pedido_item_extras` y se cobra por
   unidad: subtotal = (precio producto + Σ extras) × cantidad. El extra tiene que existir (404),
   ser del mismo local, estar activo, estar asociado al producto en `producto_extras` y no venir
-  repetido (400). Las promociones **no** cambian el total (comportamiento previo).
+  repetido (400). Las promociones **no** cambian el total (comportamiento previo; desde
+  ADR-015 el item se cobra a precio de promo si está vigente).
 - **Productos del local.** `modificarPedido` valida igual que `crearPedido` que cada producto
   sea del local del pedido (400).
 - **Bot.** Las tools `modificar_pedido` y `cancelar_pedido` pasan el teléfono del cliente que
@@ -133,15 +137,16 @@ además exige la anticipación mínima de cancelación del local (regla existent
   que existe). La API REST `/api/bot/**` (API key de sistema, ADR-005) no verifica teléfono.
 
 **Decisiones abiertas (no resueltas en L5, a cerrar con el equipo).**
-1. **CONFIRMADO**: ningún flujo lo produce. Se dejó sin aristas de entrada y con las mismas
-   salidas que PENDIENTE para no dejar varados datos viejos. ¿Se elimina, o se agrega un paso
-   "confirmar" (quién: ADMIN/MOSTRADOR/bot al recibir el pago)?
+1. ~~**CONFIRMADO**: ningún flujo lo produce. ¿Se elimina, o se agrega un paso "confirmar"?~~
+   — **Resuelta en ADR-015**: sale del flujo (`PENDIENTE → EN_PREPARACION`), pedirlo es 409 y
+   queda en el enum solo para que los pedidos viejos sigan a EN_PREPARACION o CANCELADO.
 2. **EN_CAMINO**: hoy es opcional para DELIVERY (LISTO → ENTREGADO está permitido en cualquier
    modalidad). ¿Un DELIVERY debe pasar obligatoriamente por EN_CAMINO? ¿Se mantiene si no hay
    repartidores propios?
-3. **Quién cancela**: COCINA y MOSTRADOR no cancelan (ADR-004 no se los da). LISTO y EN_CAMINO
-   no se pueden cancelar por nadie. ¿ADMIN debería poder cancelar un LISTO (cliente que no
-   retira)? ¿Y devolver stock en ese caso, si la comida ya se hizo?
+3. ~~**Quién cancela**: ¿ADMIN debería poder cancelar un LISTO? ¿Y devolver stock?~~ —
+   **Resuelta en ADR-015**: ADMIN/SUPERADMIN cancelan un LISTO (con confirmación en la UI) y el
+   stock **no** se devuelve. COCINA, MOSTRADOR y el bot siguen sin poder (403). EN_CAMINO sigue
+   sin cancelación.
 4. **Retroceder**: no hay transiciones hacia atrás (ej. LISTO → EN_PREPARACION por error del
    cocinero). ¿Se habilitan para ADMIN?
 5. **Extras obligatorios** (`producto_extras.es_obligatorio`) no se validan al crear el pedido.
@@ -187,7 +192,8 @@ suficiencia y podía dejar stock negativo, y la API aceptaba stock negativo.
 (milisegundos; aceptable para el volumen de un local). Probado con hilos reales contra Postgres
 en `StockConcurrenciaIntegrationTest`, que falla si se quita el lock.
 
-**Decisión abierta — producto sin receta.** Un producto sin receta (por ejemplo, una bebida
+**Decisión abierta — producto sin receta** (resuelta en ADR-015 con la opción (a): disponible
+mientras su interruptor esté prendido, sin descontar stock). Un producto sin receta (por ejemplo, una bebida
 comprada) hoy figura **siempre NO disponible** (`verificarDisponibilidad` devuelve `false`,
 `calcularCantidadMaximaDisponible` devuelve 0) y no descuenta stock. No se cambia en L4.
 Opciones a decidir: (a) siempre disponible, (b) stock propio por producto (columna en
@@ -273,8 +279,9 @@ reglas del bot (o a inyectar instrucciones) y hace imposible testear el comporta
 (`src/test/resources/prompts/`). Un local no puede saltarse las reglas duras: lo más largo que
 escribe son 500 caracteres de notas, entre comillas y dentro de los datos del negocio.
 
-**Pendientes.** El costo de envío se informa en el prompt y en el resultado simulado, pero el
-pedido real todavía no lo suma al total. `fueraDeHorario` es una indicación para el modelo; no
+**Pendientes.** ~~El costo de envío se informa en el prompt y en el resultado simulado, pero el
+pedido real todavía no lo suma al total.~~ Resuelto en ADR-015: los DELIVERY lo suman y lo
+guardan en `pedidos.costo_envio`. `fueraDeHorario` es una indicación para el modelo; no
 hay corte automático por horario antes de llamar a OpenAI. El simulador consume tokens de
 OpenAI: el límite de 15 mensajes es por request (el front es quien lleva la sesión).
 
@@ -604,3 +611,35 @@ las cerró el 2 de diciembre. Este ADR las registra; cada una la implementa la c
 - Los errores del bot van a los ADMIN con email **y también** al email del local.
 
 **Cocina**: no imprime comandas; imprimen MOSTRADOR y ADMIN (ADR-004 sin cambios).
+
+**Implementación — Pedidos y menú.** Migración **`V17__pedidos_envio_y_clientes_por_local.sql`**.
+- *Promos*: `PromocionService.precioDeVenta` (misma regla de vigencia que usa el menú: días de
+  la semana y franja horaria, en hora argentina con `ZonaHoraria`; el modelo no tiene fechas
+  desde/hasta) da el precio unitario al armar cada item en `PedidoService` (panel y bot, al crear
+  y al modificar). Como el subtotal se calculaba siempre con el precio actual del producto, el
+  precio cobrado se congela en `pedido_items.precio_producto` (V17; los items viejos se completan
+  con el precio actual). `getPrecioUnitario` y los reportes lo usan.
+- *Envío*: `pedidos.costo_envio NUMERIC(10,2) NOT NULL DEFAULT 0` (CHECK ≥ 0). Los DELIVERY toman
+  `negocio.costoEnvio` de `PersonalizacionBotService` (null/0 = sin costo); el total lo incluye;
+  modificar conserva el envío cobrado al crear. Se expone en la entidad (JSON del panel),
+  `PedidoResponseDTO` (API del bot) y el payload de la impresora; el front muestra la línea
+  "Envío" en el detalle del admin, las tarjetas de mostrador y la comanda impresa.
+- *Productos simples*: sin filas en `recetas` = simple. `StockService.verificarDisponibilidad` /
+  `verificarStock` devuelven su interruptor (`estaAgotado = false`), `calcularCantidadMaximaDisponible`
+  da un tope fijo de 99 y no se descuenta stock; recalcular la disponibilidad ya no los apaga.
+  V17 prende una vez los productos sin receta (el `true` guardado venía del cálculo viejo, no del
+  local).
+- *Estados*: `PedidoStateMachine` rechaza CONFIRMADO como destino con 409 y suma
+  `LISTO → CANCELADO` solo para ADMIN/SUPERADMIN; `cancelarRestauraStock(LISTO) = false`. El bot
+  que intenta cancelar un LISTO recibe 403 (antes 409). Front: `lib/pedidos/transiciones.ts` y
+  `lib/cocina/reglas.ts` ofrecen cancelar un LISTO a gestión, y los dos diálogos de confirmación
+  avisan que el stock no vuelve.
+- *Clientes por local*: `clientes.local_id` NOT NULL con FK (`ON DELETE CASCADE`) y unique
+  `(local_id, telefono)` (su índice sirve para la búsqueda); se cae el unique global. El backfill
+  toma los locales de los pedidos y reservas de cada cliente: la fila existente queda en el de
+  menor id y para cada otro local se crea una copia y se re-apuntan sus pedidos y reservas. Los
+  clientes sin pedidos ni reservas no tienen local derivable ni nadie los ve: se borran (se
+  recrean solos con el próximo pedido o reserva, mismo criterio que V15). `ClienteRepository`
+  solo busca por `(local, teléfono)`; pedidos (panel y bot) y reservas usan esa búsqueda.
+- *Pendiente*: el simulador del bot (`BurgerToolsService`, fuera de esta capa) sigue estimando el
+  total con el precio de lista y sin envío.
