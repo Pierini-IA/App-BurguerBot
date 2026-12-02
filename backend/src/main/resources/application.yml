@@ -67,6 +67,18 @@ app:
     reintento:
       max-intentos: ${MAIL_MAX_INTENTOS:5}
       intervalo-ms: ${MAIL_REINTENTO_MS:300000}
+    # Resúmenes por email (ADR-014), cron de Spring en hora argentina. Diario: el día
+    # anterior a todos los locales con plan activo. Semanal: la semana anterior, solo PREMIUM.
+    resumen:
+      habilitado: ${MAIL_RESUMEN_HABILITADO:true}
+      diario:
+        cron: "${MAIL_RESUMEN_DIARIO_CRON:0 0 8 * * *}"
+      semanal:
+        cron: "${MAIL_RESUMEN_SEMANAL_CRON:0 30 8 * * MON}"
+  # Formulario de contacto de la landing (ADR-014): buzón que recibe los mensajes.
+  # Vacío = el formulario responde 200 pero no se manda nada (queda un error en el log).
+  contacto:
+    destino: ${APP_CONTACTO_DESTINO:}
   # URL pública del front: arma los links de los emails (login, restablecer contraseña).
   front-url: ${APP_FRONT_URL:http://localhost:3000}
   auth:

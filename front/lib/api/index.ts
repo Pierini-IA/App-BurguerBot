@@ -21,6 +21,7 @@ export { reservasApi } from "./reservas";
 export { reportesApi } from "./reportes";
 export { cocinaApi } from "./cocina";
 export { estadisticasApi } from "./estadisticas";
+export { contactoApi } from "./contacto";
 
 // Helpers de axios
 export { apiClient, getErrorMessage, isAuthError, isFeatureError, isConflictError } from "./axios";
