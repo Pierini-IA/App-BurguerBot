@@ -103,9 +103,6 @@ export function Delivery() {
                 <line key={`h${y}`} x1="0" y1={y} x2="640" y2={y} vectorEffect="non-scaling-stroke" />
               ))}
             </g>
-            {/* Avenida y plaza, para que se lea como mapa. */}
-            <line x1="0" y1="380" x2="640" y2="20" stroke="var(--lp-line-strong)" strokeWidth="6" opacity="0.5" />
-            <rect x="361" y="211" width="46" height="30" fill="var(--lp-raise)" stroke="var(--lp-line)" />
 
             <path data-ruta d={RUTA} fill="none" stroke="var(--lp-line-strong)" strokeWidth="2" strokeDasharray="4 6" />
             <path
