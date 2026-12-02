@@ -38,7 +38,7 @@ const contactSchema = z.object({
 type ContactFormData = z.infer<typeof contactSchema>;
 
 const inputClass =
-  "w-full rounded-xl border border-input bg-card px-4 py-3 text-sm font-normal text-foreground outline-none transition placeholder:text-muted-foreground/80 focus:border-ring focus:ring-4 focus:ring-ring/15 aria-[invalid=true]:border-destructive";
+  "w-full rounded-[3px] border border-lp-line-strong bg-lp-bg px-3.5 py-2.5 text-sm font-normal text-lp-fg outline-none transition-colors placeholder:text-lp-muted focus:border-lp-gold-ink focus:ring-2 focus:ring-lp-gold/30 aria-[invalid=true]:border-destructive";
 
 function whatsappUrl(text: string) {
   return `https://wa.me/${env.whatsappNumber}?text=${encodeURIComponent(text)}`;
@@ -105,42 +105,37 @@ export function Contact() {
     ) : null;
 
   return (
-    <section
-      id="contacto"
-      aria-labelledby="contacto-titulo"
-      className="scroll-mt-20 bg-frame py-20 text-frame-foreground md:py-28"
-    >
-      <div className="mx-auto grid max-w-7xl gap-12 px-5 md:px-8 lg:grid-cols-[.9fr_1.1fr] lg:gap-20">
+    <section id="contacto" aria-labelledby="contacto-titulo" className="scroll-mt-16 border-t border-lp-line">
+      <div className="mx-auto grid max-w-[76rem] gap-12 border-lp-line px-5 py-14 sm:px-8 md:py-24 lg:grid-cols-[.9fr_1.1fr] lg:gap-20 xl:border-x">
         <div>
-          <p className="text-sm font-semibold uppercase tracking-[.16em] text-primary">Demo</p>
-          <h2 id="contacto-titulo" className="mt-3 text-4xl font-bold tracking-[-.03em] sm:text-5xl">
+          <h2 id="contacto-titulo" className="text-balance text-[2.1rem] font-semibold leading-[1.02] tracking-[-0.04em] sm:text-5xl">
             Probalo con el menú de tu local.
           </h2>
-          <p className="mt-6 max-w-lg text-lg leading-8 text-frame-foreground/75">
+          <p className="mt-6 max-w-lg text-pretty text-base leading-7 text-lp-muted sm:text-lg sm:leading-8">
             Te mostramos Platto funcionando con tus productos y vemos juntos qué plan te conviene. Sin costo y sin compromiso.
           </p>
           <a
             href={whatsappUrl("Hola, quiero ver una demo de Platto.")}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-8 inline-flex min-h-12 items-center gap-2 rounded-full border border-white/20 px-6 text-sm font-semibold transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-primary"
+            className="mt-8 inline-flex min-h-11 items-center gap-2 rounded-[4px] border border-lp-line-strong px-5 text-sm font-semibold transition-colors hover:bg-lp-raise focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lp-gold-ink"
           >
             <MessageCircle className="size-4" aria-hidden="true" /> Escribinos por WhatsApp
             <span className="sr-only">(se abre en una pestaña nueva)</span>
           </a>
         </div>
 
-        <div className="rounded-3xl bg-card p-7 text-card-foreground shadow-2xl sm:p-9">
+        <div className="rounded-[4px] border border-lp-line bg-lp-panel p-6 sm:p-8">
           {sent ? (
             <div ref={statusRef} tabIndex={-1} role="status" className="py-10 text-center outline-none">
               <p className="text-2xl font-semibold">¡Gracias!</p>
-              <p className="mt-3 text-muted-foreground">
+              <p className="mt-3 text-lp-muted">
                 Recibimos tu mensaje. Te mandamos un email de confirmación y te respondemos a la brevedad para coordinar la demo.
               </p>
               <button
                 type="button"
                 onClick={() => setSent(false)}
-                className="mt-6 text-sm font-semibold text-brand-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                className="mt-6 rounded-[2px] text-sm font-semibold text-lp-gold-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lp-gold-ink"
               >
                 Enviar otro mensaje
               </button>
@@ -185,7 +180,7 @@ export function Contact() {
               </label>
               <label className="grid gap-2 text-sm font-medium">
                 <span>
-                  Teléfono <span className="font-normal text-muted-foreground">(opcional)</span>
+                  Teléfono <span className="font-normal text-lp-muted">(opcional)</span>
                 </span>
                 <input
                   type="tel"
@@ -199,7 +194,7 @@ export function Contact() {
               </label>
               <label className="grid gap-2 text-sm font-medium">
                 <span>
-                  Nombre del local <span className="font-normal text-muted-foreground">(opcional)</span>
+                  Nombre del local <span className="font-normal text-lp-muted">(opcional)</span>
                 </span>
                 <input autoComplete="organization" className={inputClass} {...field("negocio")} {...register("negocio")} />
                 {errorText("negocio")}
@@ -236,7 +231,7 @@ export function Contact() {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex min-h-12 items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-70 sm:col-span-2"
+                className="flex min-h-11 items-center justify-center rounded-[4px] bg-lp-gold px-5 text-sm font-semibold text-lp-on-gold transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lp-gold-ink disabled:cursor-not-allowed disabled:opacity-70 sm:col-span-2"
               >
                 {isSubmitting ? (
                   <>
@@ -248,7 +243,7 @@ export function Contact() {
                   </>
                 )}
               </button>
-              <p className="text-xs text-muted-foreground sm:col-span-2">
+              <p className="text-xs text-lp-muted sm:col-span-2">
                 Usamos tus datos solo para responderte. Te llega una copia de confirmación por email.
               </p>
             </form>
