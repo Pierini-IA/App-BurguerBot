@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { Usuario, LoginCredentials, Rol } from "@/types/usuario";
 import { authApi } from "@/lib/api/auth";
 import { defaults } from "@/lib/config/defaults";
+import type { ErrorLike } from "@/lib/api/axios";
 
 /**
  * Estado de autenticación
@@ -60,7 +61,8 @@ export const useAuthStore = create<AuthState>()(
             isAuthenticated: true,
             isLoading: false,
           });
-        } catch (error: any) {
+        } catch (caught) {
+          const error = caught as ErrorLike;
           const errorMessage = error.response?.data?.message || error.message || "Error al iniciar sesión";
 
           set({

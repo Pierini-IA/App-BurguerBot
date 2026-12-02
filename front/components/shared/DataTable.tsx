@@ -7,7 +7,6 @@ import {
   Button,
   CircularProgress,
   Paper,
-  Skeleton,
   Table,
   TableBody,
   TableCell,
@@ -16,6 +15,7 @@ import {
   TableRow,
 } from "@mui/material";
 import { EmptyState } from "./EmptyState";
+import { Bone } from "@/components/ui/bone";
 
 export interface Column<T> {
   /** Clave única de la columna. */
@@ -109,7 +109,7 @@ export function DataTable<T>({
                 <TableRow key={`sk-${i}`}>
                   {columns.map((col) => (
                     <TableCell key={col.key} align={col.align}>
-                      <Skeleton variant="text" />
+                      <Bone className="h-4 w-full" />
                     </TableCell>
                   ))}
                 </TableRow>

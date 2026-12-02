@@ -1,4 +1,6 @@
-# 🎨 Guía del Sistema de Theming - Dio Burger
+# Guía del Sistema de Theming - Platto
+
+> **En migración (dic 2026):** el sistema visual nuevo es Tailwind v4 + shadcn con tokens OKLCH en `app/globals.css`. Este tema MUI (`lib/theme/theme.ts`) solo traduce esos tokens a hex para las pantallas que todavía no migraron, y sigue el modo claro/oscuro de `next-themes`. Lo que sigue describe el tema MUI anterior y queda como referencia histórica.
 
 > **Sistema de colores centralizado con tonos naranja/durazno vibrantes**
 

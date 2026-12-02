@@ -1,13 +1,17 @@
 import { test, expect } from "@playwright/test";
 import { CUENTAS, login, seedPedido, vigilarConsola, assertSinErrores } from "./helpers";
 
+/** Espía de `window.print` que instala el test para capturar la comanda impresa. */
+type PrintSpy = { __print: { calls: number; comanda: string } };
+
 test.describe("Cocina", () => {
   test("un pedido creado aparece y se puede avanzar por sus estados", async ({ page, request }) => {
     const errores = vigilarConsola(page);
     const pedido = await seedPedido(request, CUENTAS.cocinaRecoleta);
 
     await login(page, CUENTAS.cocinaRecoleta, /\/cocina/);
-    const chit = page.locator("article").filter({ hasText: new RegExp(`#${pedido.id}\\b`) });
+    // por testid: el texto del chit pega el número al timer ("#300:15"), así que un regex con \b no matchea
+    const chit = page.getByTestId(`pedido-${pedido.id}`);
     await expect(chit).toBeVisible({ timeout: 15_000 });
 
     // bump bar: Empezar -> Marcar listo -> Entregar (y desaparece)
@@ -32,7 +36,7 @@ test.describe("Cocina", () => {
     const pedido = await seedPedido(request, CUENTAS.cocinaRecoleta);
 
     // sin page.reload(): entra por WebSocket
-    await expect(page.locator("article").filter({ hasText: new RegExp(`#${pedido.id}\\b`) })).toBeVisible({
+    await expect(page.getByTestId(`pedido-${pedido.id}`)).toBeVisible({
       timeout: 15_000,
     });
   });
@@ -65,10 +69,10 @@ test.describe("Mostrador", () => {
     // interceptar window.print y capturar el contenido de la comanda en ese instante
     // (después de imprimir, la comanda se desmonta del DOM)
     await page.addInitScript(() => {
-      (window as any).__print = { calls: 0, comanda: "" };
+      (window as unknown as PrintSpy).__print = { calls: 0, comanda: "" };
       window.print = () => {
-        (window as any).__print.calls++;
-        (window as any).__print.comanda = document.querySelector(".comanda-print")?.textContent ?? "";
+        (window as unknown as PrintSpy).__print.calls++;
+        (window as unknown as PrintSpy).__print.comanda = document.querySelector(".comanda-print")?.textContent ?? "";
       };
     });
 
@@ -86,9 +90,9 @@ test.describe("Mostrador", () => {
     await card.getByRole("button", { name: /imprimir/i }).click();
 
     await expect
-      .poll(() => page.evaluate(() => (window as any).__print.calls), { timeout: 10_000 })
+      .poll(() => page.evaluate(() => (window as unknown as PrintSpy).__print.calls), { timeout: 10_000 })
       .toBeGreaterThan(0);
-    const comanda: string = await page.evaluate(() => (window as any).__print.comanda);
+    const comanda: string = await page.evaluate(() => (window as unknown as PrintSpy).__print.comanda);
     expect(comanda).toContain(`PEDIDO #${pedido.id}`);
     expect(comanda).toContain("TOTAL");
 

@@ -22,6 +22,7 @@ import { Rol } from "@/types/usuario";
 import { Local, LocalFormData } from "@/types/local";
 import { useLocalesStore } from "@/lib/stores/localesStore";
 import { useSnackbar } from "@/lib/hooks/useSnackbar";
+import type { ErrorLike } from "@/lib/api/axios";
 
 /**
  * Página de gestión de Locales
@@ -83,7 +84,8 @@ function LocalesContent() {
       await createLocal(data);
       handleCloseForm();
       showSnackbar("Local creado correctamente", "success");
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       showSnackbar(error.message || "Error al crear local", "error");
     }
   };
@@ -96,7 +98,8 @@ function LocalesContent() {
       await updateLocal(formDialog.local.id, data);
       handleCloseForm();
       showSnackbar("Local actualizado correctamente", "success");
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       showSnackbar(error.message || "Error al actualizar local", "error");
     }
   };
@@ -119,7 +122,8 @@ function LocalesContent() {
       await deleteLocal(confirmDialog.local.id);
       handleCloseDeleteConfirm();
       showSnackbar("Local eliminado correctamente", "success");
-    } catch (error: any) {
+    } catch (caught) {
+      const error = caught as ErrorLike;
       showSnackbar(error.message || "Error al eliminar local", "error");
     }
   };
