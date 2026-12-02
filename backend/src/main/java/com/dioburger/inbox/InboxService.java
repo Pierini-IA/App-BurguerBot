@@ -184,6 +184,38 @@ public class InboxService {
     }
 
     /**
+     * ¿Se le puede mandar un mensaje libre a este cliente por este canal? Solo si hay
+     * conversación y el cliente escribió en las últimas 24 h (ventana de Meta, ADR-015/016).
+     * Lo usan los avisos de cambio de estado del pedido (ADR-017).
+     */
+    @Transactional(readOnly = true)
+    public boolean dentroDeVentana(Local local, ChannelName canal, String clienteId) {
+        if (local == null || local.getId() == null || canal == null || clienteId == null) {
+            return false;
+        }
+        return conversaciones.buscar(local.getId(), canal, recortar(clienteId, MAX_CLIENTE))
+                .map(c -> !fueraDeVentana(c, LocalDateTime.now()))
+                .orElse(false);
+    }
+
+    /**
+     * Deja un aviso de sistema (lo ve el panel, no el cliente) en la conversación del cliente,
+     * creándola si no existía, y publica el evento. Lo usan los avisos de estado que no se
+     * pudieron mandar por estar fuera de la ventana de 24 h (ADR-017).
+     */
+    @Transactional
+    public void registrarAvisoSistema(Local local, ChannelName canal, String clienteId, String nombre, String texto) {
+        if (local == null || local.getId() == null || clienteId == null || clienteId.isBlank()
+                || texto == null || texto.isBlank()) {
+            return;
+        }
+        InboxConversacion conversacion = obtenerOCrear(local.getId(), canal, recortar(clienteId, MAX_CLIENTE),
+                recortar(nombre, MAX_CLIENTE));
+        InboxMensaje aviso = guardarAvisoSistema(conversacion, texto);
+        publicar(conversacion, aviso);
+    }
+
+    /**
      * El bot deriva la conversación a una persona (tool {@code derivar_a_humano}, ADR-015):
      * queda en HUMANO <b>sin dueño</b> (cualquier ADMIN la toma normalmente desde el panel), con
      * un aviso de sistema con el motivo, y se publica el evento del inbox. Como está en HUMANO,

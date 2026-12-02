@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { Controller, useForm, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import Link from "next/link";
 import { toast } from "sonner";
 import { AlertCircle, Copy, Eye, EyeOff, Info, Loader2, Settings } from "lucide-react";
 import { SectionHeader } from "@/components/ui/section-layout";
@@ -75,7 +76,6 @@ const schema = z.object({
 
   impresionActiva: z.boolean(),
   urlWebhookImpresora: urlOpcional,
-  urlWebhookNotificaciones: urlOpcional,
   urlWebhookAsignacionDelivery: urlOpcional,
 });
 
@@ -113,7 +113,6 @@ function aFormulario(c: MiConfiguracion): FormValues {
     messengerActivo: c.messengerActivo ?? false,
     impresionActiva: c.impresionActiva ?? false,
     urlWebhookImpresora: c.urlWebhookImpresora ?? "",
-    urlWebhookNotificaciones: c.urlWebhookNotificaciones ?? "",
     urlWebhookAsignacionDelivery: c.urlWebhookAsignacionDelivery ?? "",
   };
 }
@@ -147,7 +146,6 @@ function aPayload(v: FormValues): Partial<MiConfiguracion> {
     messengerActivo: v.messengerActivo,
     impresionActiva: v.impresionActiva,
     urlWebhookImpresora: v.urlWebhookImpresora.trim(),
-    urlWebhookNotificaciones: v.urlWebhookNotificaciones.trim(),
     urlWebhookAsignacionDelivery: v.urlWebhookAsignacionDelivery.trim(),
     waAccessToken: token(v.waAccessToken),
     fbPageAccessToken: token(v.fbPageAccessToken),
@@ -600,7 +598,7 @@ export default function ConfiguracionPage() {
           </div>
         </Seccion>
 
-        <Seccion titulo="Impresión y notificaciones" descripcion="Integración con impresora de comandas o webhooks externos.">
+        <Seccion titulo="Impresión y notificaciones" descripcion="Integración con impresora de comandas y reparto.">
           <Interruptor
             control={form.control}
             name="impresionActiva"
@@ -615,14 +613,14 @@ export default function ConfiguracionPage() {
               {...form.register("urlWebhookImpresora")}
             />
           </Campo>
-          <Campo id="cfg-wh-notif" label="Webhook de notificaciones" error={errors.urlWebhookNotificaciones?.message}>
-            <Input
-              type="url"
-              placeholder="https://…"
-              {...ariaCampo("cfg-wh-notif", errors.urlWebhookNotificaciones?.message)}
-              {...form.register("urlWebhookNotificaciones")}
-            />
-          </Campo>
+          <Aviso>
+            Los avisos al cliente (pedido listo, en camino…) ya no salen por un webhook: se mandan por el mismo canal en
+            el que pidió y se configuran en{" "}
+            <Link href="/admin/estados" className="font-medium text-foreground underline underline-offset-4">
+              Estados de pedidos
+            </Link>
+            .
+          </Aviso>
           {/* Ojo: la etiqueta no dice "delivery" para no chocar con el interruptor de Modalidades. */}
           <Campo
             id="cfg-wh-repartidores"

@@ -9,6 +9,7 @@
  *   /topic/pedidos/{telefonoLocal}/modificados        -> pedido editado
  *   /topic/pedidos/{telefonoLocal}/cancelados         -> pedido cancelado
  *   /topic/pedidos/{telefonoLocal}/repartidor-asignado
+ *   /topic/pedidos/{telefonoLocal}/estados            -> el local cambió sus estados (ADR-017)
  *
  * El broker simple de Spring hace match exacto de destino, así que hay que
  * suscribirse a cada uno por separado.
@@ -20,7 +21,7 @@ import { env } from "@/lib/config/env";
 import { defaults } from "@/lib/config/defaults";
 
 /** Tipo de evento de pedido recibido por WebSocket. */
-export type PedidoEvento = "nuevo" | "actualizacion" | "modificado" | "cancelado" | "repartidor";
+export type PedidoEvento = "nuevo" | "actualizacion" | "modificado" | "cancelado" | "repartidor" | "estados";
 
 /** Sufijo de destino STOMP para cada tipo de evento. */
 const SUFIJO_DESTINO: Record<PedidoEvento, string> = {
@@ -29,6 +30,7 @@ const SUFIJO_DESTINO: Record<PedidoEvento, string> = {
   modificado: "/modificados",
   cancelado: "/cancelados",
   repartidor: "/repartidor-asignado",
+  estados: "/estados",
 };
 
 export interface CrearPedidosClientOpts {

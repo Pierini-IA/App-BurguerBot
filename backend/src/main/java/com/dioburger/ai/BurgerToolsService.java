@@ -177,7 +177,9 @@ public class BurgerToolsService {
                 .horaPedido(asString(args, "hora_pedido"))
                 .build();
 
-        Pedido pedido = pedidoService.crearPedido(dto, context.local().getTelefono());
+        // El canal queda en el pedido: los avisos de estado salen por el mismo (ADR-017).
+        Pedido pedido = pedidoService.crearPedido(dto, context.local().getTelefono(),
+                com.dioburger.model.enums.OrigenPedido.BOT, context.canal());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("pedidoId", pedido.getId());
         out.put("estado", pedido.getEstado().name());

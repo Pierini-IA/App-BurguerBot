@@ -14,14 +14,9 @@ import { usePedidosSocket } from "@/lib/hooks/usePedidosSocket";
 import type { Pedido } from "@/types/api";
 import { ESTADOS_ACTIVOS, ejecutarAccion, type AccionPedido } from "./acciones";
 import { mensajeErrorAccion } from "./errores";
+import { invalidarFlujoEstados, useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
+import { nombreEstado } from "@/lib/pedidos/flujo";
 
-const ETIQUETA_EXITO: Record<AccionPedido["accion"], string> = {
-  iniciar: "en preparación",
-  listo: "listo",
-  "en-camino": "en camino",
-  entregar: "entregado",
-  cancelar: "cancelado",
-};
 
 function porHora(a: Pedido, b: Pedido): number {
   return new Date(a.horaPedido).getTime() - new Date(b.horaPedido).getTime();
@@ -39,6 +34,7 @@ export function usePedidosEnVivo({ telefonoLocal, onNuevo }: Opciones) {
   const [error, setError] = useState<string | null>(null);
   const [procesando, setProcesando] = useState<ReadonlySet<number>>(new Set());
   const [recien, setRecien] = useState<ReadonlySet<number>>(new Set());
+  const flujo = useFlujoEstados(telefonoLocal);
 
   const cargar = useCallback(async () => {
     if (!telefonoLocal) return;
@@ -92,6 +88,8 @@ export function usePedidosEnVivo({ telefonoLocal, onNuevo }: Opciones) {
     onActualizacion: aplicar,
     onModificado: aplicar,
     onCancelado: (p) => setPedidos((prev) => prev.filter((x) => x.id !== p.id)),
+    // El admin cambió los estados del local (ADR-017): nombres, colores y botones nuevos.
+    onEstadosActualizados: () => invalidarFlujoEstados(telefonoLocal),
   });
 
   // Al reconectar, resincronizar por si se perdió algún evento.
@@ -114,7 +112,7 @@ export function usePedidosEnVivo({ telefonoLocal, onNuevo }: Opciones) {
       try {
         const actualizado = await ejecutarAccion(pedido.id, accion.accion);
         aplicar(actualizado);
-        toast.success(`Pedido #${pedido.id} ${ETIQUETA_EXITO[accion.accion]}`);
+        toast.success(`Pedido #${pedido.id} ${nombreEstado(flujo, accion.destino).toLocaleLowerCase("es-AR")}`);
       } catch (e) {
         const err = mensajeErrorAccion(e, pedido.id);
         toast.error(err.mensaje);
@@ -127,7 +125,7 @@ export function usePedidosEnVivo({ telefonoLocal, onNuevo }: Opciones) {
         });
       }
     },
-    [aplicar, cargar]
+    [aplicar, cargar, flujo]
   );
 
   return { pedidos, cargando, error, conectado, procesando, recien, cargar, ejecutar };

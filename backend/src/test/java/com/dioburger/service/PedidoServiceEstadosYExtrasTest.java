@@ -2,6 +2,7 @@ package com.dioburger.service;
 
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
 import com.dioburger.ai.personalizacion.PersonalizacionBotService;
+import com.dioburger.estados.PedidoEstadoCambiadoEvent;
 import com.dioburger.exception.EstadoPedidoInvalidoException;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.exception.TransicionNoPermitidaException;
@@ -60,7 +61,8 @@ class PedidoServiceEstadosYExtrasTest {
     @Mock WebSocketService webSocketService;
     @Mock PrinterService printerService;
     @Mock WebhookDeliveryService webhookDeliveryService;
-    @Mock WebhookNotificacionService webhookNotificacionService;
+    @Mock com.dioburger.estados.EstadosLocalService estadosLocalService;
+    @Mock org.springframework.context.ApplicationEventPublisher eventos;
     @Mock LocalService localService;
     @Spy PedidoStateMachine stateMachine = new PedidoStateMachine();
     @Spy PromocionService promocionService = new PromocionService();
@@ -513,19 +515,43 @@ class PedidoServiceEstadosYExtrasTest {
         }
 
         @Test
-        @DisplayName("LISTO en RETIRAR avisa al cliente que puede retirar")
+        @DisplayName("ADR-017: LISTO publica el cambio de estado (el aviso al cliente sale después del commit)")
         void listoRetirarNotifica() {
             pedidoExistente(EstadoPedido.EN_PREPARACION, Modalidad.RETIRAR);
-            Pedido pedido = pedidoService.cambiarEstado(50L, EstadoPedido.LISTO, Actor.COCINA);
-            verify(webhookNotificacionService).notificarPedidoListo(pedido);
+            pedidoService.cambiarEstado(50L, EstadoPedido.LISTO, Actor.COCINA);
+            verify(eventos).publishEvent(new PedidoEstadoCambiadoEvent(50L, EstadoPedido.EN_PREPARACION, EstadoPedido.LISTO));
         }
 
         @Test
-        @DisplayName("EN_CAMINO avisa al cliente")
+        @DisplayName("ADR-017: EN_CAMINO publica el cambio de estado")
         void enCaminoNotifica() {
             pedidoExistente(EstadoPedido.LISTO, Modalidad.DELIVERY);
-            Pedido pedido = pedidoService.cambiarEstado(50L, EstadoPedido.EN_CAMINO, Actor.MOSTRADOR);
-            verify(webhookNotificacionService).notificarPedidoEnCamino(pedido);
+            pedidoService.cambiarEstado(50L, EstadoPedido.EN_CAMINO, Actor.MOSTRADOR);
+            verify(eventos).publishEvent(new PedidoEstadoCambiadoEvent(50L, EstadoPedido.LISTO, EstadoPedido.EN_CAMINO));
+        }
+
+        @Test
+        @DisplayName("ADR-017: un 409 no publica nada (no hay aviso de un cambio que no pasó)")
+        void transicionRechazadaNoPublica() {
+            pedidoExistente(EstadoPedido.ENTREGADO, Modalidad.RETIRAR);
+            assertThatThrownBy(() -> pedidoService.cambiarEstado(50L, EstadoPedido.LISTO, Actor.ADMIN))
+                    .isInstanceOf(EstadoPedidoInvalidoException.class);
+            verify(eventos, never()).publishEvent(any(Object.class));
+        }
+
+        @Test
+        @DisplayName("ADR-017: el local saltea LISTO → EN_PREPARACION pasa directo a ENTREGADO (mostrador) y LISTO es 409")
+        void salteaListo() {
+            when(estadosLocalService.fasesSalteadas(any())).thenReturn(java.util.EnumSet.of(EstadoPedido.LISTO));
+            pedidoExistente(EstadoPedido.EN_PREPARACION, Modalidad.RETIRAR);
+
+            assertThatThrownBy(() -> pedidoService.cambiarEstado(50L, EstadoPedido.LISTO, Actor.COCINA))
+                    .isInstanceOf(EstadoPedidoInvalidoException.class);
+            assertThatThrownBy(() -> pedidoService.cambiarEstado(50L, EstadoPedido.ENTREGADO, Actor.COCINA))
+                    .isInstanceOf(TransicionNoPermitidaException.class);
+
+            Pedido pedido = pedidoService.cambiarEstado(50L, EstadoPedido.ENTREGADO, Actor.MOSTRADOR);
+            assertThat(pedido.getEstado()).isEqualTo(EstadoPedido.ENTREGADO);
         }
 
         @Test

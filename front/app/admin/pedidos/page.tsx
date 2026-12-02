@@ -42,10 +42,11 @@ import { cocinaApi } from "@/lib/api/cocina";
 import { getErrorMessage } from "@/lib/api/axios";
 import { useLocal } from "@/lib/context/LocalContext";
 import { usePedidosSocket } from "@/lib/hooks/usePedidosSocket";
-import { EstadoPedido, Modalidad, OrigenPedido, type Pedido } from "@/types/api";
+import { EstadoPedido, Modalidad, type Pedido } from "@/types/api";
+import { nombreCanal, nombreEstado } from "@/lib/pedidos/flujo";
+import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
 import {
   cantidadItems,
-  ETIQUETA_ESTADO,
   ETIQUETA_MODALIDAD,
   fechaISO,
   hace,
@@ -139,6 +140,7 @@ export default function PedidosPage() {
   const [sorting, setSorting] = useState<SortingState>([{ id: "horaPedido", desc: true }]);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 10 });
   const [seleccionadoId, setSeleccionadoId] = useState<number | null>(null);
+  const flujo = useFlujoEstados(telefonoLocal);
 
   const cambiarPreset = (p: RangoPreset) => {
     setPreset(p);
@@ -193,7 +195,7 @@ export default function PedidosPage() {
       try {
         const actualizado = await cocinaApi.cambiarEstado(pedido.id, hacia);
         upsert(actualizado);
-        toast.success(`Pedido #${pedido.id}: ${ETIQUETA_ESTADO[actualizado.estado ?? hacia]}`);
+        toast.success(`Pedido #${pedido.id}: ${nombreEstado(flujo, actualizado.estado ?? hacia)}`);
       } catch (e) {
         const status = axios.isAxiosError(e) ? e.response?.status : undefined;
         const detalle = axios.isAxiosError(e) ? (e.response?.data as { message?: string } | undefined)?.message : undefined;
@@ -207,7 +209,7 @@ export default function PedidosPage() {
         }
       }
     },
-    [upsert, telefonoLocal]
+    [upsert, telefonoLocal, flujo]
   );
 
   const columnFilters = useMemo<ColumnFiltersState>(() => {
@@ -238,10 +240,10 @@ export default function PedidosPage() {
         cell: ({ row }) => (
           <div className="min-w-0">
             <p className="truncate font-medium">{row.original.cliente?.nombre || "Sin datos"}</p>
-            {row.original.origenPedido === OrigenPedido.BOT ? (
+            {nombreCanal(row.original) ? (
               <p className="flex items-center gap-1 text-xs text-muted-foreground">
                 <MessageCircle className="size-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                Por WhatsApp
+                Por {nombreCanal(row.original)}
               </p>
             ) : null}
           </div>
@@ -283,7 +285,7 @@ export default function PedidosPage() {
         header: "Estado",
         filterFn: filtroGrupo,
         sortingFn: (a, b) => ORDEN_ESTADO[a.original.estado] - ORDEN_ESTADO[b.original.estado],
-        cell: ({ row }) => <EstadoPedidoBadge estado={row.original.estado} />,
+        cell: ({ row }) => <EstadoPedidoBadge estado={row.original.estado} flujo={flujo} />,
       },
       {
         id: "acciones",
@@ -304,7 +306,7 @@ export default function PedidosPage() {
         ),
       },
     ],
-    []
+    [flujo]
   );
 
   // TanStack Table devuelve funciones no memoizables; el React Compiler lo sabe y lo saltea.

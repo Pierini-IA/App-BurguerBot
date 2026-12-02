@@ -1,3 +1,5 @@
+import type { Rubro } from "@/types/estados";
+
 /**
  * Planes de suscripción disponibles
  */
@@ -20,6 +22,8 @@ export interface Local {
   fechaInicioPlan?: string; // ISO date string
   fechaFinPlan?: string | null; // ISO date string o null si no expira
   email?: string | null; // Email de contacto: recibe la bienvenida al crear el local
+  /** Rubro del local (ADR-017, informativo). Null = local anterior a los rubros. */
+  rubro?: Rubro | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -112,6 +116,11 @@ export interface LocalFormData {
   planActivo?: boolean;
   fechaInicioPlan?: string;
   fechaFinPlan?: string | null;
+  /**
+   * Rubro (ADR-017). Al crear precarga estados, avisos y saludo del bot; al editar solo cambia
+   * el dato informativo (null/undefined = no se toca).
+   */
+  rubro?: Rubro | null;
 }
 
 /**

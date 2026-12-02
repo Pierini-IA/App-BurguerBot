@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { useLocal } from "@/lib/context/LocalContext";
 import { EstadoPedido, type Pedido } from "@/types/api";
@@ -8,33 +8,11 @@ import { usePedidosEnVivo } from "@/lib/cocina/usePedidosEnVivo";
 import { useReloj } from "@/lib/cocina/useReloj";
 import type { AccionPedido } from "@/lib/cocina/acciones";
 import { AvisoSinConexion, BarraOperativa } from "@/components/operativo/BarraOperativa";
-import { TableroOperativo, type ColumnaTablero } from "@/components/operativo/TableroOperativo";
+import { TableroOperativo } from "@/components/operativo/TableroOperativo";
+import { columnasMostrador } from "@/lib/cocina/columnas";
+import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
 import { ConfirmarCancelacion } from "@/components/operativo/ConfirmarCancelacion";
 import { TicketComanda } from "./TicketComanda";
-
-const COLUMNAS: ColumnaTablero[] = [
-  {
-    id: "en-cocina",
-    titulo: "En cocina",
-    estados: [EstadoPedido.PENDIENTE, EstadoPedido.CONFIRMADO, EstadoPedido.EN_PREPARACION],
-    vacio: "La cocina no tiene pedidos.",
-    acento: "neutro",
-  },
-  {
-    id: "listos",
-    titulo: "Listos para entregar",
-    estados: [EstadoPedido.LISTO],
-    vacio: "Ningún pedido listo todavía.",
-    acento: "marca",
-  },
-  {
-    id: "en-camino",
-    titulo: "En camino",
-    estados: [EstadoPedido.EN_CAMINO],
-    vacio: "Ningún delivery en la calle.",
-    acento: "hecho",
-  },
-];
 
 /**
  * Vista de Mostrador, tablet-first: columnas En cocina → Listos → En camino,
@@ -64,6 +42,9 @@ export function MostradorBoard() {
     return () => window.clearTimeout(t);
   }, [imprimir]);
 
+  const flujo = useFlujoEstados(telefonoLocal);
+  const columnas = useMemo(() => columnasMostrador(flujo, pedidos), [flujo, pedidos]);
+
   const listos = pedidos.filter((p) => p.estado === EstadoPedido.LISTO).length;
   const enCamino = pedidos.filter((p) => p.estado === EstadoPedido.EN_CAMINO).length;
 
@@ -87,10 +68,11 @@ export function MostradorBoard() {
 
       <TableroOperativo
         titulo="Pedidos del mostrador"
-        columnas={COLUMNAS}
+        columnas={columnas}
         pedidos={pedidos}
         variante="mostrador"
         rol={user?.rol}
+        flujo={flujo}
         ahoraMs={ahoraMs}
         cargando={cargando}
         error={error}

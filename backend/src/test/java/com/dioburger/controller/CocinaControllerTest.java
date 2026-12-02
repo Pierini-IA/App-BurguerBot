@@ -6,7 +6,7 @@ import com.dioburger.model.enums.EstadoPedido;
 import com.dioburger.repository.PedidoRepository;
 import com.dioburger.service.LocalService;
 import com.dioburger.service.WebSocketService;
-import com.dioburger.service.WebhookNotificacionService;
+import com.dioburger.estados.AvisoClienteService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -58,8 +58,9 @@ class CocinaControllerTest {
     @MockBean
     private WebSocketService webSocketService;
 
+    /** Aviso al cliente por su canal (ADR-017): se verifica que se dispare, no el envío. */
     @MockBean
-    private WebhookNotificacionService webhookNotificacionService;
+    private AvisoClienteService avisoClienteService;
 
     private Local local;
     private Pedido pedido;
@@ -258,11 +259,11 @@ class CocinaControllerTest {
         mockMvc.perform(post("/api/cocina/pedidos/1/marcar-en-camino"))
                 .andExpect(status().isConflict());
         verify(pedidoRepository, never()).save(any(Pedido.class));
-        verify(webhookNotificacionService, never()).notificarPedidoEnCamino(any());
+        verify(avisoClienteService, never()).avisar(any(), any());
     }
 
     @Test
-    @DisplayName("POST /marcar-listo - pedido RETIRAR avisa al cliente")
+    @DisplayName("POST /marcar-listo - pedido RETIRAR: después del commit se le avisa al cliente (ADR-017)")
     @WithMockUser(roles = "COCINA")
     void listoRetirarNotifica() throws Exception {
         pedido.setEstado(EstadoPedido.EN_PREPARACION);
@@ -272,7 +273,7 @@ class CocinaControllerTest {
 
         mockMvc.perform(post("/api/cocina/pedidos/1/marcar-listo"))
                 .andExpect(status().isOk());
-        verify(webhookNotificacionService, times(1)).notificarPedidoListo(any(Pedido.class));
+        verify(avisoClienteService, timeout(3000).times(1)).avisar(1L, EstadoPedido.LISTO);
     }
 
     @Test

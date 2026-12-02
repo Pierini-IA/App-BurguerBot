@@ -30,6 +30,8 @@ export interface UsePedidosSocketOpts {
   onModificado?: (pedido: Pedido) => void;
   onCancelado?: (pedido: Pedido) => void;
   onRepartidorAsignado?: (pedido: Pedido) => void;
+  /** El local cambió la configuración de sus estados (ADR-017). */
+  onEstadosActualizados?: () => void;
 }
 
 export function usePedidosSocket(opts: UsePedidosSocketOpts): { conectado: boolean } {
@@ -68,6 +70,9 @@ export function usePedidosSocket(opts: UsePedidosSocketOpts): { conectado: boole
             break;
           case "repartidor":
             cb.onRepartidorAsignado?.(pedido);
+            break;
+          case "estados":
+            cb.onEstadosActualizados?.();
             break;
         }
       },

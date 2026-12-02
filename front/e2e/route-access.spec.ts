@@ -21,6 +21,7 @@ const MATRIZ: Array<[string, Rol[]]> = [
   ["/superadmin/usuarios", [Rol.SUPERADMIN]],
   ["/admin", [Rol.ADMIN, Rol.SUPERADMIN]],
   ["/admin/productos", [Rol.ADMIN, Rol.SUPERADMIN]],
+  ["/admin/estados", [Rol.ADMIN, Rol.SUPERADMIN]],
   ["/cocina", [Rol.COCINA, Rol.ADMIN]],
   ["/mostrador", [Rol.MOSTRADOR, Rol.ADMIN, Rol.COCINA]],
 ];

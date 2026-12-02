@@ -1,13 +1,15 @@
 "use client";
 
 import { Bike, Clock, Loader2, MessageCircle, Printer, Store } from "lucide-react";
-import { EstadoPedido, Modalidad, OrigenPedido, type Pedido } from "@/types/api";
+import { EstadoPedido, Modalidad, type Pedido } from "@/types/api";
+import type { FlujoEstados } from "@/types/estados";
 import type { Rol } from "@/types/usuario";
 import { accionesDisponibles, puedeImprimir, type AccionPedido, type TonoAccion } from "@/lib/cocina/acciones";
 import { extrasDeItem } from "@/lib/cocina/items";
 import { ETIQUETA_NIVEL, minutosDesde, nivelPorEdad, tiempoTranscurrido, type NivelDemora } from "@/lib/cocina/tiempo";
 import { ETIQUETA_MODALIDAD, cantidadItems, precioAR, textoHoraProgramada } from "@/lib/pedidos/formato";
 import { NotaItem } from "@/components/pedidos/nota-item";
+import { nombreCanal } from "@/lib/pedidos/flujo";
 import { cn } from "@/lib/utils";
 
 /** Colores del tiempo y del borde por nivel de demora (AA en claro y en oscuro). */
@@ -31,6 +33,8 @@ const BOTON_TONO: Record<TonoAccion | "neutro", string> = {
 interface PedidoCardProps {
   pedido: Pedido;
   rol: Rol | undefined;
+  /** Flujo del local (ADR-017); sin él, la plantilla Clásico. */
+  flujo?: FlujoEstados;
   ahoraMs: number;
   /** Cocina destaca los items; mostrador, cliente, total e impresión. */
   variante: "cocina" | "mostrador";
@@ -43,6 +47,7 @@ interface PedidoCardProps {
 export function PedidoCard({
   pedido,
   rol,
+  flujo,
   ahoraMs,
   variante,
   procesando,
@@ -53,7 +58,8 @@ export function PedidoCard({
   const minutos = minutosDesde(pedido.horaPedido, ahoraMs);
   const terminado = pedido.estado === EstadoPedido.LISTO || pedido.estado === EstadoPedido.EN_CAMINO;
   const nivel: NivelDemora = terminado ? "fresco" : nivelPorEdad(minutos);
-  const acciones = accionesDisponibles(rol, pedido.estado, pedido.modalidad);
+  const acciones = accionesDisponibles(rol, pedido.estado, pedido.modalidad, flujo);
+  const canal = nombreCanal(pedido);
   const imprimir = variante === "mostrador" && onImprimir && puedeImprimir(rol);
   const esDelivery = pedido.modalidad === Modalidad.DELIVERY;
   const cocina = variante === "cocina";
@@ -105,10 +111,10 @@ export function PedidoCard({
           {esDelivery ? <Bike className="size-4" aria-hidden="true" /> : <Store className="size-4" aria-hidden="true" />}
           {ETIQUETA_MODALIDAD[pedido.modalidad]}
         </span>
-        {pedido.origenPedido === OrigenPedido.BOT && (
+        {canal && (
           <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-100 px-2 py-1 font-semibold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
             <MessageCircle className="size-4" aria-hidden="true" />
-            WhatsApp
+            {canal}
           </span>
         )}
         {pedido.cliente?.nombre && <span className="font-medium">{pedido.cliente.nombre}</span>}

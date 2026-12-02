@@ -3,6 +3,9 @@ package com.dioburger.service;
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
 import com.dioburger.ai.personalizacion.PersonalizacionBotService;
 import com.dioburger.config.ZonaHoraria;
+import com.dioburger.channels.ChannelName;
+import com.dioburger.estados.EstadosLocalService;
+import com.dioburger.estados.PedidoEstadoCambiadoEvent;
 import com.dioburger.exception.EstadoPedidoInvalidoException;
 import com.dioburger.exception.HorarioNoDisponibleException;
 import com.dioburger.exception.NotFoundException;
@@ -15,6 +18,7 @@ import com.dioburger.repository.*;
 import com.dioburger.service.PedidoStateMachine.Actor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,11 +59,14 @@ public class PedidoService {
     private final WebSocketService webSocketService;
     private final PrinterService printerService;
     private final WebhookDeliveryService webhookDeliveryService;
-    private final WebhookNotificacionService webhookNotificacionService;
     private final LocalService localService;
     private final PedidoStateMachine stateMachine;
     private final PromocionService promocionService;
     private final PersonalizacionBotService personalizacionBotService;
+    /** Pasos salteados del local (estados editables v1, ADR-017). */
+    private final EstadosLocalService estadosLocalService;
+    /** Publica el cambio de estado: el aviso al cliente sale después del commit (ADR-017). */
+    private final ApplicationEventPublisher eventos;
 
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -96,6 +103,16 @@ public class PedidoService {
      */
     @Transactional
     public Pedido crearPedido(PedidoDTO dto, String telefonoLocal, OrigenPedido origen) {
+        return crearPedido(dto, telefonoLocal, origen, null);
+    }
+
+    /**
+     * Crea un pedido guardando el canal por el que pidió el cliente (ADR-017): el bot pasa el
+     * canal de la conversación para que los avisos de estado salgan por ahí. {@code null} =
+     * panel o mostrador.
+     */
+    @Transactional
+    public Pedido crearPedido(PedidoDTO dto, String telefonoLocal, OrigenPedido origen, ChannelName canal) {
         log.info("Creando pedido con requestId: {} para local: {} (origen: {})",
                 dto.getRequestId(), telefonoLocal, origen);
 
@@ -156,6 +173,7 @@ public class PedidoService {
                 .medioPago(MedioPago.valueOf(dto.getMedioPago().toUpperCase()))
                 .estadoPago(EstadoPago.PENDIENTE)
                 .origenPedido(origen)
+                .canal(canal != null && canal.esConversacional() ? canal : null)
                 .costoEnvio(costoEnvio)
                 .total(total)
                 .direccionEnvio(dto.getDireccionEnvio())
@@ -229,7 +247,10 @@ public class PedidoService {
      * <ul>
      *   <li>Si el nuevo estado es CANCELADO, restaura el stock de los items (salvo que el
      *       pedido estuviera LISTO: ADMIN/SUPERADMIN pueden cancelarlo pero el stock no vuelve).</li>
-     *   <li>LISTO en un pedido RETIRAR avisa al cliente; EN_CAMINO avisa al cliente.</li>
+     *   <li>Respeta los pasos que el local saltea (ADR-017): el flujo efectivo sale de
+     *       {@link PedidoStateMachine#transiciones(Set)}.</li>
+     *   <li>Después del commit se le avisa al cliente por su canal si el aviso de la fase está
+     *       prendido ({@code AvisoEstadoListener}); un aviso fallido no deshace el cambio.</li>
      * </ul>
      *
      * <p>La pertenencia del pedido al local del usuario la verifica el controller
@@ -249,7 +270,9 @@ public class PedidoService {
                 .orElseThrow(() -> new NotFoundException("Pedido no encontrado con ID: " + pedidoId));
 
         EstadoPedido estadoAnterior = pedido.getEstado();
-        stateMachine.validar(pedido, nuevoEstado, actor);
+        Set<EstadoPedido> salteados = estadosLocalService != null
+                ? estadosLocalService.fasesSalteadas(pedido.getLocal()) : Set.of();
+        stateMachine.validar(pedido, nuevoEstado, actor, salteados != null ? salteados : Set.of());
 
         // Cancelar devuelve el stock, salvo desde LISTO: la comida ya se hizo (ADR-015).
         if (nuevoEstado == EstadoPedido.CANCELADO && PedidoStateMachine.cancelarRestauraStock(estadoAnterior)) {
@@ -260,12 +283,16 @@ public class PedidoService {
 
         log.info("✅ Pedido {} actualizado por {}: {} → {}", pedidoId, actor, estadoAnterior, nuevoEstado);
 
-        notificarCambioDeEstado(actualizado);
+        notificarCambioDeEstado(actualizado, estadoAnterior);
         return actualizado;
     }
 
-    /** Avisos posteriores a un cambio de estado. Nunca hacen fallar la operación. */
-    private void notificarCambioDeEstado(Pedido pedido) {
+    /**
+     * Avisos posteriores a un cambio de estado. Nunca hacen fallar la operación. El aviso al
+     * cliente reemplaza al webhook viejo a n8n (ADR-017): sale por el canal del pedido, después
+     * del commit y en segundo plano.
+     */
+    private void notificarCambioDeEstado(Pedido pedido, EstadoPedido estadoAnterior) {
         try {
             if (pedido.getEstado() == EstadoPedido.CANCELADO) {
                 webSocketService.notificarPedidoCancelado(pedido);
@@ -277,13 +304,11 @@ public class PedidoService {
         }
 
         try {
-            if (pedido.getEstado() == EstadoPedido.LISTO && pedido.getModalidad() == Modalidad.RETIRAR) {
-                webhookNotificacionService.notificarPedidoListo(pedido);
-            } else if (pedido.getEstado() == EstadoPedido.EN_CAMINO) {
-                webhookNotificacionService.notificarPedidoEnCamino(pedido);
+            if (eventos != null) {
+                eventos.publishEvent(new PedidoEstadoCambiadoEvent(pedido.getId(), estadoAnterior, pedido.getEstado()));
             }
         } catch (Exception e) {
-            log.warn("⚠️ Error al notificar al cliente el cambio de estado: {}", e.getMessage());
+            log.warn("⚠️ Error al programar el aviso al cliente del pedido {}: {}", pedido.getId(), e.getMessage());
         }
     }
 

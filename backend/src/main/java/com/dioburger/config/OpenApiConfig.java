@@ -67,14 +67,13 @@ public class OpenApiConfig {
                                 - **ROLE_ADMIN**: Acceso completo
                                 - **ROLE_COCINA**: Solo vista de cocina
                                 
-                                ## Webhooks
-                                
-                                El sistema envía notificaciones POST a n8n cuando:
-                                - Un pedido TAKE_AWAY está LISTO para retirar
-                                - Un pedido DELIVERY está EN_CAMINO
-                                
-                                Configurar `urlWebhookNotificaciones` en ConfiguracionLocal.
-                                
+                                ## Avisos al cliente
+
+                                Cuando un pedido cambia de estado, el cliente recibe un aviso por el
+                                canal en que pidió (WhatsApp, Instagram o Messenger), dentro de la
+                                ventana de 24 h de Meta. Nombres, colores, avisos y pasos salteados
+                                se configuran por local en `/api/local/estados` (ADR-017).
+
                                 ## Estados de Pedido
                                 
                                 PENDIENTE → EN_PREPARACION → LISTO → (EN_CAMINO, solo DELIVERY) → ENTREGADO
