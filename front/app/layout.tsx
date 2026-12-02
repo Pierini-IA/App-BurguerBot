@@ -21,9 +21,9 @@ const barlowCondensed = Barlow_Condensed({
 });
 
 export const metadata: Metadata = {
-  title: "Platto · Pedidos, cocina y bot de WhatsApp para tu hamburguesería",
+  title: "Platto · Pedidos por WhatsApp, Instagram y Messenger para tu local gastronómico",
   description:
-    "Platto toma los pedidos por WhatsApp, los manda a la cocina y te ordena el menú, el stock y las mesas en un solo panel.",
+    "Platto toma los pedidos por WhatsApp, Instagram y Messenger, los manda a la cocina y te ordena el menú, el stock y las mesas en un solo panel. Para pizzerías, cafés, hamburgueserías, rotiserías y restaurantes.",
 };
 
 export default function RootLayout({
