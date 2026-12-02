@@ -3,6 +3,7 @@
 import { Modalidad, OrigenPedido, type Pedido } from "@/types/api";
 import { precioAR, horaCorta, ETIQUETA_MODALIDAD } from "@/lib/pedidos/formato";
 import { extrasDeItem, subtotalItem } from "@/lib/cocina/items";
+import { telefonoVisible } from "@/lib/pedidos/nuevo-pedido";
 
 interface TicketComandaProps {
   pedido: Pedido;
@@ -41,7 +42,7 @@ export function TicketComanda({ pedido, nombreLocal, reimpresion }: TicketComand
         {pedido.origenPedido === OrigenPedido.BOT && <span>WhatsApp</span>}
       </div>
       {pedido.cliente?.nombre && <div>Cliente: {pedido.cliente.nombre}</div>}
-      {pedido.cliente?.telefono && <div>Tel: {pedido.cliente.telefono}</div>}
+      {telefonoVisible(pedido.cliente?.telefono) && <div>Tel: {pedido.cliente?.telefono}</div>}
       {pedido.modalidad === Modalidad.DELIVERY && pedido.direccionEnvio && <div>Envío: {pedido.direccionEnvio}</div>}
 
       <div>{LINEA}</div>
