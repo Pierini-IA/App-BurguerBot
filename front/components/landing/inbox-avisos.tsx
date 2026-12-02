@@ -36,10 +36,10 @@ const puntos = [
 ];
 
 const avisos = [
-  { icon: PackageMinus, titulo: "Stock bajo", texto: "Cuando un ingrediente llega a su mínimo." },
-  { icon: BellRing, titulo: "Errores del bot", texto: "Si el bot no pudo responder, te enterás enseguida." },
-  { icon: Sun, titulo: "Resumen diario", texto: "Pedidos, ingresos y lo más vendido de ayer." },
-  { icon: CalendarDays, titulo: "Resumen semanal", texto: "La semana completa, en el plan Premium." },
+  { icon: PackageMinus, color: "#EF4444", titulo: "Stock bajo", texto: "Cuando un ingrediente llega a su mínimo." },
+  { icon: BellRing, color: "#F97316", titulo: "Errores del bot", texto: "Si el bot no pudo responder, te enterás enseguida." },
+  { icon: Sun, color: "#EAB308", titulo: "Resumen diario", texto: "Pedidos, ingresos y lo más vendido de ayer." },
+  { icon: CalendarDays, color: "#A855F7", titulo: "Resumen semanal", texto: "La semana completa, en el plan Premium." },
 ];
 
 /** Maqueta del inbox: conversaciones de los tres canales con su estado. Datos ficticios. */
@@ -57,8 +57,8 @@ function InboxMock() {
         {conversaciones.map(({ Icon, canal, cliente, mensaje, estado, resaltada }) => (
           <li key={cliente} className="relative flex items-start gap-3 px-4 py-3.5">
             {resaltada ? <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-lp-gold" /> : null}
-            <span className="grid size-8 shrink-0 place-items-center rounded-[3px] border border-lp-line-strong text-lp-fg">
-              <Icon className="size-4" />
+            <span className="shrink-0 pt-0.5">
+              <Icon className="size-7" />
               <span className="sr-only">{canal}</span>
             </span>
             <span className="min-w-0 flex-1 text-sm">
@@ -105,9 +105,9 @@ export function InboxAvisos() {
           <p className="text-sm text-lp-muted">Los resúmenes se apagan desde la configuración del local.</p>
         </div>
         <ul className="mt-6 grid gap-px overflow-hidden rounded-[4px] border border-lp-line bg-lp-line grid-cols-2 lg:grid-cols-4">
-          {avisos.map(({ icon: Icon, titulo, texto }) => (
+          {avisos.map(({ icon: Icon, color, titulo, texto }) => (
             <li key={titulo} className="bg-lp-bg p-4">
-              <Icon className="size-4 text-lp-gold-ink" aria-hidden="true" />
+              <Icon className="size-4" style={{ color }} aria-hidden="true" />
               <span className="mt-3 block text-sm font-semibold">{titulo}</span>
               <span className="mt-0.5 block text-sm leading-6 text-lp-muted">{texto}</span>
             </li>

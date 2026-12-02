@@ -154,7 +154,7 @@ export function HeroFlow() {
           {escenas.map((e, i) => (
             <div key={e.numero} data-escena={i} className="absolute inset-0 flex flex-col" style={i === 0 ? undefined : oculta}>
               <div className="flex h-11 items-center gap-2.5 border-b border-lp-line px-4 text-[13px]">
-                <e.Icon className="size-4 text-lp-gold-ink" />
+                <e.Icon className="size-5" />
                 <span className="font-semibold">{e.local}</span>
                 <span className="ml-auto text-lp-muted">{e.canal}</span>
               </div>
@@ -168,7 +168,7 @@ export function HeroFlow() {
                 </div>
                 <div className="grid">
                   <Typing data-p="typing-bot" className="[grid-area:1/1] self-start justify-self-end" style={oculta} />
-                  <p data-p="bot" className="[grid-area:1/1] ml-auto max-w-[88%] rounded-[3px] border border-lp-line-strong bg-lp-panel px-3 py-2">
+                  <p data-p="bot" className="[grid-area:1/1] ml-auto max-w-[88%] rounded-[3px] border border-lp-gold/60 bg-lp-gold/10 px-3 py-2">
                     {e.bot} Total <strong className="whitespace-nowrap font-semibold text-lp-gold-ink">{e.total}</strong>. ¿Lo confirmo?
                   </p>
                 </div>

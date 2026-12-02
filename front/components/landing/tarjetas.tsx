@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
-import { MessageCircle } from "lucide-react";
+
 import { Carrusel, type Diapositiva } from "./carrusel";
-import { InstagramIcon, MessengerIcon, WhatsAppIcon } from "./channel-icons";
+import { ComentariosIcon, InstagramIcon, MessengerIcon, WhatsAppIcon } from "./channel-icons";
 
 /**
  * Contenido de los tres carruseles (rubros, canales y funcionalidades). Cada tarjeta trae una
@@ -19,7 +19,7 @@ function PedidoMini({ Icon, canal, mensaje, pedido, total }: { Icon: Icono; cana
   return (
     <div className="flex h-full flex-col text-[13px]">
       <p className="lp-in flex items-center gap-1.5 text-xs text-lp-muted" style={orden(0)}>
-        <Icon className="size-3.5" /> {canal}
+        <Icon className="size-4" /> {canal}
       </p>
       <p className="lp-in mt-2 max-w-[92%] rounded-[3px] border border-lp-line bg-lp-raise px-2.5 py-1.5 leading-[1.35]" style={orden(1)}>
         {mensaje}
@@ -85,16 +85,16 @@ const rubros: Diapositiva[] = [
 
 /* ---------- Canales ---------- */
 
-function ChatMini({ Icon, origen, entrada, respuesta }: { Icon: Icono | typeof MessageCircle; origen: string; entrada: ReactNode; respuesta: string }) {
+function ChatMini({ Icon, origen, entrada, respuesta }: { Icon: Icono; origen: string; entrada: ReactNode; respuesta: string }) {
   return (
     <div className="flex h-full flex-col gap-2 text-[13px] leading-[1.35]">
       <p className="lp-in flex items-center gap-1.5 text-xs text-lp-muted" style={orden(0)}>
-        <Icon className="size-3.5" aria-hidden="true" /> {origen}
+        <Icon className="size-4" /> {origen}
       </p>
       <div className="lp-in max-w-[88%] rounded-[3px] border border-lp-line bg-lp-raise px-2.5 py-1.5" style={orden(1)}>
         {entrada}
       </div>
-      <p className="lp-in ml-auto max-w-[88%] rounded-[3px] border border-lp-line-strong bg-lp-panel px-2.5 py-1.5" style={orden(2)}>
+      <p className="lp-in ml-auto max-w-[88%] rounded-[3px] border border-lp-gold/60 bg-lp-gold/10 px-2.5 py-1.5" style={orden(2)}>
         {respuesta}
       </p>
     </div>
@@ -104,29 +104,33 @@ function ChatMini({ Icon, origen, entrada, respuesta }: { Icon: Icono | typeof M
 const canales: Diapositiva[] = [
   {
     id: "whatsapp",
+    acento: "#25D366",
     titulo: "WhatsApp",
     texto: "Pedidos y reservas por chat, con el número de tu local.",
     visual: <ChatMini Icon={WhatsAppIcon} origen="Chat de WhatsApp" entrada="¿Tienen la promo de los martes?" respuesta="¡Sí! Dos medianas de muzza a $ 15.900. ¿Te armo el pedido?" />,
   },
   {
     id: "instagram",
+    acento: "#D62976",
     titulo: "Instagram Direct",
     texto: "Pedidos por mensaje directo desde el perfil de tu local.",
     visual: <ChatMini Icon={InstagramIcon} origen="Mensaje directo" entrada="Hola! ¿Hacen envíos a Almagro?" respuesta="Sí, el envío a Almagro sale $ 1.300. ¿Qué te mando?" />,
   },
   {
     id: "messenger",
+    acento: "#A033FF",
     titulo: "Messenger",
     texto: "Pedidos desde la página de Facebook, con el mismo bot y el mismo menú.",
     visual: <ChatMini Icon={MessengerIcon} origen="Página de Facebook" entrada="¿Hasta qué hora toman pedidos?" respuesta="Hoy hasta las 23:30. ¿Querés ver el menú?" />,
   },
   {
     id: "comentarios",
+    acento: "#1877F2",
     titulo: "Comentarios",
     texto: "Responde los comentarios de tus publicaciones de Instagram y Facebook.",
     visual: (
       <ChatMini
-        Icon={MessageCircle}
+        Icon={ComentariosIcon}
         origen="Comentario en una publicación"
         entrada={
           <>
@@ -152,7 +156,7 @@ function CocinaMini() {
         <div key={n} className="lp-slide self-start rounded-[3px] border border-lp-line-strong bg-lp-panel p-2" style={orden(i)}>
           <p className="font-condensed text-lg font-bold leading-none">{n}</p>
           <p className="mt-1 font-condensed text-xs font-semibold leading-4">{it}</p>
-          <p className={`mt-2 h-0.5 ${i === 0 ? "bg-lp-gold" : "bg-lp-line-strong"}`} />
+          <p className={`mt-2 h-0.5 ${i === 0 ? "bg-[var(--acento)]" : "bg-lp-line-strong"}`} />
         </div>
       ))}
     </div>
@@ -174,7 +178,7 @@ function StockMini() {
             {bajo ? <span className="lp-in font-semibold text-lp-gold-ink" style={orden(8)}>Stock bajo</span> : null}
           </p>
           <span className="mt-1 block h-1.5 bg-lp-line">
-            <span className={`block h-full origin-left ${bajo ? "lp-drain bg-lp-gold" : "bg-lp-line-strong"}`} style={{ transform: `scaleX(${v})` }} />
+            <span className={`block h-full origin-left ${bajo ? "lp-drain bg-[var(--acento)]" : "bg-lp-line-strong"}`} style={{ transform: `scaleX(${v})` }} />
           </span>
         </li>
       ))}
@@ -190,7 +194,7 @@ function ReservasMini() {
         {Array.from({ length: 8 }, (_, i) => (
           <div key={i} className="relative grid place-items-center rounded-[3px] border border-lp-line-strong font-condensed text-sm font-semibold">
             {ocupadas.includes(i) ? (
-              <span className="lp-in absolute inset-0 rounded-[2px] bg-lp-gold/25" style={orden(ocupadas.indexOf(i))} />
+              <span className="lp-in absolute inset-0 rounded-[2px] bg-[color-mix(in_oklch,var(--acento)_28%,transparent)]" style={orden(ocupadas.indexOf(i))} />
             ) : null}
             <span className="relative">{i + 1}</span>
           </div>
@@ -231,7 +235,7 @@ function ReportesMini() {
       <p className="text-xs text-lp-muted">Ventas de la semana</p>
       <div className="mt-2 flex flex-1 items-end gap-2">
         {barras.map((h, i) => (
-          <span key={i} className={`lp-grow-y flex-1 ${i === barras.length - 1 ? "bg-lp-gold" : "bg-lp-line-strong"}`} style={{ height: `${h}%`, ...orden(i) }} />
+          <span key={i} className={`lp-grow-y flex-1 ${i === barras.length - 1 ? "bg-[var(--acento)]" : "bg-lp-line-strong"}`} style={{ height: `${h}%`, ...orden(i) }} />
         ))}
       </div>
     </div>
@@ -258,36 +262,42 @@ function EmailsMini() {
 const funciones: Diapositiva[] = [
   {
     id: "cocina",
+    acento: "#F97316",
     titulo: "Cocina en tiempo real",
     texto: "Los pedidos de todos los canales entran solos a la pantalla de la cocina y cambian de estado con un toque.",
     visual: <CocinaMini />,
   },
   {
     id: "stock",
+    acento: "#EF4444",
     titulo: "Stock por receta",
     texto: "Cuando falta un ingrediente, el producto se marca agotado y el bot deja de ofrecerlo. Las bebidas no necesitan receta.",
     visual: <StockMini />,
   },
   {
     id: "reservas",
+    acento: "#14B8A6",
     titulo: "Mesas y reservas",
     texto: "Organizá las mesas del local y tomá reservas desde el panel o por chat, en los planes que lo incluyen.",
     visual: <ReservasMini />,
   },
   {
     id: "inbox",
+    acento: "#3B82F6",
     titulo: "Inbox con toma humana",
     texto: "Todas las conversaciones en una bandeja. Tomás la que quieras y después se la devolvés al bot.",
     visual: <InboxMini />,
   },
   {
     id: "reportes",
+    acento: "#A855F7",
     titulo: "Dashboard y reportes",
     texto: "Cómo viene el día de un vistazo y, en Premium, los reportes de ventas y lo más pedido.",
     visual: <ReportesMini />,
   },
   {
     id: "emails",
+    acento: "#22C55E",
     titulo: "Avisos por email",
     texto: "Stock bajo, errores del bot y resúmenes diarios o semanales, sin entrar al panel.",
     visual: <EmailsMini />,

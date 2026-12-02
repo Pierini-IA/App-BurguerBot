@@ -86,6 +86,31 @@ test.describe("Landing — hero", () => {
     await expect(rubros.getByRole("group", { name: "1 de 8: Cafés" })).toHaveAttribute("data-active", "true");
   });
 
+  test("editor del bot: la plantilla elegida reescribe la respuesta del simulador", async ({ page }) => {
+    await page.goto("/");
+    const plantillas = page.getByRole("radiogroup", { name: "Plantilla de voz" });
+    await plantillas.scrollIntoViewIfNeeded();
+    await expect(plantillas.getByRole("radio", { name: /Canchera/ })).toHaveAttribute("aria-checked", "true");
+    const log = page.getByRole("log", { name: "Conversación del simulador" });
+
+    await plantillas.getByRole("radio", { name: /Premium/ }).click();
+    await expect(plantillas.getByRole("radio", { name: /Premium/ })).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText("Usted", { exact: true })).toBeVisible();
+    await expect(log).toContainText("Buenas noches. Hoy le ofrecemos");
+
+    // Teclado: flecha a la derecha elige la siguiente (patrón radiogroup).
+    await page.keyboard.press("ArrowRight");
+    await expect(plantillas.getByRole("radio", { name: /Ágil/ })).toHaveAttribute("aria-checked", "true");
+    await expect(log).toContainText("Grande de muzza: $ 9.900 hoy.");
+
+    // Pregunta sugerida y texto libre.
+    await page.getByRole("button", { name: "¿Hasta qué hora abren?" }).click();
+    await expect(log).toContainText("Hasta las 23:30.");
+    await page.getByLabel("Escribile al bot como si fueras un cliente").fill("¿Llegan a Palermo?");
+    await page.getByRole("button", { name: "Enviar al simulador" }).click();
+    await expect(log).toContainText("Envío a Palermo: $ 1.500");
+  });
+
   test("metadata multicanal para buscadores y redes", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle(/WhatsApp, Instagram y Messenger/);

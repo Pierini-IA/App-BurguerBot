@@ -11,8 +11,8 @@ import { ctaPrimario } from "./ui";
 const links = [
   { href: "#como-funciona", label: "Cómo funciona" },
   { href: "#bot", label: "El bot" },
-  { href: "#delivery", label: "Delivery" },
   { href: "#inbox", label: "Inbox" },
+  { href: "#delivery", label: "Delivery" },
   { href: "#funcionalidades", label: "Funcionalidades" },
   { href: "#planes", label: "Planes" },
   { href: "#contacto", label: "Contacto" },

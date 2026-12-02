@@ -13,6 +13,7 @@ export function Rubros() {
     <Seccion id="rubros" tituloId="rubros-titulo">
       <Encabezado
         id="rubros-titulo"
+        compacto
         titulo="Para todo el rubro gastronómico."
         bajada="Cafés, pizzerías, restaurantes, rotiserías, hamburgueserías, cervecerías, heladerías y dark kitchens: cada local carga su menú y el bot vende lo que hay."
       />
@@ -29,6 +30,7 @@ export function Features() {
     <Seccion id="funcionalidades" tituloId="funcionalidades-titulo">
       <Encabezado
         id="funcionalidades-titulo"
+        compacto
         titulo="Todo el local en un solo panel."
         bajada="Lo que hoy anotás en papel, en planillas y en el chat del celular, ordenado en un lugar."
       />

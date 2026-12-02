@@ -11,6 +11,8 @@ export interface Diapositiva {
   texto?: ReactNode;
   /** Mini escena; sus piezas usan las clases `lp-in`, `lp-grow-*`, etc. y se animan al activarse. */
   visual: ReactNode;
+  /** Color de acento de la tarjeta (solo decorativo: barras, marcas; nunca texto). */
+  acento?: string;
 }
 
 const QUERY_REDUCIDO = "(prefers-reduced-motion: reduce)";
@@ -123,12 +125,13 @@ export function Carrusel({
               aria-roledescription="diapositiva"
               aria-label={`${i + 1} de ${total}: ${d.titulo}`}
               data-active={i === activa}
+              style={d.acento ? ({ "--acento": d.acento } as React.CSSProperties) : undefined}
               className="relative flex w-[86%] shrink-0 flex-col overflow-hidden rounded-[4px] border border-lp-line bg-lp-panel sm:w-[calc((100%-1rem)/2)] lg:w-[calc((100%-2rem)/3)]"
             >
               <span
                 aria-hidden="true"
                 className={cn(
-                  "absolute inset-x-0 top-0 h-0.5 origin-left bg-lp-gold transition-transform duration-500",
+                  "absolute inset-x-0 top-0 h-0.5 origin-left bg-[var(--acento,var(--lp-gold))] transition-transform duration-500",
                   i === activa ? "scale-x-100" : "scale-x-0"
                 )}
               />
@@ -136,7 +139,10 @@ export function Carrusel({
                 {d.visual}
               </div>
               <div className="p-5">
-                <h3 className="text-base font-semibold tracking-[-0.01em]">{d.titulo}</h3>
+                <h3 className="flex items-center gap-2 text-base font-semibold tracking-[-0.01em]">
+                  <span aria-hidden="true" className="size-2 shrink-0 rounded-[1px] bg-[var(--acento,var(--lp-gold))]" />
+                  {d.titulo}
+                </h3>
                 {d.texto ? <p className="mt-1.5 text-sm leading-6 text-lp-muted">{d.texto}</p> : null}
               </div>
             </div>

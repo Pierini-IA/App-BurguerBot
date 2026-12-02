@@ -44,13 +44,13 @@ function EscenaChat() {
     <Marco
       titulo={
         <span className="inline-flex items-center gap-2">
-          <WhatsAppIcon className="size-4 text-lp-gold-ink" /> Hamburguesería de ejemplo
+          <WhatsAppIcon className="size-5" /> Hamburguesería de ejemplo
         </span>
       }
       extra="WhatsApp"
     >
       <div className="flex flex-col gap-2 leading-[1.35]">
-        <p className="ml-auto max-w-[85%] rounded-[3px] border border-lp-line-strong px-3 py-2">¡Hola! Soy Tano. ¿Qué te preparo hoy?</p>
+        <p className="ml-auto max-w-[85%] rounded-[3px] border border-lp-gold/60 bg-lp-gold/10 px-3 py-2">¡Hola! Soy Tano. ¿Qué te preparo hoy?</p>
         <div className="grid">
           <span data-a="typing" className="lp-typing inline-flex h-7 items-center gap-1 self-start justify-self-start rounded-[3px] border border-lp-line bg-lp-raise px-2.5 [grid-area:1/1]">
             <span className="size-1.5 rounded-full bg-lp-muted" />
@@ -240,9 +240,10 @@ export function HowItWorks() {
           scrollTrigger: {
             trigger: q("[data-fijo]")[0],
             start: "top top",
-            end: () => `+=${window.innerHeight * 3}`,
+            // ~110vh por paso: cada uno se lee y su escena termina de animarse antes del siguiente.
+            end: () => `+=${window.innerHeight * 4.4}`,
             pin: true,
-            scrub: 0.6,
+            scrub: 1.2,
             invalidateOnRefresh: true,
             onUpdate: (self) => marcar(Math.min(3, Math.floor(self.progress * 4))),
           },
@@ -271,10 +272,11 @@ export function HowItWorks() {
         <div className="mx-auto flex h-svh max-w-[76rem] flex-col justify-center border-lp-line px-8 pt-16 xl:border-x">
           <Encabezado
             id="como-funciona-titulo"
-            titulo="Del chat a la cocina, sin pasar por el papel."
-            bajada="Un mismo bot atiende tus tres canales. No inventa: solo ofrece lo que cargaste en el menú y respeta el stock."
+            destacado
+            titulo="Tus clientes piden por chat, el bot arma el pedido."
+            bajada="Del chat a la cocina, sin pasar por el papel. El bot no inventa: solo ofrece lo que cargaste en el menú y respeta el stock."
           />
-          <div className="mt-12 grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-16">
+          <div className="mt-8 grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-16">
             <ol className="relative border-l border-lp-line">
               <span data-progreso aria-hidden="true" className="absolute -left-px top-0 h-full w-px origin-top bg-lp-gold" />
               {pasos.map((p, i) => (
@@ -305,8 +307,9 @@ export function HowItWorks() {
         <div className="mx-auto max-w-[76rem] border-lp-line px-5 py-14 sm:px-8 md:py-24 xl:border-x">
           <Encabezado
             id="como-funciona-titulo-apilado"
-            titulo="Del chat a la cocina, sin pasar por el papel."
-            bajada="Un mismo bot atiende tus tres canales. No inventa: solo ofrece lo que cargaste en el menú y respeta el stock."
+            destacado
+            titulo="Tus clientes piden por chat, el bot arma el pedido."
+            bajada="Del chat a la cocina, sin pasar por el papel. El bot no inventa: solo ofrece lo que cargaste en el menú y respeta el stock."
           />
           <ol className="mt-8 grid gap-x-8 gap-y-8 md:mt-14 md:gap-y-12 lg:grid-cols-2">
             {pasos.map((p, i) => {

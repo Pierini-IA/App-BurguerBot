@@ -49,11 +49,11 @@ export default function Home() {
       <Navbar />
       <main>
         <Hero />
-        <Rubros />
         <HowItWorks />
         <BotStudio />
-        <Delivery />
         <InboxAvisos />
+        <Rubros />
+        <Delivery />
         <Features />
         <Pricing />
         <Contact />

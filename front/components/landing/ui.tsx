@@ -33,21 +33,44 @@ export function Seccion({
   );
 }
 
-/** Encabezado de sección: título grande a la izquierda, bajada a la derecha. */
+/**
+ * Encabezado de sección. Hay tres pesos para jerarquizar la página: `destacado` para las
+ * secciones protagonistas (la conversación y el bot), normal, y `compacto` para el resto.
+ */
 export function Encabezado({
   id,
   titulo,
   bajada,
   className,
+  destacado,
+  compacto,
 }: {
   id: string;
   titulo: ReactNode;
   bajada?: ReactNode;
   className?: string;
+  destacado?: boolean;
+  compacto?: boolean;
 }) {
+  if (destacado) {
+    return (
+      <div className={cn("max-w-4xl", className)}>
+        <h2 id={id} className="text-balance text-[2.4rem] font-semibold leading-[1] tracking-[-0.045em] sm:text-6xl lg:text-[4.1rem]">
+          {titulo}
+        </h2>
+        {bajada ? <p className="mt-5 max-w-2xl text-pretty text-base leading-7 text-lp-muted sm:text-lg sm:leading-8">{bajada}</p> : null}
+      </div>
+    );
+  }
   return (
-    <div className={cn("grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-end lg:gap-16", className)}>
-      <h2 id={id} className="text-balance text-[2.1rem] font-semibold leading-[1.02] tracking-[-0.04em] sm:text-5xl">
+    <div className={cn("grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-end lg:gap-16", className)}>
+      <h2
+        id={id}
+        className={cn(
+          "text-balance font-semibold leading-[1.04] tracking-[-0.04em]",
+          compacto ? "text-[1.75rem] sm:text-4xl" : "text-[2.1rem] sm:text-5xl"
+        )}
+      >
         {titulo}
       </h2>
       {bajada ? <p className="max-w-xl text-pretty text-[15px] leading-6 text-lp-muted sm:text-base sm:leading-7">{bajada}</p> : null}

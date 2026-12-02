@@ -259,6 +259,10 @@
     animation: lp-slide 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     animation-delay: calc(var(--i, 0) * 260ms + 300ms);
   }
+  /* Valor que cambia por una acción del usuario (p. ej. los rasgos de la plantilla del bot). */
+  .lp-swap {
+    animation: lp-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
   .lp-typing > span {
     animation: lp-dot 1.2s ease-in-out infinite;
   }

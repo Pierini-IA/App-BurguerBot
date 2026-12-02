@@ -84,6 +84,7 @@ export function Delivery() {
     <Seccion id="delivery" tituloId="delivery-titulo">
       <Encabezado
         id="delivery-titulo"
+        compacto
         titulo="El delivery, con su costo de envío y su estado."
         bajada="Definís tus zonas y cuánto cobrás el envío. El bot lo informa, lo suma al total y el pedido sigue su camino hasta la puerta del cliente."
       />
