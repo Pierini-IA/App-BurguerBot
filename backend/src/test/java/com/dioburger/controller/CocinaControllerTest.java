@@ -50,6 +50,10 @@ class CocinaControllerTest {
     @MockBean
     private LocalService localService;
 
+    /** Mockeado: el aislamiento real se prueba en security.TenantIsolationTest. */
+    @MockBean
+    private com.dioburger.security.TenantGuard tenantGuard;
+
     @MockBean
     private WebSocketService webSocketService;
 
@@ -83,7 +87,7 @@ class CocinaControllerTest {
     void testListarPedidosActivosExitoso() throws Exception {
         // Arrange
         List<Pedido> pedidosActivos = Arrays.asList(pedido);
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
+        when(tenantGuard.resolverLocal(any())).thenReturn(local);
         when(pedidoRepository.findByLocalAndEstadoIn(any(Local.class), anyList()))
                 .thenReturn(pedidosActivos);
 
@@ -94,7 +98,7 @@ class CocinaControllerTest {
                 .andExpect(jsonPath("$[0].id").value(1))
                 .andExpect(jsonPath("$[0].estado").value("PENDIENTE"));
 
-        verify(localService, times(1)).buscarPorTelefono("+5491187654321");
+        verify(tenantGuard, times(1)).resolverLocal("+5491187654321");
         verify(pedidoRepository, times(1)).findByLocalAndEstadoIn(any(Local.class), anyList());
     }
 
@@ -105,7 +109,7 @@ class CocinaControllerTest {
                         .param("telefonoLocal", "+5491187654321"))
                 .andExpect(status().isForbidden());
 
-        verify(localService, never()).buscarPorTelefono(anyString());
+        verify(tenantGuard, never()).resolverLocal(any());
         verify(pedidoRepository, never()).findByLocalAndEstadoIn(any(Local.class), anyList());
     }
 
@@ -115,7 +119,7 @@ class CocinaControllerTest {
     void testListarPedidosConRolAdmin() throws Exception {
         // Arrange
         List<Pedido> pedidosActivos = Arrays.asList(pedido);
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
+        when(tenantGuard.resolverLocal(any())).thenReturn(local);
         when(pedidoRepository.findByLocalAndEstadoIn(any(Local.class), anyList()))
                 .thenReturn(pedidosActivos);
 
@@ -124,7 +128,7 @@ class CocinaControllerTest {
                         .param("telefonoLocal", "+5491187654321"))
                 .andExpect(status().isOk());
 
-        verify(localService, times(1)).buscarPorTelefono("+5491187654321");
+        verify(tenantGuard, times(1)).resolverLocal("+5491187654321");
     }
 
     @Test
@@ -135,7 +139,7 @@ class CocinaControllerTest {
                         .param("telefonoLocal", "+5491187654321"))
                 .andExpect(status().isForbidden());
 
-        verify(localService, never()).buscarPorTelefono(anyString());
+        verify(tenantGuard, never()).resolverLocal(any());
     }
 
     @Test
@@ -168,7 +172,7 @@ class CocinaControllerTest {
         // Act & Assert
         mockMvc.perform(patch("/api/cocina/pedidos/999/estado")
                         .param("nuevoEstado", "EN_PREPARACION"))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().isNotFound());
 
         verify(pedidoRepository, times(1)).findById(999L);
         verify(pedidoRepository, never()).save(any(Pedido.class));
@@ -228,7 +232,7 @@ class CocinaControllerTest {
     @WithMockUser(roles = "COCINA")
     void testListarPedidosVacio() throws Exception {
         // Arrange
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
+        when(tenantGuard.resolverLocal(any())).thenReturn(local);
         when(pedidoRepository.findByLocalAndEstadoIn(any(Local.class), anyList()))
                 .thenReturn(Arrays.asList());
 
@@ -239,7 +243,7 @@ class CocinaControllerTest {
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$").isEmpty());
 
-        verify(localService, times(1)).buscarPorTelefono("+5491187654321");
+        verify(tenantGuard, times(1)).resolverLocal("+5491187654321");
         verify(pedidoRepository, times(1)).findByLocalAndEstadoIn(any(Local.class), anyList());
     }
 }

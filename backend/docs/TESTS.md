@@ -1,189 +1,56 @@
-# 🧪 Guía de Testing
+# Testing del backend
 
-**Versión**: 2.2.0  
-**Tests**: 66 tests | 100% passing
+Última corrida verificada: **2026-12-01 — 370 tests, 0 fallos** (`mvn test`).
 
----
+## Cómo correr
 
-## 📊 Resumen de Tests
+Requisitos: Java 21, Maven 3.9 y **Docker corriendo** (los tests de integración levantan
+Postgres 16 con Testcontainers; ver `docs/DECISIONS.md`, ADR-002).
 
-```
-╔════════════════════════════════════════╗
-║   TESTS EJECUTADOS:       66 / 66     ║
-║   TESTS EXITOSOS:         66 ✅       ║
-║   TESTS FALLIDOS:          0          ║
-║   TASA DE ÉXITO:         100%         ║
-║   TIEMPO:                ~25s         ║
-╚════════════════════════════════════════╝
-```
-
----
-
-## 📑 Suites de Tests
-
-### 1. PlanServiceTest (13 tests) ✅
-**Propósito:** Validar lógica de planes de suscripción
-
-| Test | Descripción |
-|------|-------------|
-| `basico_tieneAcceso_panelWeb` | BÁSICO tiene acceso a PANEL_WEB |
-| `basico_noTieneAcceso_botWhatsapp` | BÁSICO NO tiene acceso a BOT_WHATSAPP |
-| `estandar_tieneAcceso_botWhatsapp` | ESTÁNDAR tiene acceso a BOT_WHATSAPP |
-| `premium_tieneAcceso_todasLasFeatures` | PREMIUM tiene acceso a todo |
-| ... | (9 tests más) |
-
-### 2. LocalServiceTest (10 tests) ✅
-**Propósito:** Validar método DRY `buscarPorTelefono()`
-
-| Test | Descripción |
-|------|-------------|
-| `buscarPorTelefono_localExiste_retornaLocal` | Happy path |
-| `buscarPorTelefono_localNoExiste_lanzaNotFoundException` | Error handling |
-| `buscarPorTelefono_telefonoConMas_funciona` | Formato +549... |
-| ... | (7 tests más) |
-
-### 3. PlanValidationAspectTest (7 tests) ✅
-**Propósito:** Validar aspecto AOP para @RequiresFeature
-
-| Test | Descripción |
-|------|-------------|
-| `accesoPermitido_ejecutaMetodo` | Ejecuta método si tiene acceso |
-| `accesoDenegado_lanzaAccesoDenegadoException` | Lanza excepción si no tiene acceso |
-| ... | (5 tests más) |
-
-### 4. UsuarioCreateDTOTest (20 tests) ✅
-**Propósito:** Validación de Bean Validation API
-
-| Test | Descripción |
-|------|-------------|
-| `username_notBlank_required` | Username obligatorio |
-| `username_size_min4` | Username mínimo 4 caracteres |
-| `password_size_min8` | Password mínimo 8 caracteres |
-| `rol_notNull_required` | Rol obligatorio |
-| `telefonoLocal_pattern_valid` | Formato +549... |
-| ... | (15 tests más) |
-
-### 5. PedidoServiceTest (16 tests) ✅
-**Propósito:** Validar lógica de negocio de pedidos
-
-| Test | Descripción |
-|------|-------------|
-| `crearPedido_happyPath_success` | Flujo completo exitoso |
-| `crearPedido_requestIdDuplicado_retornaPedidoExistente` | Idempotencia |
-| `crearPedido_modalidadDelivery_solicitaRepartidor` | DELIVERY solicita repartidor |
-| `crearPedido_stockInsuficiente_lanzaException` | Validación de stock |
-| ... | (12 tests más) |
-
----
-
-## 🚀 Comandos de Ejecución
-
-### Ejecutar todos los tests
 ```bash
-mvn clean test
+cd backend
+mvn test                              # toda la suite
+mvn test -Dtest=TenantIsolationTest   # una clase
 ```
 
-### Ejecutar tests específicos
-```bash
-# Por clase
-mvn test -Dtest=PlanServiceTest
-mvn test -Dtest=PedidoServiceTest
+No hace falta tener Postgres instalado ni configurar `.env`: la config de test está en
+`src/test/resources/application.properties` y apunta a `jdbc:tc:postgresql:16-alpine`. El
+contenedor se migra con las mismas migraciones Flyway que producción y se siembra con
+`data/initial-data.json`.
 
-# Por patrón
-mvn test -Dtest="*ServiceTest"
-```
+En CI (`.github/workflows/ci.yml`) corre el mismo `mvn verify` en cada push y PR.
 
-### Generar reporte de cobertura
-```bash
-mvn clean test jacoco:report
+## Organización por capa
 
-# Abrir reporte
-start target/site/jacoco/index.html  # Windows
-open target/site/jacoco/index.html   # Mac
-```
+El producto se testea por capas de funcionalidad (L0–L11, ver plan del rework). Cada capa tiene
+tests de lógica (unitarios) y, cuando toca datos o permisos, tests de integración contra
+Postgres real.
 
----
+| Capa | Tests | Tipo |
+|---|---|---|
+| L1 Auth, roles y tenancy | `security/TenantIsolationTest` (cross-tenant: 403 por teléfono ajeno, 404 por id ajeno, el recurso no cambia; roles COCINA/MOSTRADOR; superadmin; sin exposición de password) · `security/LoginAttemptServiceTest` · `controller/AuthControllerTest` | integración + unitario |
+| L2 Planes y features | `aspect/PlanValidationAspectTest` · `integration/PlanValidationIntegrationTest` · `service/PlanServiceTest` | unitario + integración |
+| L3 Menú | `controller/AdminControllerTest` · `service/MenuServiceTest` · `service/CatalogoServiceTest` · `service/PromocionServiceTest` · `mapper/ProductoMapperTest` | unitario (repos mockeados) |
+| L4 Stock | `service/StockServiceTest` | unitario |
+| L5 Pedidos | `service/PedidoServiceTest` · `dto/Pedido*Test` · `mapper/PedidoMapperTest` | unitario |
+| L6 Cocina / tiempo real | `controller/CocinaControllerTest` · `service/WebSocketServiceTest` | unitario |
+| L7 Reservas | `service/ReservaServiceTest` · `mapper/ReservaMapperTest` | unitario |
+| L8 Reportes | `service/ReportesServiceTest` | unitario |
+| L9 Configuración | `controller/LocalControllerMiLocalTest` | integración (repos mockeados) |
+| Otros | `service/HorarioServiceTest` · `LocalServiceTest` · `PrinterServiceTest` · `Webhook*Test` · `PingControllerTest` | unitario |
 
-## 📈 Cobertura de Código
+## Convenciones
 
-**Framework:** JaCoCo 0.8.11
+- Los tests de controllers con repositorios mockeados mockean también `TenantGuard`: prueban la
+  lógica del controller. El aislamiento entre locales se prueba **solo** en
+  `TenantIsolationTest`, con usuarios, JWT y base reales.
+- Un test nuevo de una capa que toca datos de un local agrega su caso cross-tenant a
+  `TenantIsolationTest` (o a una suite propia de la capa con el mismo patrón).
+- Tests de integración que modifican datos usan `@Transactional` para revertir al terminar.
 
-**Módulos con cobertura:**
-- ✅ `com.dioburger.service` - Servicios de negocio
-- ✅ `com.dioburger.aspect` - Aspectos AOP
-- ✅ `com.dioburger.model.dto` - DTOs con validación
-- ✅ `com.dioburger.mapper` - MapStruct mappers
+## Huecos conocidos (pendientes del plan)
 
----
-
-## 🛠️ Tecnologías de Testing
-
-| Tecnología | Uso |
-|------------|-----|
-| **JUnit 5** | Framework de testing |
-| **Mockito** | Mocking de dependencias |
-| **Hibernate Validator** | Validación de DTOs |
-| **Spring Boot Test** | Integración con Spring |
-| **JaCoCo** | Cobertura de código |
-
----
-
-## 📝 Patrones de Testing
-
-### Arrange-Act-Assert (AAA)
-```java
-@Test
-void buscarPorTelefono_localExiste_retornaLocal() {
-    // Arrange
-    Local local = new Local();
-    when(repository.findByTelefono(telefono)).thenReturn(Optional.of(local));
-    
-    // Act
-    Local result = service.buscarPorTelefono(telefono);
-    
-    // Assert
-    assertNotNull(result);
-    assertEquals(local, result);
-}
-```
-
-### Verificación de Interacciones
-```java
-@Test
-void crearPedido_notificaWebSocket() {
-    // Act
-    service.crearPedido(dto);
-    
-    // Assert
-    verify(webSocketService, times(1)).emitirPedido(any());
-}
-```
-
----
-
-## 🎯 Próximos Tests
-
-### Pendientes
-- [ ] ReservaServiceTest
-- [ ] StockServiceTest
-- [ ] WebSocketServiceTest
-- [ ] Controllers (integration tests)
-
-### Mejoras
-- [ ] Aumentar cobertura en controllers
-- [ ] Agregar tests de integración con DB
-- [ ] Tests E2E con Testcontainers
-
----
-
-## 📊 Historial de Tests
-
-| Versión | Tests | Passing | Cobertura |
-|---------|-------|---------|-----------|
-| v2.2.0 | 66 | 100% | ~60% |
-| v2.1.0 | 30 | 100% | ~45% |
-| v2.0.0 | 20 | 100% | ~35% |
-
----
-
-*Última actualización: Octubre 2025*
+- Sin tests: `ai/` (agente, prompt, tools), `channels/` (adapters de Meta), `MetaWebhookController`,
+  `BotController`, `SuperAdminController`, `ReportesController`, auth del WebSocket.
+- Sin tests de concurrencia de stock (L4) ni de la máquina de estados de pedidos (L5).
+- Front: sin tests unitarios; los E2E de Playwright no corren en CI todavía.

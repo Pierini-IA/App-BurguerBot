@@ -51,15 +51,27 @@ public class DataInitializer {
     private final ObjectMapper objectMapper;
     private final PasswordEncoder passwordEncoder;
 
+    /** Sembrar datos demo (locales, usuarios con passwords conocidas). Apagado en prod por defecto. */
+    @org.springframework.beans.factory.annotation.Value("${app.seed.enabled:true}")
+    private boolean seedEnabled;
+
+    /** Password del superadmin sembrado. Si está vacía se usa la del JSON (solo aceptable en dev). */
+    @org.springframework.beans.factory.annotation.Value("${app.seed.superadmin-password:}")
+    private String superadminPassword;
+
     /**
      * Bean que se ejecuta al iniciar la aplicación.
-     * Carga datos iniciales solo si la base de datos está vacía.
-     * 
+     * Carga datos iniciales solo si la base de datos está vacía y el seed está habilitado.
+     *
      * @return ApplicationRunner configurado
      */
     @Bean
     public ApplicationRunner initData() {
         return args -> {
+            if (!seedEnabled) {
+                log.info("=== Seed de datos demo deshabilitado (app.seed.enabled=false) ===");
+                return;
+            }
             if (localRepository.count() == 0) {
                 log.info("=== Base de datos vacía. Cargando datos iniciales... ===");
                 cargarDatosIniciales();
@@ -261,8 +273,16 @@ public class DataInitializer {
      */
     private Usuario crearUsuario(JsonNode usuarioNode, Local local) {
         String passwordPlain = usuarioNode.get("password").asText();
-        String passwordHashed = passwordEncoder.encode(passwordPlain);
         Rol rol = Rol.valueOf(usuarioNode.get("rol").asText());
+        if (rol == Rol.ROLE_SUPERADMIN) {
+            if (superadminPassword != null && !superadminPassword.isBlank()) {
+                passwordPlain = superadminPassword;
+            } else {
+                log.warn("⚠️ Superadmin sembrado con la password por defecto del JSON. "
+                        + "Seteá SEED_SUPERADMIN_PASSWORD en cualquier entorno accesible desde internet.");
+            }
+        }
+        String passwordHashed = passwordEncoder.encode(passwordPlain);
         
         return Usuario.builder()
             .local(rol == Rol.ROLE_SUPERADMIN ? null : local)

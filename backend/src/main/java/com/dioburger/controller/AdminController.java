@@ -1,11 +1,10 @@
 package com.dioburger.controller;
 
+import com.dioburger.exception.NotFoundException;
+
 import com.dioburger.model.dto.CategoriaDTO;
 import com.dioburger.model.dto.ExtraDTO;
-import com.dioburger.model.dto.LocalDTO;
-import com.dioburger.model.dto.UsuarioCreateDTO;
 import com.dioburger.model.entity.*;
-import com.dioburger.model.enums.Rol;
 import com.dioburger.repository.*;
 import com.dioburger.service.StockService;
 import jakarta.validation.Valid;
@@ -14,11 +13,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -49,12 +46,9 @@ public class AdminController extends BaseController {
     private final ProductoRepository productoRepository;
     private final IngredienteRepository ingredienteRepository;
     private final MesaRepository mesaRepository;
-    private final LocalRepository localRepository;
-    private final UsuarioRepository usuarioRepository;
     private final CategoriaRepository categoriaRepository;
     private final ExtraRepository extraRepository;
     private final StockService stockService;
-    private final PasswordEncoder passwordEncoder;
 
     // ==================== PRODUCTOS ====================
 
@@ -66,11 +60,11 @@ public class AdminController extends BaseController {
      */
     @GetMapping("/productos")
     public ResponseEntity<List<Producto>> listarProductos(
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         log.info("👨‍💼 Admin lista productos del local: {}", telefonoLocal);
 
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         List<Producto> productos = productoRepository.findByLocal(local);
 
@@ -88,13 +82,13 @@ public class AdminController extends BaseController {
      */
     @PostMapping("/productos")
     public ResponseEntity<Producto> crearProducto(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @RequestBody @Valid Producto producto) {
         
         log.info("👨‍💼 Admin crea producto: {} en local {}", 
                 producto.getNombre(), telefonoLocal);
 
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         producto.setLocal(local);
         producto.setEstaAgotado(false);
@@ -127,8 +121,7 @@ public class AdminController extends BaseController {
         
         log.info("👨‍💼 Admin actualiza producto ID: {}", id);
 
-        Producto productoExistente = productoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Producto no encontrado"));
+        Producto productoExistente = buscarProducto(id);
 
         productoExistente.setNombre(producto.getNombre());
         productoExistente.setDescripcion(producto.getDescripcion());
@@ -163,11 +156,7 @@ public class AdminController extends BaseController {
         
         log.info("👨‍💼 Admin elimina producto ID: {}", id);
 
-        if (!productoRepository.existsById(id)) {
-            throw new RuntimeException("Producto no encontrado");
-        }
-
-        productoRepository.deleteById(id);
+                productoRepository.delete(buscarProducto(id));
 
         log.info("✅ Producto eliminado");
 
@@ -186,8 +175,7 @@ public class AdminController extends BaseController {
 
         log.info("👨‍💼 Admin alterna disponibilidad del producto ID: {}", id);
 
-        Producto producto = productoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Producto no encontrado"));
+        Producto producto = buscarProducto(id);
 
         boolean nuevoEstadoAgotado = !Boolean.TRUE.equals(producto.getEstaAgotado());
         producto.setEstaAgotado(nuevoEstadoAgotado);
@@ -210,11 +198,11 @@ public class AdminController extends BaseController {
      */
     @GetMapping("/ingredientes")
     public ResponseEntity<List<Ingrediente>> listarIngredientes(
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         log.info("👨‍💼 Admin lista ingredientes del local: {}", telefonoLocal);
 
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         List<Ingrediente> ingredientes = ingredienteRepository.findByLocal(local);
 
@@ -237,8 +225,7 @@ public class AdminController extends BaseController {
         
         log.info("👨‍💼 Admin actualiza stock del ingrediente ID: {} a {}", id, nuevoStock);
 
-        Ingrediente ingrediente = ingredienteRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Ingrediente no encontrado"));
+        Ingrediente ingrediente = buscarIngrediente(id);
 
         BigDecimal stockAnterior = ingrediente.getStockActual();
         ingrediente.setStockActual(nuevoStock);
@@ -263,13 +250,13 @@ public class AdminController extends BaseController {
      */
     @PostMapping("/ingredientes")
     public ResponseEntity<Ingrediente> crearIngrediente(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @RequestBody @Valid Ingrediente ingrediente) {
         
         log.info("👨‍💼 Admin crea ingrediente: {} en local {}", 
                 ingrediente.getNombre(), telefonoLocal);
 
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         ingrediente.setLocal(local);
 
@@ -295,8 +282,7 @@ public class AdminController extends BaseController {
 
         log.info("👨‍💼 Admin actualiza ingrediente ID: {}", id);
 
-        Ingrediente existente = ingredienteRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Ingrediente no encontrado"));
+        Ingrediente existente = buscarIngrediente(id);
 
         existente.setNombre(ingrediente.getNombre());
         if (ingrediente.getStockActual() != null) {
@@ -328,11 +314,7 @@ public class AdminController extends BaseController {
 
         log.info("👨‍💼 Admin elimina ingrediente ID: {}", id);
 
-        if (!ingredienteRepository.existsById(id)) {
-            throw new RuntimeException("Ingrediente no encontrado");
-        }
-
-        ingredienteRepository.deleteById(id);
+                ingredienteRepository.delete(buscarIngrediente(id));
 
         log.info("✅ Ingrediente eliminado");
 
@@ -349,11 +331,11 @@ public class AdminController extends BaseController {
      */
     @GetMapping("/mesas")
     public ResponseEntity<List<Mesa>> listarMesas(
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         log.info("👨‍💼 Admin lista mesas del local: {}", telefonoLocal);
 
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         List<Mesa> mesas = mesaRepository.findByLocal(local);
 
@@ -371,13 +353,13 @@ public class AdminController extends BaseController {
      */
     @PostMapping("/mesas")
     public ResponseEntity<Mesa> crearMesa(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @RequestBody @Valid Mesa mesa) {
         
         log.info("👨‍💼 Admin crea mesa #{} en local {}", 
                 mesa.getNumero(), telefonoLocal);
 
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         mesa.setLocal(local);
         mesa.setDisponible(true);
@@ -403,8 +385,7 @@ public class AdminController extends BaseController {
         
         log.info("👨‍💼 Admin actualiza mesa ID: {}", id);
 
-        Mesa mesaExistente = mesaRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Mesa no encontrada"));
+        Mesa mesaExistente = buscarMesa(id);
 
         mesaExistente.setNumero(mesa.getNumero());
         mesaExistente.setCapacidad(mesa.getCapacidad());
@@ -428,241 +409,11 @@ public class AdminController extends BaseController {
         
         log.info("👨‍💼 Admin elimina mesa ID: {}", id);
 
-        if (!mesaRepository.existsById(id)) {
-            throw new RuntimeException("Mesa no encontrada");
-        }
-
-        mesaRepository.deleteById(id);
+                mesaRepository.delete(buscarMesa(id));
 
         log.info("✅ Mesa eliminada");
 
         return ResponseEntity.noContent().build();
-    }
-
-    // ==================== ENDPOINTS SUPER ADMIN ====================
-
-    /**
-     * Crea un nuevo local (solo SUPERADMIN).
-     * Este endpoint permite crear locales de la red de hamburgueserías.
-     * 
-     * @param localDTO Datos del nuevo local
-     * @return Local creado
-     */
-    @PostMapping("/locales")
-    @PreAuthorize("hasRole('SUPERADMIN')")
-    public ResponseEntity<Local> crearLocal(@Valid @RequestBody LocalDTO localDTO) {
-        
-        log.info("🔧 SUPERADMIN crea nuevo local: {}", localDTO.getNombre());
-
-        // Validar que el teléfono no exista
-        if (localRepository.existsByTelefono(localDTO.getTelefono())) {
-            throw new IllegalArgumentException(
-                "Ya existe un local con el teléfono: " + localDTO.getTelefono()
-            );
-        }
-
-        // Crear el local
-        Local local = new Local();
-        local.setNombre(localDTO.getNombre());
-        local.setDireccion(localDTO.getDireccion());
-        local.setTelefono(localDTO.getTelefono());
-
-        // Crear configuración por defecto
-        ConfiguracionLocal config = new ConfiguracionLocal();
-        config.setHoraApertura(LocalTime.of(20, 0));
-        config.setHoraCierre(LocalTime.of(23, 0));
-        config.setHoraAperturaReservas(LocalTime.of(20, 0));
-        config.setHoraCierreReservas(LocalTime.of(22, 0));
-        config.setIntervaloMinutosPedidos(15);
-        config.setMaxPedidosPorIntervalo(5);
-        config.setIntervaloMinutosReservas(30);
-        config.setMaxReservasPorIntervalo(3);
-        config.setPermiteDelivery(false);
-        config.setPermiteTakeAway(true);
-        config.setPermiteReservas(false);
-        config.setImpresionActiva(false);
-
-        local.setConfiguracion(config);
-        config.setLocal(local);
-
-        Local saved = localRepository.save(local);
-
-        log.info("✅ Local creado: {} - ID: {}, Teléfono: {}", 
-            saved.getNombre(), saved.getId(), saved.getTelefono());
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
-    }
-
-    /**
-     * Lista TODOS los locales de la red (solo SUPERADMIN).
-     * 
-     * @return Lista de todos los locales
-     */
-    @GetMapping("/locales")
-    @PreAuthorize("hasRole('SUPERADMIN')")
-    public ResponseEntity<List<Local>> listarTodosLosLocales() {
-        
-        log.info("🔧 SUPERADMIN lista todos los locales");
-
-        List<Local> locales = localRepository.findAll();
-
-        log.info("✅ Encontrados {} locales", locales.size());
-
-        return ResponseEntity.ok(locales);
-    }
-
-    /**
-     * Obtiene un local específico por ID (solo SUPERADMIN).
-     * 
-     * @param id ID del local
-     * @return Local encontrado
-     */
-    @GetMapping("/locales/{id}")
-    @PreAuthorize("hasRole('SUPERADMIN')")
-    public ResponseEntity<Local> obtenerLocalPorId(@PathVariable Long id) {
-        
-        log.info("🔧 SUPERADMIN obtiene local ID: {}", id);
-
-        Local local = localRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Local no encontrado con ID: " + id));
-
-        return ResponseEntity.ok(local);
-    }
-
-    /**
-     * Actualiza un local existente (solo SUPERADMIN).
-     * 
-     * @param id ID del local
-     * @param localDTO Nuevos datos del local
-     * @return Local actualizado
-     */
-    @PutMapping("/locales/{id}")
-    @PreAuthorize("hasRole('SUPERADMIN')")
-    public ResponseEntity<Local> actualizarLocal(
-            @PathVariable Long id,
-            @Valid @RequestBody LocalDTO localDTO) {
-        
-        log.info("🔧 SUPERADMIN actualiza local ID: {}", id);
-
-        Local local = localRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Local no encontrado con ID: " + id));
-
-        // Actualizar campos
-        local.setNombre(localDTO.getNombre());
-        local.setDireccion(localDTO.getDireccion());
-
-        // Solo actualizar teléfono si cambió y no existe otro local con ese teléfono
-        if (!local.getTelefono().equals(localDTO.getTelefono())) {
-            if (localRepository.existsByTelefono(localDTO.getTelefono())) {
-                throw new IllegalArgumentException(
-                    "Ya existe un local con el teléfono: " + localDTO.getTelefono()
-                );
-            }
-            local.setTelefono(localDTO.getTelefono());
-        }
-
-        Local updated = localRepository.save(local);
-
-        log.info("✅ Local actualizado: {}", updated.getNombre());
-
-        return ResponseEntity.ok(updated);
-    }
-
-    /**
-     * Elimina un local (solo SUPERADMIN).
-     * ⚠️ CUIDADO: Esto eliminará en cascada todos los datos del local.
-     * 
-     * @param id ID del local
-     * @return Response vacía
-     */
-    @DeleteMapping("/locales/{id}")
-    @PreAuthorize("hasRole('SUPERADMIN')")
-    public ResponseEntity<Void> eliminarLocal(@PathVariable Long id) {
-        
-        log.warn("⚠️ SUPERADMIN elimina local ID: {}", id);
-
-        if (!localRepository.existsById(id)) {
-            throw new RuntimeException("Local no encontrado con ID: " + id);
-        }
-
-        localRepository.deleteById(id);
-
-        log.info("✅ Local eliminado (ID: {})", id);
-
-        return ResponseEntity.noContent().build();
-    }
-
-    /**
-     * Crea un nuevo usuario para un local (solo SUPERADMIN).
-     * Permite crear admins y personal de cocina para cada local.
-     * 
-     * @param usuarioDTO Datos del nuevo usuario
-     * @return Usuario creado
-     */
-    @PostMapping("/usuarios")
-    @PreAuthorize("hasRole('SUPERADMIN')")
-    public ResponseEntity<Usuario> crearUsuario(@Valid @RequestBody UsuarioCreateDTO usuarioDTO) {
-        
-        log.info("🔧 SUPERADMIN crea usuario: {} con rol: {}", 
-            usuarioDTO.getUsername(), usuarioDTO.getRol());
-
-        // Validar que el username no exista
-        if (usuarioRepository.existsByUsername(usuarioDTO.getUsername())) {
-            throw new IllegalArgumentException(
-                "Ya existe un usuario con el username: " + usuarioDTO.getUsername()
-            );
-        }
-
-        // Si no es SUPERADMIN, debe tener telefonoLocal
-        if (usuarioDTO.getRol() != Rol.ROLE_SUPERADMIN && 
-            (usuarioDTO.getTelefonoLocal() == null || usuarioDTO.getTelefonoLocal().isBlank())) {
-            throw new IllegalArgumentException(
-                "El campo telefonoLocal es obligatorio para roles diferentes a SUPERADMIN"
-            );
-        }
-
-        // Si es SUPERADMIN, no debe tener telefonoLocal
-        if (usuarioDTO.getRol() == Rol.ROLE_SUPERADMIN && 
-            usuarioDTO.getTelefonoLocal() != null && !usuarioDTO.getTelefonoLocal().isBlank()) {
-            throw new IllegalArgumentException(
-                "SUPERADMIN no debe estar asociado a un local específico"
-            );
-        }
-
-        Usuario usuario = new Usuario();
-        usuario.setUsername(usuarioDTO.getUsername());
-        usuario.setPassword(passwordEncoder.encode(usuarioDTO.getPassword()));
-        usuario.setRol(usuarioDTO.getRol());
-
-        // Asociar al local si no es SUPERADMIN
-        if (usuarioDTO.getRol() != Rol.ROLE_SUPERADMIN) {
-            Local local = localService.buscarPorTelefono(usuarioDTO.getTelefonoLocal());
-            usuario.setLocal(local);
-        }
-
-        Usuario saved = usuarioRepository.save(usuario);
-
-        log.info("✅ Usuario creado: {} (ID: {})", saved.getUsername(), saved.getId());
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
-    }
-
-    /**
-     * Lista todos los usuarios del sistema (solo SUPERADMIN).
-     * 
-     * @return Lista de todos los usuarios
-     */
-    @GetMapping("/usuarios")
-    @PreAuthorize("hasRole('SUPERADMIN')")
-    public ResponseEntity<List<Usuario>> listarTodosLosUsuarios() {
-        
-        log.info("🔧 SUPERADMIN lista todos los usuarios");
-
-        List<Usuario> usuarios = usuarioRepository.findAll();
-
-        log.info("✅ Encontrados {} usuarios", usuarios.size());
-
-        return ResponseEntity.ok(usuarios);
     }
 
     // ==================== CATEGORÍAS ====================
@@ -676,12 +427,12 @@ public class AdminController extends BaseController {
      */
     @GetMapping("/categorias")
     public ResponseEntity<List<CategoriaDTO>> listarCategorias(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @RequestParam(defaultValue = "false") Boolean soloActivas) {
         
         log.info("📂 Admin lista categorías del local: {} (soloActivas: {})", telefonoLocal, soloActivas);
 
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         List<Categoria> categorias = soloActivas 
             ? categoriaRepository.findByLocalAndActivoOrderByOrdenAsc(local, true)
@@ -707,8 +458,7 @@ public class AdminController extends BaseController {
         
         log.info("📂 Admin obtiene categoría ID: {}", id);
 
-        Categoria categoria = categoriaRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Categoría no encontrada con ID: " + id));
+        Categoria categoria = buscarCategoria(id);
 
         CategoriaDTO dto = convertirCategoriaADTO(categoria);
 
@@ -726,12 +476,12 @@ public class AdminController extends BaseController {
      */
     @PostMapping("/categorias")
     public ResponseEntity<CategoriaDTO> crearCategoria(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @RequestBody @Valid CategoriaDTO categoriaDTO) {
         
         log.info("📂 Admin crea categoría: {} en local {}", categoriaDTO.getNombre(), telefonoLocal);
 
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         // Validar que no exista una categoría con el mismo nombre en el local
         if (categoriaRepository.existsByNombreAndLocal(categoriaDTO.getNombre(), local)) {
@@ -769,8 +519,7 @@ public class AdminController extends BaseController {
         
         log.info("📂 Admin actualiza categoría ID: {}", id);
 
-        Categoria categoria = categoriaRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Categoría no encontrada con ID: " + id));
+        Categoria categoria = buscarCategoria(id);
 
         // Validar nombre único (si cambió)
         if (!categoria.getNombre().equals(categoriaDTO.getNombre())) {
@@ -804,8 +553,7 @@ public class AdminController extends BaseController {
         
         log.info("📂 Admin elimina categoría ID: {}", id);
 
-        Categoria categoria = categoriaRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Categoría no encontrada con ID: " + id));
+        Categoria categoria = buscarCategoria(id);
 
         categoriaRepository.delete(categoria);
 
@@ -826,20 +574,19 @@ public class AdminController extends BaseController {
      */
     @GetMapping("/extras")
     public ResponseEntity<List<ExtraDTO>> listarExtras(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @RequestParam(defaultValue = "false") Boolean soloActivos,
             @RequestParam(required = false) Long categoriaId) {
         
         log.info("🍟 Admin lista extras del local: {} (soloActivos: {}, categoriaId: {})", 
             telefonoLocal, soloActivos, categoriaId);
 
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         List<Extra> extras;
 
         if (categoriaId != null) {
-            Categoria categoria = categoriaRepository.findById(categoriaId)
-                .orElseThrow(() -> new RuntimeException("Categoría no encontrada con ID: " + categoriaId));
+            Categoria categoria = buscarCategoria(categoriaId);
             
             extras = soloActivos 
                 ? extraRepository.findByCategoriaAndActivo(categoria, true)
@@ -870,8 +617,7 @@ public class AdminController extends BaseController {
         
         log.info("🍟 Admin obtiene extra ID: {}", id);
 
-        Extra extra = extraRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Extra no encontrado con ID: " + id));
+        Extra extra = buscarExtra(id);
 
         ExtraDTO dto = convertirExtraADTO(extra);
 
@@ -889,12 +635,12 @@ public class AdminController extends BaseController {
      */
     @PostMapping("/extras")
     public ResponseEntity<ExtraDTO> crearExtra(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @RequestBody @Valid ExtraDTO extraDTO) {
         
         log.info("🍟 Admin crea extra: {} en local {}", extraDTO.getNombre(), telefonoLocal);
 
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         // Validar que no exista un extra con el mismo nombre en el local
         if (extraRepository.existsByNombreAndLocal(extraDTO.getNombre(), local)) {
@@ -913,8 +659,7 @@ public class AdminController extends BaseController {
 
         // Asociar a categoría si se especifica
         if (extraDTO.getCategoriaId() != null) {
-            Categoria categoria = categoriaRepository.findById(extraDTO.getCategoriaId())
-                .orElseThrow(() -> new RuntimeException("Categoría no encontrada con ID: " + extraDTO.getCategoriaId()));
+            Categoria categoria = buscarCategoria(extraDTO.getCategoriaId());
             extra.setCategoria(categoria);
         }
 
@@ -940,8 +685,7 @@ public class AdminController extends BaseController {
         
         log.info("🍟 Admin actualiza extra ID: {}", id);
 
-        Extra extra = extraRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Extra no encontrado con ID: " + id));
+        Extra extra = buscarExtra(id);
 
         // Validar nombre único (si cambió)
         if (!extra.getNombre().equals(extraDTO.getNombre())) {
@@ -959,8 +703,7 @@ public class AdminController extends BaseController {
 
         // Actualizar categoría
         if (extraDTO.getCategoriaId() != null) {
-            Categoria categoria = categoriaRepository.findById(extraDTO.getCategoriaId())
-                .orElseThrow(() -> new RuntimeException("Categoría no encontrada con ID: " + extraDTO.getCategoriaId()));
+            Categoria categoria = buscarCategoria(extraDTO.getCategoriaId());
             extra.setCategoria(categoria);
         } else {
             extra.setCategoria(null);
@@ -984,8 +727,7 @@ public class AdminController extends BaseController {
         
         log.info("🍟 Admin elimina extra ID: {}", id);
 
-        Extra extra = extraRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Extra no encontrado con ID: " + id));
+        Extra extra = buscarExtra(id);
 
         extraRepository.delete(extra);
 
@@ -1004,6 +746,8 @@ public class AdminController extends BaseController {
     public ResponseEntity<List<ExtraDTO>> listarExtrasDeProducto(@PathVariable Long productoId) {
         
         log.info("🍟 Admin lista extras del producto ID: {}", productoId);
+
+        buscarProducto(productoId); // valida existencia y pertenencia al local
 
         List<Extra> extras = extraRepository.findExtrasDisponiblesParaProducto(productoId);
 
@@ -1031,6 +775,7 @@ public class AdminController extends BaseController {
             return;
         }
         Categoria categoria = categoriaRepository.findById(categoriaEntrada.getId())
+                .filter(c -> esDelLocal(c.getLocal(), producto.getLocal()))
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Categoría no encontrada con ID: " + categoriaEntrada.getId()));
         producto.setCategoria(categoria);
@@ -1060,6 +805,7 @@ public class AdminController extends BaseController {
                 continue;
             }
             Ingrediente ingrediente = ingredienteRepository.findById(item.getIngrediente().getId())
+                    .filter(i -> esDelLocal(i.getLocal(), producto.getLocal()))
                     .orElseThrow(() -> new IllegalArgumentException(
                             "Ingrediente no encontrado con ID: " + item.getIngrediente().getId()));
 
@@ -1112,6 +858,49 @@ public class AdminController extends BaseController {
             .categoriaId(extra.getCategoria() != null ? extra.getCategoria().getId() : null)
             .categoriaNombre(extra.getCategoria() != null ? extra.getCategoria().getNombre() : null)
             .build();
+    }
+
+    // ==================== BÚSQUEDAS CON AISLAMIENTO DE TENANT ====================
+    // Todo recurso por id se busca acá: si no existe o es de otro local → 404 (ADR-001).
+
+    private Producto buscarProducto(Long id) {
+        Producto p = productoRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Producto no encontrado"));
+        verificarPertenencia(p.getLocal(), "Producto " + id);
+        return p;
+    }
+
+    private Ingrediente buscarIngrediente(Long id) {
+        Ingrediente i = ingredienteRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Ingrediente no encontrado"));
+        verificarPertenencia(i.getLocal(), "Ingrediente " + id);
+        return i;
+    }
+
+    private Mesa buscarMesa(Long id) {
+        Mesa m = mesaRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Mesa no encontrada"));
+        verificarPertenencia(m.getLocal(), "Mesa " + id);
+        return m;
+    }
+
+    private Categoria buscarCategoria(Long id) {
+        Categoria c = categoriaRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Categoría no encontrada"));
+        verificarPertenencia(c.getLocal(), "Categoría " + id);
+        return c;
+    }
+
+    private Extra buscarExtra(Long id) {
+        Extra e = extraRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Extra no encontrado"));
+        verificarPertenencia(e.getLocal(), "Extra " + id);
+        return e;
+    }
+
+    /** Compara locales por id (seguro con proxies lazy). */
+    private static boolean esDelLocal(Local recurso, Local esperado) {
+        return recurso != null && esperado != null && recurso.getId().equals(esperado.getId());
     }
 }
 

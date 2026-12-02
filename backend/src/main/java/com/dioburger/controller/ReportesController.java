@@ -3,9 +3,7 @@ package com.dioburger.controller;
 import com.dioburger.model.dto.ReporteVentasDTO;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.enums.Feature;
-import com.dioburger.repository.LocalRepository;
 import com.dioburger.security.RequiresFeature;
-import com.dioburger.service.LocalService;
 import com.dioburger.service.ReportesService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -36,12 +34,9 @@ import java.util.Map;
 @Slf4j
 @Tag(name = "Reportes", description = "Endpoints de reportes y estadísticas de ventas")
 @PreAuthorize("hasAnyRole('ADMIN', 'SUPERADMIN')")
-public class ReportesController {
+public class ReportesController extends BaseController {
 
     private final ReportesService reportesService;
-    private final LocalService localService;
-    @SuppressWarnings("unused")
-    private final LocalRepository localRepository;  // Mantener para compatibilidad con AOP
 
     /**
      * Obtiene ventas totales por día en un rango de fechas.
@@ -59,7 +54,7 @@ public class ReportesController {
     )
     public ResponseEntity<List<ReporteVentasDTO>> ventasDiarias(
             @Parameter(description = "Teléfono del local", example = "+5491112345678")
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             
             @Parameter(description = "Fecha de inicio", example = "2025-10-01")
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaInicio,
@@ -72,7 +67,7 @@ public class ReportesController {
 
         // Obtener local para validación de plan (requerido por @RequiresFeature)
         @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         List<ReporteVentasDTO> reporte = reportesService.obtenerVentasDiarias(
                 telefonoLocal, fechaInicio, fechaFin
@@ -97,7 +92,7 @@ public class ReportesController {
     )
     public ResponseEntity<List<ReporteVentasDTO>> ventasSemanales(
             @Parameter(description = "Teléfono del local", example = "+5491112345678")
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             
             @Parameter(description = "Año", example = "2025")
             @RequestParam int año,
@@ -110,7 +105,7 @@ public class ReportesController {
 
         // Obtener local para validación de plan (requerido por @RequiresFeature)
         @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         List<ReporteVentasDTO> reporte = reportesService.obtenerVentasSemanales(
                 telefonoLocal, año, mes
@@ -134,7 +129,7 @@ public class ReportesController {
     )
     public ResponseEntity<List<ReporteVentasDTO>> ventasMensuales(
             @Parameter(description = "Teléfono del local", example = "+5491112345678")
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             
             @Parameter(description = "Año", example = "2025")
             @RequestParam int año
@@ -144,7 +139,7 @@ public class ReportesController {
 
         // Obtener local para validación de plan (requerido por @RequiresFeature)
         @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         List<ReporteVentasDTO> reporte = reportesService.obtenerVentasMensuales(
                 telefonoLocal, año
@@ -170,7 +165,7 @@ public class ReportesController {
     )
     public ResponseEntity<List<Map<String, Object>>> productosTopVentas(
             @Parameter(description = "Teléfono del local", example = "+5491112345678")
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             
             @Parameter(description = "Fecha de inicio", example = "2025-10-01")
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaInicio,
@@ -186,7 +181,7 @@ public class ReportesController {
 
         // Obtener local para validación de plan (requerido por @RequiresFeature)
         @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         List<Map<String, Object>> reporte = reportesService.obtenerProductosTopVentas(
                 telefonoLocal, fechaInicio, fechaFin, limit
@@ -211,7 +206,7 @@ public class ReportesController {
     )
     public ResponseEntity<Map<String, Object>> dashboard(
             @Parameter(description = "Teléfono del local", example = "+5491112345678")
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             
             @Parameter(description = "Fecha de inicio", example = "2025-10-01")
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaInicio,
@@ -223,7 +218,7 @@ public class ReportesController {
 
         // Obtener local para validación de plan (requerido por @RequiresFeature)
         @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         Map<String, Object> dashboard = reportesService.obtenerDashboard(
                 telefonoLocal, fechaInicio, fechaFin
@@ -250,7 +245,7 @@ public class ReportesController {
     )
     public ResponseEntity<Map<String, Object>> compararPeriodos(
             @Parameter(description = "Teléfono del local", example = "+5491112345678")
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             
             @Parameter(description = "Inicio período 1", example = "2025-10-01")
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate periodo1Inicio,
@@ -268,7 +263,7 @@ public class ReportesController {
 
         // Obtener local para validación de plan (requerido por @RequiresFeature)
         @SuppressWarnings("unused")
-        Local local = localService.buscarPorTelefono(telefonoLocal);
+        Local local = obtenerLocal(telefonoLocal);
 
         Map<String, Object> comparacion = reportesService.compararPeriodos(
                 telefonoLocal, 

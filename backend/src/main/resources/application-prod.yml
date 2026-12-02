@@ -47,6 +47,10 @@ spring:
 app:
   bot:
     api-key: ${BOT_API_KEY}
+  seed:
+    # En prod los datos demo (passwords conocidas) NO se siembran salvo pedido explícito.
+    enabled: ${SEED_DEMO_DATA:false}
+    superadmin-password: ${SEED_SUPERADMIN_PASSWORD:}
 
 server:
   port: ${PORT:8080}

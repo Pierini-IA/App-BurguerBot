@@ -33,7 +33,7 @@ import java.util.Arrays;
  * - /api/bot/** - Público (API genérica de bot, uso interno/testing)
  * - /api/webhooks/meta/** - Público (webhooks de Meta: WhatsApp, comentarios IG/FB)
  * - /api/admin/** - Solo ROLE_ADMIN
- * - /api/cocina/** - ROLE_ADMIN o ROLE_COCINA
+ * - /api/cocina/** - ROLE_ADMIN, ROLE_COCINA, ROLE_MOSTRADOR o ROLE_SUPERADMIN
  * - /api/local/** - Autenticado (cualquier rol)
  * 
  * @author Dio Burger Team
@@ -98,7 +98,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "SUPERADMIN")
                         
                         // Endpoints de cocina (ADMIN o COCINA)
-                        .requestMatchers("/api/cocina/**").hasAnyRole("ADMIN", "COCINA")
+                        .requestMatchers("/api/cocina/**").hasAnyRole("ADMIN", "COCINA", "MOSTRADOR", "SUPERADMIN")
                         
                         // Endpoints del local (cualquier usuario autenticado)
                         .requestMatchers("/api/local/**").authenticated()

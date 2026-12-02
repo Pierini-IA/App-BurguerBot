@@ -56,6 +56,10 @@ class AdminControllerTest {
     @MockBean
     private LocalService localService;
 
+    /** Mockeado: el aislamiento real se prueba en security.TenantIsolationTest. */
+    @MockBean
+    private com.dioburger.security.TenantGuard tenantGuard;
+
     @MockBean
     private StockService stockService;
 
@@ -101,7 +105,7 @@ class AdminControllerTest {
     void testListarProductosExitoso() throws Exception {
         // Arrange
         List<Producto> productos = Arrays.asList(producto);
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
+        when(tenantGuard.resolverLocal(any())).thenReturn(local);
         when(productoRepository.findByLocal(any(Local.class))).thenReturn(productos);
 
         // Act & Assert
@@ -112,7 +116,7 @@ class AdminControllerTest {
                 .andExpect(jsonPath("$[0].nombre").value("Hamburguesa Clásica"))
                 .andExpect(jsonPath("$[0].precio").value(5000));
 
-        verify(localService, times(1)).buscarPorTelefono("+5491187654321");
+        verify(tenantGuard, times(1)).resolverLocal("+5491187654321");
         verify(productoRepository, times(1)).findByLocal(any(Local.class));
     }
 
@@ -123,7 +127,7 @@ class AdminControllerTest {
                         .param("telefonoLocal", "+5491187654321"))
                 .andExpect(status().isForbidden());
 
-        verify(localService, never()).buscarPorTelefono(anyString());
+        verify(tenantGuard, never()).resolverLocal(any());
         verify(productoRepository, never()).findByLocal(any(Local.class));
     }
 
@@ -132,7 +136,7 @@ class AdminControllerTest {
     @WithMockUser(roles = "ADMIN")
     void testCrearProductoExitoso() throws Exception {
         // Arrange
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
+        when(tenantGuard.resolverLocal(any())).thenReturn(local);
         when(productoRepository.save(any(Producto.class))).thenReturn(producto);
 
         // Act & Assert
@@ -144,7 +148,7 @@ class AdminControllerTest {
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.nombre").value("Hamburguesa Clásica"));
 
-        verify(localService, times(1)).buscarPorTelefono("+5491187654321");
+        verify(tenantGuard, times(1)).resolverLocal("+5491187654321");
         verify(productoRepository, times(1)).save(any(Producto.class));
     }
 
@@ -188,7 +192,7 @@ class AdminControllerTest {
         mockMvc.perform(put("/api/admin/productos/999")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(producto)))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().isNotFound());
 
         verify(productoRepository, times(1)).findById(999L);
         verify(productoRepository, never()).save(any(Producto.class));
@@ -199,15 +203,13 @@ class AdminControllerTest {
     @WithMockUser(roles = "ADMIN")
     void testEliminarProductoExitoso() throws Exception {
         // Arrange
-        when(productoRepository.existsById(1L)).thenReturn(true);
-        doNothing().when(productoRepository).deleteById(1L);
+        when(productoRepository.findById(1L)).thenReturn(Optional.of(producto));
 
         // Act & Assert
         mockMvc.perform(delete("/api/admin/productos/1"))
                 .andExpect(status().isNoContent());
 
-        verify(productoRepository, times(1)).existsById(1L);
-        verify(productoRepository, times(1)).deleteById(1L);
+        verify(productoRepository, times(1)).delete(producto);
     }
 
     @Test
@@ -215,14 +217,13 @@ class AdminControllerTest {
     @WithMockUser(roles = "ADMIN")
     void testEliminarProductoNoEncontrado() throws Exception {
         // Arrange
-        when(productoRepository.existsById(999L)).thenReturn(false);
+        when(productoRepository.findById(999L)).thenReturn(Optional.empty());
 
         // Act & Assert
         mockMvc.perform(delete("/api/admin/productos/999"))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().isNotFound());
 
-        verify(productoRepository, times(1)).existsById(999L);
-        verify(productoRepository, never()).deleteById(anyLong());
+        verify(productoRepository, never()).delete(any(Producto.class));
     }
 
     // ==================== TESTS DE INGREDIENTES ====================
@@ -233,7 +234,7 @@ class AdminControllerTest {
     void testListarIngredientesExitoso() throws Exception {
         // Arrange
         List<Ingrediente> ingredientes = Arrays.asList(ingrediente);
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
+        when(tenantGuard.resolverLocal(any())).thenReturn(local);
         when(ingredienteRepository.findByLocal(any(Local.class))).thenReturn(ingredientes);
 
         // Act & Assert
@@ -244,7 +245,7 @@ class AdminControllerTest {
                 .andExpect(jsonPath("$[0].nombre").value("Pan"))
                 .andExpect(jsonPath("$[0].stockActual").value(100));
 
-        verify(localService, times(1)).buscarPorTelefono("+5491187654321");
+        verify(tenantGuard, times(1)).resolverLocal("+5491187654321");
         verify(ingredienteRepository, times(1)).findByLocal(any(Local.class));
     }
 
@@ -284,7 +285,7 @@ class AdminControllerTest {
         // Act & Assert
         mockMvc.perform(put("/api/admin/ingredientes/999/stock")
                         .param("nuevoStock", "150"))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().isNotFound());
 
         verify(ingredienteRepository, times(1)).findById(999L);
         verify(ingredienteRepository, never()).save(any(Ingrediente.class));
@@ -354,15 +355,13 @@ class AdminControllerTest {
     @WithMockUser(roles = "ADMIN")
     void testEliminarIngredienteExitoso() throws Exception {
         // Arrange
-        when(ingredienteRepository.existsById(1L)).thenReturn(true);
-        doNothing().when(ingredienteRepository).deleteById(1L);
+        when(ingredienteRepository.findById(1L)).thenReturn(Optional.of(ingrediente));
 
         // Act & Assert
         mockMvc.perform(delete("/api/admin/ingredientes/1"))
                 .andExpect(status().isNoContent());
 
-        verify(ingredienteRepository, times(1)).existsById(1L);
-        verify(ingredienteRepository, times(1)).deleteById(1L);
+        verify(ingredienteRepository, times(1)).delete(ingrediente);
     }
 
     // ==================== TESTS DE RECETA ====================
@@ -382,7 +381,7 @@ class AdminControllerTest {
                                 .build())))
                 .build();
 
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
+        when(tenantGuard.resolverLocal(any())).thenReturn(local);
         when(ingredienteRepository.findById(1L)).thenReturn(Optional.of(ingrediente));
         when(productoRepository.save(any(Producto.class))).thenAnswer(inv -> {
             Producto p = inv.getArgument(0);
@@ -458,7 +457,7 @@ class AdminControllerTest {
     void testListarProductosConSuperAdmin() throws Exception {
         // Arrange
         List<Producto> productos = Arrays.asList(producto);
-        when(localService.buscarPorTelefono(anyString())).thenReturn(local);
+        when(tenantGuard.resolverLocal(any())).thenReturn(local);
         when(productoRepository.findByLocal(any(Local.class))).thenReturn(productos);
 
         // Act & Assert
@@ -466,7 +465,7 @@ class AdminControllerTest {
                         .param("telefonoLocal", "+5491187654321"))
                 .andExpect(status().isOk());
 
-        verify(localService, times(1)).buscarPorTelefono("+5491187654321");
+        verify(tenantGuard, times(1)).resolverLocal("+5491187654321");
     }
 
     @Test
@@ -477,6 +476,6 @@ class AdminControllerTest {
                         .param("telefonoLocal", "+5491187654321"))
                 .andExpect(status().isForbidden());
 
-        verify(localService, never()).buscarPorTelefono(anyString());
+        verify(tenantGuard, never()).resolverLocal(any());
     }
 }

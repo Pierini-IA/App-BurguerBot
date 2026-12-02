@@ -74,13 +74,12 @@ public class LocalController extends BaseController {
      */
     @PostMapping("/pedido")
     public ResponseEntity<Pedido> crearPedido(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @Valid @RequestBody PedidoDTO pedidoDTO) {
         
         logOperacionInicio("Panel web crea pedido", telefonoLocal);
         
-        // Verificar que el local existe
-        validarLocal(telefonoLocal);
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono(); // ADR-001: siempre el del tenant
 
         Pedido pedido = pedidoService.crearPedido(
                 pedidoDTO, telefonoLocal, com.dioburger.model.enums.OrigenPedido.LOCAL);
@@ -101,11 +100,11 @@ public class LocalController extends BaseController {
      */
     @GetMapping("/pedidos")
     public ResponseEntity<List<Pedido>> listarPedidosDelDia(
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         log.info("🏪 Panel web lista pedidos del día - Local: {}", telefonoLocal);
 
-        var local = localService.buscarPorTelefono(telefonoLocal);
+        var local = obtenerLocal(telefonoLocal);
 
         LocalDateTime inicioDia = LocalDate.now().atStartOfDay();
         LocalDateTime finDia = inicioDia.plusDays(1);
@@ -128,20 +127,15 @@ public class LocalController extends BaseController {
     @GetMapping("/pedidos/{id}")
     public ResponseEntity<Pedido> obtenerPedido(
             @PathVariable Long id,
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         log.info("🏪 Panel web obtiene pedido {} - Local: {}", id, telefonoLocal);
 
-        var local = localService.buscarPorTelefono(telefonoLocal);
+        obtenerLocal(telefonoLocal); // valida que el teléfono enviado sea el propio
 
         Pedido pedido = pedidoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Pedido no encontrado"));
-
-        // Validar Multi-Tenancy
-        if (!pedido.getLocal().getId().equals(local.getId())) {
-            log.warn("⚠️ Intento de acceso a pedido de otro local");
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        }
+                .orElseThrow(() -> new NotFoundException("Pedido no encontrado"));
+        verificarPertenencia(pedido.getLocal(), "Pedido " + id);
 
         return ResponseEntity.ok(pedido);
     }
@@ -156,14 +150,15 @@ public class LocalController extends BaseController {
      */
     @GetMapping("/pedidos/rango")
     public ResponseEntity<List<Pedido>> obtenerPedidosPorRango(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaInicio,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaFin) {
         
         log.info("🏪 Panel web consulta pedidos {} a {} - Local: {}", 
                 fechaInicio, fechaFin, telefonoLocal);
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono(); // ADR-001: siempre el del tenant
 
-        var local = localService.buscarPorTelefono(telefonoLocal);
+        var local = obtenerLocal(telefonoLocal);
 
         LocalDateTime inicio = fechaInicio.atStartOfDay();
         LocalDateTime fin = fechaFin.atTime(23, 59, 59);
@@ -187,14 +182,13 @@ public class LocalController extends BaseController {
      */
     @PostMapping("/reserva")
     public ResponseEntity<ReservaResponseDTO> crearReserva(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @Valid @RequestBody ReservaDTO reservaDTO) {
         
         log.info("🏪 Panel web crea reserva - Local: {}, Personas: {}", 
                 telefonoLocal, reservaDTO.getNumeroPersonas());
 
-        // Verificar que el local existe
-        localService.buscarPorTelefono(telefonoLocal);
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono(); // ADR-001: siempre el del tenant
 
         ReservaResponseDTO response = reservaService.crearReserva(telefonoLocal, reservaDTO);
 
@@ -214,11 +208,11 @@ public class LocalController extends BaseController {
      */
     @GetMapping("/reservas")
     public ResponseEntity<List<Reserva>> listarReservasDelDia(
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         log.info("🏪 Panel web lista reservas del día - Local: {}", telefonoLocal);
 
-        var local = localService.buscarPorTelefono(telefonoLocal);
+        var local = obtenerLocal(telefonoLocal);
 
         LocalDateTime inicioDia = LocalDate.now().atStartOfDay();
         LocalDateTime finDia = inicioDia.plusDays(1);
@@ -241,10 +235,11 @@ public class LocalController extends BaseController {
     @GetMapping("/reservas/{id}")
     public ResponseEntity<ReservaResponseDTO> obtenerReserva(
             @PathVariable Long id,
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         log.info("🏪 Panel web obtiene reserva {} - Local: {}", id, telefonoLocal);
 
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono(); // ADR-001: siempre el del tenant
         ReservaResponseDTO reserva = reservaService.obtenerReservaPorId(telefonoLocal, id);
 
         return ResponseEntity.ok(reserva);
@@ -262,15 +257,16 @@ public class LocalController extends BaseController {
     @PatchMapping("/reservas/{id}/gasto")
     public ResponseEntity<Reserva> registrarGasto(
             @PathVariable Long id,
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @RequestParam BigDecimal gastoTotal) {
         
         log.info("🏪 Panel web registra gasto - Reserva: {}, Monto: ${}", 
                 id, gastoTotal);
 
+        obtenerLocal(telefonoLocal);
+        buscarReservaDelLocal(id); // antes de modificar: 404 si es de otro local
         reservaService.registrarGasto(id, gastoTotal);
-        Reserva reserva = reservaRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Reserva no encontrada"));
+        Reserva reserva = buscarReservaDelLocal(id);
 
         log.info("✅ Gasto registrado - Reserva {} finalizada", id);
 
@@ -288,13 +284,14 @@ public class LocalController extends BaseController {
     @DeleteMapping("/reservas/{id}")
     public ResponseEntity<Reserva> cancelarReserva(
             @PathVariable Long id,
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         log.info("🏪 Panel web cancela reserva {} - Local: {}", id, telefonoLocal);
 
+        obtenerLocal(telefonoLocal);
+        buscarReservaDelLocal(id); // antes de modificar: 404 si es de otro local
         reservaService.cancelarReserva(id);
-        Reserva reserva = reservaRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Reserva no encontrada"));
+        Reserva reserva = buscarReservaDelLocal(id);
 
         log.info("✅ Reserva {} cancelada", id);
 
@@ -311,14 +308,15 @@ public class LocalController extends BaseController {
      */
     @GetMapping("/reservas/rango")
     public ResponseEntity<List<Reserva>> obtenerReservasPorRango(
-            @RequestParam String telefonoLocal,
+            @RequestParam(required = false) String telefonoLocal,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaInicio,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaFin) {
         
         log.info("🏪 Panel web consulta reservas {} a {} - Local: {}", 
                 fechaInicio, fechaFin, telefonoLocal);
+        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono(); // ADR-001: siempre el del tenant
 
-        var local = localService.buscarPorTelefono(telefonoLocal);
+        var local = obtenerLocal(telefonoLocal);
 
         LocalDateTime inicio = fechaInicio.atStartOfDay();
         LocalDateTime fin = fechaFin.atTime(23, 59, 59);
@@ -342,11 +340,11 @@ public class LocalController extends BaseController {
      */
     @GetMapping("/estadisticas/dia")
     public ResponseEntity<EstadisticasDelDia> obtenerEstadisticasDelDia(
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         log.info("🏪 Panel web consulta estadísticas del día - Local: {}", telefonoLocal);
 
-        var local = localService.buscarPorTelefono(telefonoLocal);
+        var local = obtenerLocal(telefonoLocal);
 
         LocalDateTime inicioDia = LocalDate.now().atStartOfDay();
         LocalDateTime finDia = inicioDia.plusDays(1);
@@ -581,4 +579,15 @@ public class LocalController extends BaseController {
             BigDecimal ingresosReservas,
             BigDecimal ingresosTotal
     ) {}
+
+    /** Busca una reserva por id verificando que sea del local del usuario (si no → 404). */
+    private Reserva buscarReservaDelLocal(Long id) {
+        Reserva reserva = reservaRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Reserva no encontrada"));
+        // Reserva no guarda local: se deriva de sus mesas (todas son de un mismo local).
+        // TODO(L7): agregar local_id a reservas y dejar de derivarlo.
+        var localDeLaReserva = reserva.getMesas().stream().findFirst().map(m -> m.getLocal()).orElse(null);
+        verificarPertenencia(localDeLaReserva, "Reserva " + id);
+        return reserva;
+    }
 }

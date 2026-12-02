@@ -47,6 +47,8 @@ public class Usuario {
     /**
      * Contraseña hasheada con BCrypt.
      */
+    /** Hash BCrypt. Nunca se serializa en respuestas (solo se acepta en requests). */
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     @Column(nullable = false)
     private String password;
 

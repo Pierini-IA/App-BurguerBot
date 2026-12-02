@@ -1,6 +1,7 @@
 package com.dioburger.controller;
 
 import com.dioburger.model.entity.Local;
+import com.dioburger.security.TenantGuard;
 import com.dioburger.service.LocalService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,15 +24,26 @@ public abstract class BaseController {
     @Autowired
     protected LocalService localService;
 
+    @Autowired
+    protected TenantGuard tenantGuard;
+
     /**
-     * Obtiene un local por su teléfono (Multi-Tenant ID).
-     * Método de conveniencia usado por todos los controladores.
-     * 
-     * @param telefonoLocal Teléfono del local
-     * @return Local encontrado
+     * Local sobre el que opera el request autenticado (ver ADR-001).
+     * Para roles de local devuelve siempre su propio local; el {@code telefonoLocal} del
+     * request solo se acepta si coincide (si no → 403). El SUPERADMIN elige por teléfono.
+     *
+     * @param telefonoLocal teléfono enviado por el cliente (opcional para roles de local)
+     * @return local del tenant actual
      */
     protected Local obtenerLocal(String telefonoLocal) {
-        return localService.buscarPorTelefono(telefonoLocal);
+        return tenantGuard.resolverLocal(telefonoLocal);
+    }
+
+    /**
+     * Verifica que un recurso pertenezca al local del usuario; si no, 404.
+     */
+    protected void verificarPertenencia(Local localDelRecurso, String descripcion) {
+        tenantGuard.verificarPertenencia(localDelRecurso, descripcion);
     }
 
     /**
@@ -98,19 +110,9 @@ public abstract class BaseController {
      * @param telefonoLocal Teléfono del local a validar
      */
     protected void validarLocal(String telefonoLocal) {
-        localService.buscarPorTelefono(telefonoLocal);
+        tenantGuard.resolverLocal(telefonoLocal);
     }
 
-    /**
-     * Verifica que un recurso pertenezca al local actual (Multi-Tenancy).
-     * 
-     * @param recursoLocalId ID del local del recurso
-     * @param localActualId ID del local actual
-     * @return true si pertenece al mismo local
-     */
-    protected boolean perteneceAlLocal(Long recursoLocalId, Long localActualId) {
-        return recursoLocalId.equals(localActualId);
-    }
 
     /**
      * Loguea el inicio de una operación con formato consistente.

@@ -1,5 +1,7 @@
 package com.dioburger.controller;
 
+import com.dioburger.exception.NotFoundException;
+
 import com.dioburger.model.entity.Pedido;
 import com.dioburger.model.enums.EstadoPedido;
 import com.dioburger.model.enums.Modalidad;
@@ -30,7 +32,7 @@ import java.util.List;
 @RequestMapping("/api/cocina")
 @RequiredArgsConstructor
 @Slf4j
-@PreAuthorize("hasAnyRole('ADMIN', 'COCINA')")
+@PreAuthorize("hasAnyRole('ADMIN', 'COCINA', 'MOSTRADOR', 'SUPERADMIN')")
 public class CocinaController extends BaseController {
 
     private final PedidoRepository pedidoRepository;
@@ -45,7 +47,7 @@ public class CocinaController extends BaseController {
      */
     @GetMapping("/pedidos")
     public ResponseEntity<List<Pedido>> listarPedidosActivos(
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         logOperacionInicio("Cocina lista pedidos activos", telefonoLocal);
 
@@ -82,8 +84,7 @@ public class CocinaController extends BaseController {
         
         log.info("👨‍🍳 Cocina cambia estado del pedido {} a {}", id, nuevoEstado);
 
-        Pedido pedido = pedidoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Pedido no encontrado"));
+        Pedido pedido = buscarPedidoDelLocal(id);
 
         EstadoPedido estadoAnterior = pedido.getEstado();
         pedido.setEstado(nuevoEstado);
@@ -114,11 +115,11 @@ public class CocinaController extends BaseController {
      */
     @GetMapping("/pedidos/historial")
     public ResponseEntity<List<Pedido>> obtenerHistorialPedidos(
-            @RequestParam String telefonoLocal) {
+            @RequestParam(required = false) String telefonoLocal) {
         
         log.info("👨‍🍳 Cocina obtiene historial de pedidos del local: {}", telefonoLocal);
 
-        var local = localService.buscarPorTelefono(telefonoLocal);
+        var local = obtenerLocal(telefonoLocal);
 
         List<Pedido> todosPedidos = pedidoRepository.findByLocalOrderByHoraPedidoDesc(local);
 
@@ -138,8 +139,7 @@ public class CocinaController extends BaseController {
         
         log.info("👨‍🍳 Cocina obtiene detalle del pedido: {}", id);
 
-        Pedido pedido = pedidoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Pedido no encontrado"));
+        Pedido pedido = buscarPedidoDelLocal(id);
 
         log.info("✅ Pedido {} encontrado - Estado: {}", id, pedido.getEstado());
 
@@ -200,8 +200,7 @@ public class CocinaController extends BaseController {
         
         log.info("🚗 Cocina marca pedido en camino: {}", id);
 
-        Pedido pedido = pedidoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Pedido no encontrado"));
+        Pedido pedido = buscarPedidoDelLocal(id);
 
         if (pedido.getModalidad() != Modalidad.DELIVERY) {
             log.warn("⚠️ Intento de marcar EN_CAMINO un pedido que no es DELIVERY");
@@ -232,5 +231,15 @@ public class CocinaController extends BaseController {
         log.info("👨‍🍳 Cocina entrega pedido: {}", id);
 
         return cambiarEstadoPedido(id, EstadoPedido.ENTREGADO);
+    }
+
+    /**
+     * Busca un pedido por id verificando que pertenezca al local del usuario (si no → 404).
+     */
+    private Pedido buscarPedidoDelLocal(Long id) {
+        Pedido pedido = pedidoRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Pedido no encontrado"));
+        verificarPertenencia(pedido.getLocal(), "Pedido " + id);
+        return pedido;
     }
 }

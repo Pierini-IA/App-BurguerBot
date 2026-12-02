@@ -20,7 +20,13 @@ public enum Rol {
     ROLE_ADMIN,
     
     /**
-     * Personal de cocina con acceso limitado a gestión de pedidos.
+     * Personal de cocina: ve pedidos activos y los pasa a "en preparación" / "listo".
      */
-    ROLE_COCINA
+    ROLE_COCINA,
+
+    /**
+     * Personal de mostrador: imprime comandas y pasa pedidos a "en camino" / "entregado".
+     * Ver docs/DECISIONS.md (ADR-004).
+     */
+    ROLE_MOSTRADOR
 }

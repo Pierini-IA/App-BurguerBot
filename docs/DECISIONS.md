@@ -1,0 +1,61 @@
+# Decisiones de arquitectura (ADRs)
+
+Formato corto: contexto → decisión → consecuencias. Una ambigüedad del producto se cierra
+acá antes de codificarla. Plan general del rework: capas L0–L11.
+
+---
+
+## ADR-001 — El local se resuelve desde el usuario autenticado, no desde el request
+
+**Contexto.** Todos los endpoints del panel recibían `telefonoLocal` por query param y lo
+usaban tal cual. Cualquier ADMIN o COCINA autenticado podía leer y modificar datos de otro
+local cambiando ese parámetro o pidiendo un recurso por id ajeno.
+
+**Decisión.**
+- El JWT autentica a un `UsuarioPrincipal` que lleva `localId`.
+- `TenantGuard.resolverLocal(telefonoLocal)` es el único punto de entrada para obtener el
+  local de un request del panel:
+  - ADMIN / COCINA / MOSTRADOR → siempre su propio local. Si mandan un `telefonoLocal`
+    distinto → **403**. (Se tolera que lo manden igual para no romper el front actual.)
+  - SUPERADMIN → elige el local por `telefonoLocal` (obligatorio).
+- Todo recurso buscado por id pasa por `TenantGuard.verificarPertenencia(...)`. Si es de otro
+  local → **404** (no se revela que existe).
+
+**Consecuencias.** Un solo lugar para auditar el aislamiento. Cada capa suma una suite de
+tests cross-tenant (usuario del local A contra recursos del local B).
+
+## ADR-002 — Tests de integración contra Postgres real (Testcontainers)
+
+**Contexto.** Los tests `@SpringBootTest` se conectaban a la base que hubiera en
+`localhost:5432` (en la máquina de desarrollo, un Postgres nativo con otra contraseña), así que
+75 tests fallaban siempre y la suite nunca fue reproducible. El único test con perfil usaba H2
+con `ddl-auto: create-drop`, que no ejecuta las migraciones reales ni detecta problemas de
+lazy loading propios de Postgres.
+
+**Decisión.** `src/test/resources/application.properties` apunta a
+`jdbc:tc:postgresql:16-alpine` (Testcontainers). Todas las pruebas con contexto de Spring
+corren contra Postgres 16 migrado con Flyway. Se elimina H2.
+
+**Consecuencias.** Los tests de integración requieren Docker (local y en CI). Testcontainers
+fijado en 1.21.4: Docker Engine 29 rechaza la API vieja que usa la versión que trae Boot 3.2.
+
+## ADR-003 — Datos demo solo bajo pedido
+
+**Contexto.** `DataInitializer` sembraba locales y usuarios con contraseñas públicas en el
+repo (incluido `superadmin`) en cualquier base vacía, también en producción.
+
+**Decisión.** `app.seed.enabled` (`SEED_DEMO_DATA`), por defecto `true` en desarrollo y
+`false` con el perfil `prod`. La contraseña del superadmin sembrado se toma de
+`SEED_SUPERADMIN_PASSWORD`; si falta, se usa la del JSON con un warning.
+
+## ADR-004 — MOSTRADOR es un rol propio
+
+**Contexto.** La planificación promete 4 roles; el backend tenía 3 y la vista de mostrador la
+usaban COCINA/ADMIN.
+
+**Decisión.** Se agrega `ROLE_MOSTRADOR` (la columna `usuarios.rol` es `VARCHAR(20)` sin
+constraint, no requiere migración). Permisos:
+- COCINA: ve pedidos activos; pasa a EN_PREPARACION y LISTO.
+- MOSTRADOR: ve pedidos activos; imprime; pasa a EN_CAMINO y ENTREGADO.
+- ADMIN: todo lo anterior más gestión.
+La tabla completa de transiciones por rol se fija en la capa L5 (máquina de estados).

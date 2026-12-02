@@ -2,7 +2,9 @@ package com.dioburger.controller;
 
 import com.dioburger.model.dto.JwtResponseDTO;
 import com.dioburger.model.dto.LoginDTO;
+import com.dioburger.security.LoginAttemptService;
 import com.dioburger.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final LoginAttemptService loginAttemptService;
 
     /**
      * Endpoint para autenticar usuarios y obtener un token JWT.
@@ -60,17 +63,28 @@ public class AuthController {
      * }
      */
     @PostMapping("/login")
-    public ResponseEntity<?> login(@Valid @RequestBody LoginDTO loginDTO) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginDTO loginDTO, HttpServletRequest request) {
         log.info("🔐 Petición de login recibida para usuario: {}", loginDTO.getUsername());
+
+        // getRemoteAddr y no X-Forwarded-For: ese header lo controla el cliente y permitiría
+        // esquivar el límite rotándolo.
+        String ip = request.getRemoteAddr();
+        if (loginAttemptService.estaBloqueado(loginDTO.getUsername(), ip)) {
+            log.warn("🚫 Login bloqueado por demasiados intentos: {}", loginDTO.getUsername());
+            return ResponseEntity.status(429).body(
+                    new ErrorResponse("Demasiados intentos fallidos. Probá de nuevo en unos minutos."));
+        }
 
         try {
             JwtResponseDTO response = authService.login(loginDTO);
+            loginAttemptService.registrarExito(loginDTO.getUsername(), ip);
 
             log.info("✅ Login exitoso para usuario: {}", loginDTO.getUsername());
 
             return ResponseEntity.ok(response);
 
         } catch (BadCredentialsException e) {
+            loginAttemptService.registrarFallo(loginDTO.getUsername(), ip);
             log.warn("❌ Login fallido para usuario: {} - {}", 
                     loginDTO.getUsername(), e.getMessage());
 
