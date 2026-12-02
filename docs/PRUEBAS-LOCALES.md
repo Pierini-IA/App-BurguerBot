@@ -145,4 +145,23 @@ Mismo entorno que la parte A, como `admin_recoleta`. Los pedidos se crearon por 
 | H-B2 | **Alta — corregido** | `DialogContent` no limitaba la altura: un producto con receta larga (6 ingredientes) o con la promo activada da un diálogo más alto que la ventana, centrado y sin scroll. El nombre y el botón "Guardar cambios" quedan fuera de pantalla; al intentar clic, cae en el fondo y el diálogo se cierra **sin guardar ni avisar**. **Fix:** `max-h-[calc(100dvh-2rem)] overflow-y-auto` en el componente base (vale para todos los diálogos) | `components/ui/dialog.tsx` |
 | H-B3 | Media — corregido | En modo oscuro, un checkbox tildado no muestra la tilde: `dark:bg-input/30` le ganaba a `data-[state=checked]:bg-primary` y la tilde casi negra quedaba sobre fondo oscuro (se vio en "Medios de pago aceptados" del bot). **Fix:** `dark:data-[state=checked]:bg-primary`, como en shadcn | `components/ui/checkbox.tsx` |
 
-Los fixes de H-A5, H-B2 y H-B3 pasan lint y typecheck; falta verlos en el navegador con un front reconstruido (el de las pruebas era un build anterior).
+Los fixes de H-A5, H-B2 y H-B3 se verificaron en el navegador en la parte C (front reconstruido).
+
+## Pruebas manuales en Chrome — 2 de diciembre de 2026 (partes C y D: cuentas, roles y visual)
+
+Stack recreado desde cero (Docker se había cerrado y la base en tmpfs se perdió): backend y
+front de la rama `integracion-adr017`, que contiene `main`. Los cuatro locales por rubro y sus
+usuarios se volvieron a crear por la API de superadmin, con los datos de `docs/USUARIOS-PRUEBA.md`.
+
+| # | Qué | Resultado |
+|---|---|---|
+| Fixes | H-B2 (diálogo), H-B3 (checkbox), H-A5 (comanda) en el front reconstruido | ✅ El diálogo de Bacon Premium (6 ingredientes + promo) entra en la ventana y scrollea por dentro; la promo se guardó desde la interfaz y la receta quedó intacta. Los checkboxes tildados se ven dorados en oscuro. La comanda dice "Dirección: …" |
+| Menú | Productos sin categoría (ADR-017 / H-A1) | ✅ `GET /api/menu/{tel}` de los tres locales del seed devuelve sus productos en "Otros" |
+| C10 | Roles: `mostrador_cafe` y `cocina_cafe` | ✅ El mostrador entra a `/mostrador` (el café no tiene columna "En camino" por su plantilla de rubro); si intenta `/admin/productos` o `/cocina`, vuelve a `/mostrador`. Por API, productos y superadmin → 403 para los dos roles |
+| C11 | Alta con email desde superadmin | ✅ Al crear 4 locales y 12 usuarios salió un mail por cada uno ("Bienvenidos a Platto, …" y "Tu cuenta en Platto está lista"). El mail no incluye la contraseña |
+| C12 | Recuperar contraseña (`admin_cafe`) | ✅ `/recuperar` responde con un mensaje neutro (no revela si el email existe); el enlace del log lleva a `/restablecer`; con la nueva contraseña entra y con la vieja da 401; reusar el enlace da 400 ("no es válido o ya venció"). Después se volvió a la contraseña documentada |
+| D13 | Landing en celular (375 px) | ✅ Sin scroll horizontal; hero, editor del bot y carruseles de rubros y planes se acomodan. "Reducir movimiento" lo cubre `e2e/a11y.spec.ts` (no se volvió a correr) |
+| D14 | Panel en modo oscuro | ✅ Recorrido en todas las pruebas de A a C sin problemas de contraste fuera de H-B3 |
+
+**Nota de entorno:** los mails de bienvenida y de recuperación apuntan a `http://localhost:3000`
+porque este stack no configura la URL del front; en el deploy tiene que apuntar al dominio real.
