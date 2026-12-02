@@ -120,7 +120,29 @@ sesiones a la vez (el token vive en `localStorage`, que es por origen). Sin clav
 | H-A2 | Media | Sin clave de OpenAI, el simulador muestra al admin el mismo texto genérico que ve un cliente ("Estamos con un problema técnico…") y consume una prueba del día. Convendría decirle al admin que falta la clave de IA | Simulación del bot |
 | H-A3 | Baja | Una ruta inexistente de la API (`GET /api/no-existe`) responde **500** en vez de 404 | `GlobalExceptionHandler` |
 | H-A4 | Baja | Con la ventana de 24 h vencida, el placeholder del campo dice "Tomá la conversación para responder" aunque ya está tomada (el texto de ayuda de abajo sí explica la ventana) | Inbox, campo de respuesta |
-| H-A5 | Baja | En la comanda, la dirección se rotula "Envío:"; cuando el local tenga costo de envío, la comanda va a tener dos renglones "Envío" (dirección y monto) | `TicketComanda` |
+| H-A5 | Baja — corregido | En la comanda, la dirección se rotula "Envío:"; cuando el local tenga costo de envío, la comanda va a tener dos renglones "Envío" (dirección y monto). Confirmado en B5. **Fix:** la dirección ahora dice "Dirección:" | `TicketComanda` |
 | H-A6 | Baja | `GET/PUT /api/local/mi-local/bot` responden 200 en plan Básico (la simulación sí da 402). El bot no corre igual, pero se puede guardar una personalización sin tener la feature | `BotPersonalizacionController` |
 | H-A7 | Baja | El mensaje del 402 dice "Actualiza al plan…" (sin voseo) | Mensaje de `FeatureNotAvailableException` |
 | — | Nota | El login tarda unos 6 s en este entorno (stack local con poca RAM) | — |
+
+## Pruebas manuales en Chrome — 2 de diciembre de 2026 (parte B: lo nuevo de ADR-015)
+
+Mismo entorno que la parte A, como `admin_recoleta`. Los pedidos se crearon por API (ver H-B1).
+
+| # | Qué | Resultado |
+|---|---|---|
+| B5 | Costo de envío: $ 1.500 cargado en el editor del bot; un DELIVERY y un RETIRAR del Truffle Burger ($ 21.000) | ✅ DELIVERY = $ 22.500 y RETIRAR = $ 21.000. La línea "Envío $ 1.500" aparece en el detalle del pedido, en la tarjeta del mostrador y en la comanda |
+| B6 | Promo vigente: Papas Rústicas $ 4.500 con promo a $ 3.000 todo el día | ✅ 2 unidades cobradas $ 6.000, con el precio congelado en el ítem; la lista de productos marca "Promo". ⚠️ La promo no se pudo guardar desde la interfaz la primera vez (H-B2); se cargó por API |
+| B7 | Producto simple (sin receta): "Agua mineral 500 ml" creado desde el panel | ✅ Queda "Sin receta" y disponible; un pedido de 5 se cobra y el stock de ingredientes no cambia |
+| B8 | Cancelar un pedido LISTO como admin (desde el mostrador) | ✅ La confirmación avisa que el stock no vuelve, y no vuelve. Contraprueba: cancelar un PENDIENTE sí devuelve el stock de la receta |
+| B9 | Duración de reserva por local: 60 min en Configuración; reservas de 8 personas | ✅ Dos a las 21:00 ocupan las mesas de 8; una a las 22:00 reutiliza la mesa 12 (libre por la duración de 60 min); una a las 21:30 junta las mesas 9 + 10. El panel muestra "hasta 10:00 p. m.". Se volvió la duración a 120 al terminar |
+
+### Hallazgos
+
+| # | Severidad | Qué pasa | Dónde |
+|---|---|---|---|
+| H-B1 | **Alta (demo)** | No hay forma de cargar un pedido desde el panel (ni en Pedidos ni en Mostrador): solo entran por el bot o por API. Sin clave de OpenAI, en la demo no se puede crear un pedido desde la interfaz. La landing dice "Pedidos del salón o para llevar, con la comanda impresa desde el panel", que da a entender que sí | Panel (falta la pantalla), `components/landing/features.tsx` |
+| H-B2 | **Alta — corregido** | `DialogContent` no limitaba la altura: un producto con receta larga (6 ingredientes) o con la promo activada da un diálogo más alto que la ventana, centrado y sin scroll. El nombre y el botón "Guardar cambios" quedan fuera de pantalla; al intentar clic, cae en el fondo y el diálogo se cierra **sin guardar ni avisar**. **Fix:** `max-h-[calc(100dvh-2rem)] overflow-y-auto` en el componente base (vale para todos los diálogos) | `components/ui/dialog.tsx` |
+| H-B3 | Media — corregido | En modo oscuro, un checkbox tildado no muestra la tilde: `dark:bg-input/30` le ganaba a `data-[state=checked]:bg-primary` y la tilde casi negra quedaba sobre fondo oscuro (se vio en "Medios de pago aceptados" del bot). **Fix:** `dark:data-[state=checked]:bg-primary`, como en shadcn | `components/ui/checkbox.tsx` |
+
+Los fixes de H-A5, H-B2 y H-B3 pasan lint y typecheck; falta verlos en el navegador con un front reconstruido (el de las pruebas era un build anterior).

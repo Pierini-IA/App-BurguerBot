@@ -42,7 +42,7 @@ export function TicketComanda({ pedido, nombreLocal, reimpresion }: TicketComand
       </div>
       {pedido.cliente?.nombre && <div>Cliente: {pedido.cliente.nombre}</div>}
       {pedido.cliente?.telefono && <div>Tel: {pedido.cliente.telefono}</div>}
-      {pedido.modalidad === Modalidad.DELIVERY && pedido.direccionEnvio && <div>Envío: {pedido.direccionEnvio}</div>}
+      {pedido.modalidad === Modalidad.DELIVERY && pedido.direccionEnvio && <div>Dirección: {pedido.direccionEnvio}</div>}
 
       <div>{LINEA}</div>
 
