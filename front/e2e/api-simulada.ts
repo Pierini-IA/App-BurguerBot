@@ -254,7 +254,56 @@ export const CORS = {
   "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
 };
 
-export const responderJson = (route: Route, body: unknown, status = 200) =>
+// ── Bot (ADR-010) e inbox (ADR-013) ────────────────────────────────────────────
+
+const VOZ_CLASICA = { nombreBot: null, tono: "AMABLE", registro: "VOS", emojis: "POCOS", largoRespuesta: "CORTO", estiloCierre: "NINGUNO" };
+
+const BOT_PLANTILLAS = [
+  { id: "CLASICA", nombre: "Clásica", descripcion: "Cordial y breve, tuteando con vos.", voz: VOZ_CLASICA },
+  { id: "AGIL", nombre: "Ágil", descripcion: "Al grano.", voz: { ...VOZ_CLASICA, tono: "DIRECTO", emojis: "NINGUNO", largoRespuesta: "MUY_CORTO", estiloCierre: "PREGUNTA" } },
+];
+
+const BOT_PERSONALIZACION = {
+  plantilla: "CLASICA",
+  voz: { ...VOZ_CLASICA, nombreBot: "Tomi" },
+  mensajes: { saludo: "¡Hola! Bienvenido", fueraDeHorario: null },
+  negocio: {
+    zonasEnvio: ["Palermo"],
+    costoEnvio: 1500,
+    mediosPago: ["EFECTIVO", "TRANSFERENCIA", "TARJETA_DEBITO", "TARJETA_CREDITO", "QR"],
+    notas: null,
+    promosDestacadas: [],
+  },
+};
+
+/** ISO local sin zona, como `LocalDateTime` del backend. */
+function haceMinutos(min: number): string {
+  const d = new Date(Date.now() - min * 60_000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+const INBOX_CONVERSACIONES = [
+  {
+    id: 1, canal: "WHATSAPP", clienteId: "5491100001111", clienteNombre: "Ana Pérez", estado: "BOT",
+    tomadaPorId: null, tomadaPor: null, tomadaEn: null,
+    ultimoMensaje: "¿Tienen sin TACC?", ultimoMensajeAutor: "CLIENTE", ultimoMensajeEn: haceMinutos(2), noLeidos: 2,
+  },
+  {
+    id: 2, canal: "INSTAGRAM_COMMENT", clienteId: "ig-778", clienteNombre: "lu.martinez", estado: "HUMANO",
+    tomadaPorId: 99, tomadaPor: "otro_admin", tomadaEn: haceMinutos(30),
+    ultimoMensaje: "Te escribo por privado", ultimoMensajeAutor: "HUMANO", ultimoMensajeEn: haceMinutos(25), noLeidos: 0,
+  },
+];
+
+function inboxMensajesDemo(conversacionId: number) {
+  return [
+    { id: conversacionId * 10 + 1, conversacionId, direccion: "ENTRANTE", autor: "CLIENTE", texto: "Hola, ¿están abiertos?", usuario: null, creadoEn: haceMinutos(5) },
+    { id: conversacionId * 10 + 2, conversacionId, direccion: "SALIENTE", autor: "BOT", texto: "¡Hola! Sí, hasta las 23.", usuario: null, creadoEn: haceMinutos(4) },
+  ];
+}
+
+export const responderJson =(route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, headers: CORS, contentType: "application/json", body: JSON.stringify(body) });
 
 /** Patrón de las URLs del backend (API REST y SockJS). */
@@ -330,7 +379,17 @@ function respuestaPorDefecto(path: string, metodo: string, plan: PlanSimulado, p
       return LOCALES;
     case "/superadmin/usuarios":
       return USUARIOS;
+    case "/local/mi-local/bot":
+      return BOT_PERSONALIZACION;
+    case "/local/mi-local/bot/plantillas":
+      return BOT_PLANTILLAS;
+    case "/local/inbox":
+      return { contenido: INBOX_CONVERSACIONES, pagina: 0, tamanio: 30, totalElementos: INBOX_CONVERSACIONES.length, totalPaginas: 1 };
   }
+  const inboxMensajes = path.match(/^\/local\/inbox\/(\d+)\/mensajes$/);
+  if (inboxMensajes) return { mensajes: inboxMensajesDemo(Number(inboxMensajes[1])), hayAnteriores: false };
+  const inboxConversacion = path.match(/^\/local\/inbox\/(\d+)$/);
+  if (inboxConversacion) return INBOX_CONVERSACIONES.find((c) => c.id === Number(inboxConversacion[1])) ?? {};
   const productoExtras = path.match(/^\/admin\/productos\/\d+\/extras$/);
   if (productoExtras) return EXTRAS;
   const pedido = path.match(/^\/(?:local|cocina)\/pedidos\/(\d+)$/);

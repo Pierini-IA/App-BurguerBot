@@ -407,6 +407,68 @@ reserva FINALIZADA podía cancelarse), y la tool `crear_reserva` del bot no cheq
 5. `HorarioService.getHorariosSugeridosReservas` (sin uso) no contempla franjas que cruzan la
    medianoche ni la ocupación; quedó como estaba.
 
+## ADR-013 — Inbox de conversaciones con toma de control humana
+
+**Contexto.** El bot responde solo por WhatsApp y comentarios de Instagram/Facebook, pero el
+local no veía esas conversaciones ni podía intervenir: si el cliente pedía hablar con una
+persona, o el bot se trababa, no había forma de cortarlo en ESA conversación sin pausar el bot
+para todo el local (`botActivo`, ADR-010). La memoria del agente (`conversacion_mensajes`, V10)
+no sirve como historial: vence a las 2 h, no distingue canal y solo guarda turnos user/assistant.
+
+**Decisión.**
+- Migración **`V16__inbox_conversaciones.sql`**:
+  - `inbox_conversaciones`: una por **(local, canal, cliente)** (índice único). Canal =
+    `ChannelName`; cliente = teléfono en WhatsApp o id del autor en comentarios (si Meta no lo
+    manda, el comment_id). Estado **BOT | HUMANO**, `tomada_por_id` + `tomada_en`, resumen del
+    último mensaje (texto recortado a 500, autor, fecha), `ultimo_id_externo_entrante` (el
+    comment_id al que se responde a mano) y `no_leidos`. Índice `(local_id, ultimo_mensaje_en
+    DESC, id DESC)`.
+  - `inbox_mensajes`: dirección ENTRANTE/SALIENTE, autor CLIENTE/BOT/HUMANO, texto, id externo,
+    usuario (si respondió una persona), fecha. Lleva `local_id` redundante para filtrar siempre
+    por local; índices por conversación y por `(local_id, creado_en DESC)`.
+- **Webhook de Meta.** Firma, parseo, gating por plan y dedupe quedan igual y en el mismo orden.
+  Después del dedupe el mensaje se guarda en el inbox **siempre** (aunque el bot esté pausado),
+  y recién ahí se decide: bot pausado → no responde; conversación en **HUMANO** → no responde
+  (el texto también va a la memoria del agente, para que tenga el contexto cuando se la
+  devuelvan). Antes de generar la respuesta y otra vez antes de enviarla se vuelve a consultar
+  el estado: si alguien la tomó durante el buffer de 12 s de WhatsApp o mientras el modelo
+  pensaba, la respuesta del bot se descarta. La respuesta enviada se guarda como autor BOT. Si
+  el inbox falla, se loguea y el bot sigue como si estuviera en BOT.
+- **API** `/api/local/inbox` (ADMIN y SUPERADMIN; MOSTRADOR/COCINA → 403; local por
+  `TenantGuard`, id de otro local → 404; `@RequiresFeature(BOT_WHATSAPP)` → 402):
+  `GET /` (paginado, `estado`, `canal`, `q` sobre nombre/cliente/último mensaje),
+  `GET /{id}`, `GET /{id}/mensajes?antesDe=&limite=` (cronológico, paginado hacia atrás),
+  `POST /{id}/leer`, `POST /{id}/tomar`, `POST /{id}/devolver`, `POST /{id}/responder`.
+- **Reglas.** Tomar una conversación propia es idempotente; tomar una que atiende otro → **409**
+  (`EstadoConversacionInvalidoException`). Responder exige HUMANO y que la haya tomado quien
+  responde (si no, 409); el texto (1–4096) sale por el `ChannelAdapter` del canal, así que
+  respeta `app.meta.dry-run-send`. En comentarios se responde al último comment_id del cliente.
+  Devolver al bot lo puede hacer cualquier ADMIN del local (una conversación no queda trabada
+  si quien la tomó se fue) y es idempotente. Los cambios bloquean la fila de la conversación
+  (`SELECT ... FOR UPDATE`); la creación usa `INSERT ... ON CONFLICT DO NOTHING` para que dos
+  webhooks simultáneos del mismo cliente no choquen.
+- **Tiempo real.** Cada cambio publica un evento (`MENSAJE_NUEVO` con conversación y mensaje,
+  o `CONVERSACION_ACTUALIZADA`) en **`/topic/inbox/{telefonoLocal}`**, después del commit.
+  `StompAuthChannelInterceptor` (ADR-009) acepta ese prefijo solo para ADMIN del mismo local o
+  SUPERADMIN: lleva texto de clientes y COCINA/MOSTRADOR no lo necesitan.
+- **Front.** `/admin/inbox` (entrada "Inbox" gateada por `BOT_WHATSAPP`): lista + detalle, en
+  móvil lista → detalle.
+
+**Decisiones abiertas.**
+1. **Ventana de 24 h de WhatsApp**: Meta rechaza mensajes libres si el cliente no escribió en
+   las últimas 24 h. Los adapters tragan el error (solo loguean), así que el panel muestra la
+   respuesta como enviada aunque Meta la rechace. ¿Se propaga el error del adapter o se avisa
+   en la UI cuando pasaron 24 h?
+2. **Devolución automática**: una conversación tomada queda en HUMANO hasta que alguien la
+   devuelva. ¿Timeout (por ejemplo, 30 min sin respuesta humana) que la devuelva al bot?
+3. **Pedido de "hablar con una persona"**: hoy el bot no puede pasar la conversación a HUMANO
+   por sí mismo. ¿Tool `derivar_a_humano` que la marque y avise al panel?
+4. **Retención**: el historial no vence. ¿Purga o anonimización después de N días?
+5. **Envío dentro de la transacción**: responder llama a Meta con la fila bloqueada (hasta
+   10 s de timeout). Con volumen alto conviene enviar fuera de la transacción.
+6. **Respuestas del bot descartadas**: si la toman mientras el modelo pensaba, la respuesta no
+   se envía pero el agente ya la guardó en su memoria.
+
 ## ADR-014 — Emails P1: avisos al local, resúmenes y contacto de la landing
 
 **Contexto.** ADR-011 dejó el servicio de emails (registro con dedupe, envío después del
@@ -496,65 +558,3 @@ llegara a algún lado (abría WhatsApp).
 3. **Destinatario del error del bot**: ¿también el email del local aunque haya ADMIN con email?
    Hoy solo cae al local si ningún ADMIN tiene.
 4. **Resumen diario sin pedidos**: se manda igual ("0 pedidos"). ¿Conviene omitirlo?
-
-## ADR-013 — Inbox de conversaciones con toma de control humana
-
-**Contexto.** El bot responde solo por WhatsApp y comentarios de Instagram/Facebook, pero el
-local no veía esas conversaciones ni podía intervenir: si el cliente pedía hablar con una
-persona, o el bot se trababa, no había forma de cortarlo en ESA conversación sin pausar el bot
-para todo el local (`botActivo`, ADR-010). La memoria del agente (`conversacion_mensajes`, V10)
-no sirve como historial: vence a las 2 h, no distingue canal y solo guarda turnos user/assistant.
-
-**Decisión.**
-- Migración **`V16__inbox_conversaciones.sql`**:
-  - `inbox_conversaciones`: una por **(local, canal, cliente)** (índice único). Canal =
-    `ChannelName`; cliente = teléfono en WhatsApp o id del autor en comentarios (si Meta no lo
-    manda, el comment_id). Estado **BOT | HUMANO**, `tomada_por_id` + `tomada_en`, resumen del
-    último mensaje (texto recortado a 500, autor, fecha), `ultimo_id_externo_entrante` (el
-    comment_id al que se responde a mano) y `no_leidos`. Índice `(local_id, ultimo_mensaje_en
-    DESC, id DESC)`.
-  - `inbox_mensajes`: dirección ENTRANTE/SALIENTE, autor CLIENTE/BOT/HUMANO, texto, id externo,
-    usuario (si respondió una persona), fecha. Lleva `local_id` redundante para filtrar siempre
-    por local; índices por conversación y por `(local_id, creado_en DESC)`.
-- **Webhook de Meta.** Firma, parseo, gating por plan y dedupe quedan igual y en el mismo orden.
-  Después del dedupe el mensaje se guarda en el inbox **siempre** (aunque el bot esté pausado),
-  y recién ahí se decide: bot pausado → no responde; conversación en **HUMANO** → no responde
-  (el texto también va a la memoria del agente, para que tenga el contexto cuando se la
-  devuelvan). Antes de generar la respuesta y otra vez antes de enviarla se vuelve a consultar
-  el estado: si alguien la tomó durante el buffer de 12 s de WhatsApp o mientras el modelo
-  pensaba, la respuesta del bot se descarta. La respuesta enviada se guarda como autor BOT. Si
-  el inbox falla, se loguea y el bot sigue como si estuviera en BOT.
-- **API** `/api/local/inbox` (ADMIN y SUPERADMIN; MOSTRADOR/COCINA → 403; local por
-  `TenantGuard`, id de otro local → 404; `@RequiresFeature(BOT_WHATSAPP)` → 402):
-  `GET /` (paginado, `estado`, `canal`, `q` sobre nombre/cliente/último mensaje),
-  `GET /{id}`, `GET /{id}/mensajes?antesDe=&limite=` (cronológico, paginado hacia atrás),
-  `POST /{id}/leer`, `POST /{id}/tomar`, `POST /{id}/devolver`, `POST /{id}/responder`.
-- **Reglas.** Tomar una conversación propia es idempotente; tomar una que atiende otro → **409**
-  (`EstadoConversacionInvalidoException`). Responder exige HUMANO y que la haya tomado quien
-  responde (si no, 409); el texto (1–4096) sale por el `ChannelAdapter` del canal, así que
-  respeta `app.meta.dry-run-send`. En comentarios se responde al último comment_id del cliente.
-  Devolver al bot lo puede hacer cualquier ADMIN del local (una conversación no queda trabada
-  si quien la tomó se fue) y es idempotente. Los cambios bloquean la fila de la conversación
-  (`SELECT ... FOR UPDATE`); la creación usa `INSERT ... ON CONFLICT DO NOTHING` para que dos
-  webhooks simultáneos del mismo cliente no choquen.
-- **Tiempo real.** Cada cambio publica un evento (`MENSAJE_NUEVO` con conversación y mensaje,
-  o `CONVERSACION_ACTUALIZADA`) en **`/topic/inbox/{telefonoLocal}`**, después del commit.
-  `StompAuthChannelInterceptor` (ADR-009) acepta ese prefijo solo para ADMIN del mismo local o
-  SUPERADMIN: lleva texto de clientes y COCINA/MOSTRADOR no lo necesitan.
-- **Front.** `/admin/inbox` (entrada "Inbox" gateada por `BOT_WHATSAPP`): lista + detalle, en
-  móvil lista → detalle.
-
-**Decisiones abiertas.**
-1. **Ventana de 24 h de WhatsApp**: Meta rechaza mensajes libres si el cliente no escribió en
-   las últimas 24 h. Los adapters tragan el error (solo loguean), así que el panel muestra la
-   respuesta como enviada aunque Meta la rechace. ¿Se propaga el error del adapter o se avisa
-   en la UI cuando pasaron 24 h?
-2. **Devolución automática**: una conversación tomada queda en HUMANO hasta que alguien la
-   devuelva. ¿Timeout (por ejemplo, 30 min sin respuesta humana) que la devuelva al bot?
-3. **Pedido de "hablar con una persona"**: hoy el bot no puede pasar la conversación a HUMANO
-   por sí mismo. ¿Tool `derivar_a_humano` que la marque y avise al panel?
-4. **Retención**: el historial no vence. ¿Purga o anonimización después de N días?
-5. **Envío dentro de la transacción**: responder llama a Meta con la fila bloqueada (hasta
-   10 s de timeout). Con volumen alto conviene enviar fuera de la transacción.
-6. **Respuestas del bot descartadas**: si la toman mientras el modelo pensaba, la respuesta no
-   se envía pero el agente ya la guardó en su memoria.

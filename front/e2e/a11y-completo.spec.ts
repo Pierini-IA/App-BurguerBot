@@ -47,6 +47,8 @@ const RUTAS: Ruta[] = [
   { ruta: "/admin/mesas", nombre: "admin · mesas", rol: "ROLE_ADMIN" },
   { ruta: "/admin/reportes", nombre: "admin · reportes", rol: "ROLE_ADMIN" },
   { ruta: "/admin/configuracion", nombre: "admin · configuración", rol: "ROLE_ADMIN" },
+  { ruta: "/admin/bot", nombre: "admin · bot", rol: "ROLE_ADMIN" },
+  { ruta: "/admin/inbox", nombre: "admin · inbox", rol: "ROLE_ADMIN" },
 
   // Gating por plan
   {
