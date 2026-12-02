@@ -77,8 +77,10 @@ public class PedidoStateMachine {
     }
 
     /**
-     * Grafo de transiciones. CONFIRMADO no tiene aristas de entrada (ningún flujo lo produce
-     * hoy); sus salidas son las mismas que PENDIENTE para no dejar varados datos viejos.
+     * Grafo de transiciones. El flujo es {@code PENDIENTE → EN_PREPARACION} (ADR-015):
+     * CONFIRMADO salió del flujo y no es destino de nadie; queda en el enum solo por datos
+     * viejos, con las mismas salidas que PENDIENTE (EN_PREPARACION o CANCELADO) para no
+     * dejarlos varados.
      */
     private static final List<Transicion> TRANSICIONES = List.of(
             // Cocina
@@ -92,8 +94,19 @@ public class PedidoStateMachine {
             // Cancelación (restaura stock)
             new Transicion(PENDIENTE, CANCELADO, gestionMas(BOT)),
             new Transicion(CONFIRMADO, CANCELADO, gestionMas(BOT)),
-            new Transicion(EN_PREPARACION, CANCELADO, gestionMas(BOT))
+            new Transicion(EN_PREPARACION, CANCELADO, gestionMas(BOT)),
+            // Cancelar un LISTO (cliente que no retira): solo gestión y SIN devolver stock,
+            // porque la comida ya se hizo (ADR-015).
+            new Transicion(LISTO, CANCELADO, gestionMas())
     );
+
+    /**
+     * ¿Cancelar desde {@code desde} devuelve el stock? Desde LISTO no: los ingredientes ya se
+     * usaron. En el resto de los cancelables sí (regla de ADR-007).
+     */
+    public static boolean cancelarRestauraStock(EstadoPedido desde) {
+        return desde != LISTO;
+    }
 
     /** Todas las transiciones definidas (para documentación y tests). */
     public List<Transicion> transiciones() {
@@ -130,6 +143,10 @@ public class PedidoStateMachine {
         if (actual == nuevoEstado) {
             throw new EstadoPedidoInvalidoException(
                     "El pedido " + pedido.getId() + " ya está en estado " + actual);
+        }
+        if (nuevoEstado == CONFIRMADO) {
+            throw new EstadoPedidoInvalidoException(
+                    "CONFIRMADO ya no se usa: el pedido pasa de PENDIENTE a EN_PREPARACION");
         }
 
         Transicion transicion = buscar(actual, nuevoEstado).orElseThrow(() ->

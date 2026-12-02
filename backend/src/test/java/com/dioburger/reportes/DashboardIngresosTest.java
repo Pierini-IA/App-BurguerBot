@@ -69,7 +69,7 @@ class DashboardIngresosTest {
     @BeforeEach
     void setUp() {
         recoleta = localRepository.findByTelefono(TEL_RECOLETA).orElseThrow();
-        cliente = clienteRepository.save(Cliente.builder()
+        cliente = clienteRepository.save(Cliente.builder().local(recoleta)
                 .nombre("Cliente dashboard").telefono("+54911" + System.nanoTime() % 100_000_000).build());
     }
 

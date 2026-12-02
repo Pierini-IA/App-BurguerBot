@@ -69,6 +69,12 @@ export function TicketComanda({ pedido, nombreLocal, reimpresion }: TicketComand
 
       <div>{LINEA}</div>
 
+      {Number(pedido.costoEnvio ?? 0) > 0 && (
+        <div className="flex justify-between">
+          <span>Envío</span>
+          <span>{precioAR.format(Number(pedido.costoEnvio))}</span>
+        </div>
+      )}
       <div className="flex justify-between text-sm font-bold">
         <span>TOTAL</span>
         <span>{precioAR.format(pedido.total ?? 0)}</span>

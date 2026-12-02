@@ -1,5 +1,7 @@
 package com.dioburger.service;
 
+import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
+import com.dioburger.ai.personalizacion.PersonalizacionBotService;
 import com.dioburger.exception.EstadoPedidoInvalidoException;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.exception.TransicionNoPermitidaException;
@@ -61,6 +63,8 @@ class PedidoServiceEstadosYExtrasTest {
     @Mock WebhookNotificacionService webhookNotificacionService;
     @Mock LocalService localService;
     @Spy PedidoStateMachine stateMachine = new PedidoStateMachine();
+    @Spy PromocionService promocionService = new PromocionService();
+    @Mock PersonalizacionBotService personalizacionBotService;
 
     @InjectMocks PedidoService pedidoService;
 
@@ -88,7 +92,7 @@ class PedidoServiceEstadosYExtrasTest {
 
         when(localService.buscarPorTelefono(TEL_LOCAL)).thenReturn(local);
         when(pedidoRepository.findByRequestId(anyString())).thenReturn(Optional.empty());
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(productoRepository.findById(10L)).thenReturn(Optional.of(hamburguesa));
         when(stockService.verificarDisponibilidad(any())).thenReturn(true);
         when(stockService.verificarStock(any(), anyInt())).thenReturn(true);
@@ -308,11 +312,12 @@ class PedidoServiceEstadosYExtrasTest {
         }
 
         @Test
-        @DisplayName("Pedido LISTO no se puede cancelar → 409")
+        @DisplayName("El bot no puede cancelar un pedido LISTO → 403 (solo gestión, ADR-015)")
         void listoNoSeCancela() {
-            pedidoExistente(EstadoPedido.LISTO, Modalidad.RETIRAR);
+            Pedido pedido = pedidoExistente(EstadoPedido.LISTO, Modalidad.RETIRAR);
             assertThatThrownBy(() -> pedidoService.cancelarPedido(50L, dto, TEL_LOCAL, TEL_CLIENTE))
-                    .isInstanceOf(EstadoPedidoInvalidoException.class);
+                    .isInstanceOf(TransicionNoPermitidaException.class);
+            assertThat(pedido.getEstado()).isEqualTo(EstadoPedido.LISTO);
             verify(stockService, never()).restaurarStock(any(), anyInt());
         }
     }
@@ -396,6 +401,159 @@ class PedidoServiceEstadosYExtrasTest {
             when(pedidoRepository.findById(404L)).thenReturn(Optional.empty());
             assertThatThrownBy(() -> pedidoService.cambiarEstado(404L, EstadoPedido.LISTO, Actor.ADMIN))
                     .isInstanceOf(NotFoundException.class);
+        }
+
+        @Test
+        @DisplayName("ADMIN cancela un LISTO: queda CANCELADO y el stock NO se devuelve (ADR-015)")
+        void adminCancelaListoSinDevolverStock() {
+            pedidoExistente(EstadoPedido.LISTO, Modalidad.RETIRAR);
+
+            Pedido pedido = pedidoService.cambiarEstado(50L, EstadoPedido.CANCELADO, Actor.ADMIN);
+
+            assertThat(pedido.getEstado()).isEqualTo(EstadoPedido.CANCELADO);
+            verify(stockService, never()).restaurarStock(any(), anyInt());
+            verify(webSocketService).notificarPedidoCancelado(pedido);
+        }
+
+        @Test
+        @DisplayName("COCINA no puede cancelar un LISTO (403) y el pedido no cambia")
+        void cocinaNoCancelaListo() {
+            Pedido pedido = pedidoExistente(EstadoPedido.LISTO, Modalidad.RETIRAR);
+            assertThatThrownBy(() -> pedidoService.cambiarEstado(50L, EstadoPedido.CANCELADO, Actor.COCINA))
+                    .isInstanceOf(TransicionNoPermitidaException.class);
+            assertThat(pedido.getEstado()).isEqualTo(EstadoPedido.LISTO);
+            verify(pedidoRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Pedir CONFIRMADO → 409 aunque sea ADMIN, y no se guarda")
+        void confirmadoRechazado() {
+            Pedido pedido = pedidoExistente(EstadoPedido.PENDIENTE, Modalidad.RETIRAR);
+            assertThatThrownBy(() -> pedidoService.cambiarEstado(50L, EstadoPedido.CONFIRMADO, Actor.ADMIN))
+                    .isInstanceOf(EstadoPedidoInvalidoException.class);
+            assertThat(pedido.getEstado()).isEqualTo(EstadoPedido.PENDIENTE);
+            verify(pedidoRepository, never()).save(any());
+        }
+    }
+
+    // ==================== ADR-015: promo, envío y cliente por local ====================
+
+    @Nested
+    @DisplayName("Precio de promo, costo de envío y cliente por local (ADR-015)")
+    class PromoEnvioCliente {
+
+        PersonalizacionBotDTO conEnvio(String costo) {
+            return PersonalizacionBotDTO.builder()
+                    .negocio(PersonalizacionBotDTO.Negocio.builder()
+                            .costoEnvio(costo != null ? new BigDecimal(costo) : null)
+                            .build())
+                    .build();
+        }
+
+        PedidoDTO delivery(PedidoItemDTO... items) {
+            PedidoDTO dto = pedidoDTO(items);
+            dto.setModalidad("DELIVERY");
+            dto.setDireccionEnvio("Av. Siempre Viva 742");
+            return dto;
+        }
+
+        @Test
+        @DisplayName("Promo vigente: el item se cobra al precio de promo (2 × 4000 = 8000)")
+        void promoVigenteCobraPrecioPromo() {
+            hamburguesa.setTienePromocion(true);
+            hamburguesa.setPrecioPromocion(new BigDecimal("4000"));
+            doReturn(true).when(promocionService).esPromocionActiva(any(Producto.class), any(LocalDateTime.class));
+
+            Pedido pedido = pedidoService.crearPedido(pedidoDTO(item(10L, 2)), TEL_LOCAL);
+
+            assertThat(pedido.getTotal()).isEqualByComparingTo("8000");
+            assertThat(pedido.getItems().get(0).getPrecioProducto()).isEqualByComparingTo("4000");
+            assertThat(pedido.getItems().get(0).getPrecioUnitario()).isEqualByComparingTo("4000");
+        }
+
+        @Test
+        @DisplayName("Promo no vigente: se cobra el precio normal (2 × 5000 = 10000)")
+        void promoNoVigenteCobraPrecioNormal() {
+            hamburguesa.setTienePromocion(true);
+            hamburguesa.setPrecioPromocion(new BigDecimal("4000"));
+            doReturn(false).when(promocionService).esPromocionActiva(any(Producto.class), any(LocalDateTime.class));
+
+            Pedido pedido = pedidoService.crearPedido(pedidoDTO(item(10L, 2)), TEL_LOCAL);
+
+            assertThat(pedido.getTotal()).isEqualByComparingTo("10000");
+            assertThat(pedido.getItems().get(0).getPrecioProducto()).isEqualByComparingTo("5000");
+        }
+
+        @Test
+        @DisplayName("Promo vigente con extras: (4000 + 1000) × 2 = 10000")
+        void promoConExtras() {
+            hamburguesa.setTienePromocion(true);
+            hamburguesa.setPrecioPromocion(new BigDecimal("4000"));
+            doReturn(true).when(promocionService).esPromocionActiva(any(Producto.class), any(LocalDateTime.class));
+
+            Pedido pedido = pedidoService.crearPedido(pedidoDTO(item(10L, 2, 100L)), TEL_LOCAL);
+
+            assertThat(pedido.getTotal()).isEqualByComparingTo("10000");
+        }
+
+        @Test
+        @DisplayName("DELIVERY suma el costo de envío del local y lo guarda en el pedido")
+        void deliverySumaEnvio() {
+            when(personalizacionBotService.obtener(local)).thenReturn(conEnvio("1500"));
+
+            Pedido pedido = pedidoService.crearPedido(delivery(item(10L, 2)), TEL_LOCAL);
+
+            assertThat(pedido.getCostoEnvio()).isEqualByComparingTo("1500");
+            assertThat(pedido.getTotal()).isEqualByComparingTo("11500"); // 2 × 5000 + 1500
+        }
+
+        @Test
+        @DisplayName("RETIRAR no paga envío aunque el local tenga costo configurado")
+        void retirarSinEnvio() {
+            when(personalizacionBotService.obtener(local)).thenReturn(conEnvio("1500"));
+
+            Pedido pedido = pedidoService.crearPedido(pedidoDTO(item(10L, 2)), TEL_LOCAL);
+
+            assertThat(pedido.getCostoEnvio()).isEqualByComparingTo("0");
+            assertThat(pedido.getTotal()).isEqualByComparingTo("10000");
+        }
+
+        @Test
+        @DisplayName("DELIVERY con costo de envío null o 0 = sin costo")
+        void deliverySinCostoConfigurado() {
+            when(personalizacionBotService.obtener(local)).thenReturn(conEnvio(null));
+            Pedido sinCosto = pedidoService.crearPedido(delivery(item(10L, 1)), TEL_LOCAL);
+            assertThat(sinCosto.getCostoEnvio()).isEqualByComparingTo("0");
+            assertThat(sinCosto.getTotal()).isEqualByComparingTo("5000");
+
+            when(personalizacionBotService.obtener(local)).thenReturn(conEnvio("0"));
+            Pedido cero = pedidoService.crearPedido(delivery(item(10L, 1)), TEL_LOCAL);
+            assertThat(cero.getTotal()).isEqualByComparingTo("5000");
+        }
+
+        @Test
+        @DisplayName("Modificar un DELIVERY conserva el envío cobrado al crearlo")
+        void modificarConservaEnvio() {
+            Pedido existente = pedidoExistente(EstadoPedido.PENDIENTE, Modalidad.DELIVERY);
+            existente.setCostoEnvio(new BigDecimal("1500"));
+
+            Pedido pedido = pedidoService.modificarPedido(50L,
+                    ModificarPedidoDTO.builder().requestId("MOD-ENV").items(List.of(item(10L, 1))).build(), TEL_LOCAL);
+
+            assertThat(pedido.getTotal()).isEqualByComparingTo("6500"); // 5000 + 1500
+        }
+
+        @Test
+        @DisplayName("El cliente se busca y se crea dentro del local del pedido")
+        void clienteDelLocal() {
+            when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.empty());
+            when(clienteRepository.save(any(Cliente.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            Pedido pedido = pedidoService.crearPedido(pedidoDTO(item(10L, 1)), TEL_LOCAL);
+
+            verify(clienteRepository).findByLocalAndTelefono(local, TEL_CLIENTE);
+            assertThat(pedido.getCliente().getLocal()).isSameAs(local);
+            assertThat(pedido.getCliente().getTelefono()).isEqualTo(TEL_CLIENTE);
         }
     }
 }

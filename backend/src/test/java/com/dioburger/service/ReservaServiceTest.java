@@ -105,7 +105,7 @@ class ReservaServiceTest {
         when(mesaRepository.findHabilitadasForUpdate(local)).thenReturn(List.of(mesa2p, mesa4p, mesa6p));
         when(reservaRepository.findMesasOcupadasEntre(any(), any(), any(), any())).thenReturn(Set.of());
         when(reservaRepository.countActivasEnTurno(any(), any(), any(), any())).thenReturn(0L);
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.of(cliente));
         when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
         when(reservaMapper.toResponseDTO(any(Reserva.class))).thenAnswer(inv -> {
             Reserva r = inv.getArgument(0);
@@ -221,7 +221,7 @@ class ReservaServiceTest {
     @Test
     @DisplayName("cliente nuevo se crea")
     void clienteNuevo() {
-        when(clienteRepository.findByTelefono(anyString())).thenReturn(Optional.empty());
+        when(clienteRepository.findByLocalAndTelefono(any(), anyString())).thenReturn(Optional.empty());
         when(clienteRepository.save(any(Cliente.class))).thenAnswer(inv -> inv.getArgument(0));
 
         reservaService.crearReserva(TEL, dto);

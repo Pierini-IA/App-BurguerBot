@@ -1,5 +1,6 @@
 package com.dioburger.service;
 
+import com.dioburger.config.ZonaHoraria;
 import com.dioburger.model.entity.Producto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -61,11 +62,44 @@ public class PromocionService {
      * @return true si la promoción está activa ahora
      */
     public boolean esPromocionActiva(Producto producto) {
+        return esPromocionActiva(producto, ZonaHoraria.ahora());
+    }
+
+    /**
+     * Precio unitario que se cobra por el producto en un pedido (ADR-015): el de promoción si
+     * la promo está vigente en este momento (hora argentina), y si no el precio del producto.
+     * Es la misma regla de vigencia que usa el menú para mostrar la promo, así lo que se ve es
+     * lo que se paga.
+     *
+     * @param producto producto a cobrar
+     * @return precio unitario sin extras
+     */
+    public BigDecimal precioDeVenta(Producto producto) {
+        return precioDeVenta(producto, ZonaHoraria.ahora());
+    }
+
+    /** Igual que {@link #precioDeVenta(Producto)} pero en un momento dado (hora argentina). */
+    public BigDecimal precioDeVenta(Producto producto, LocalDateTime momento) {
+        if (producto.getPrecioPromocion() != null && esPromocionActiva(producto, momento)) {
+            return producto.getPrecioPromocion();
+        }
+        return producto.getPrecio();
+    }
+
+    /**
+     * ¿La promoción del producto está vigente en {@code momento}? Mira el día de la semana y
+     * la franja horaria configurados (sin días = todos; sin horario = todo el día).
+     *
+     * @param producto Producto a evaluar
+     * @param momento  fecha y hora en Argentina
+     * @return true si la promoción aplica en ese momento
+     */
+    public boolean esPromocionActiva(Producto producto, LocalDateTime momento) {
         if (producto.getTienePromocion() == null || !producto.getTienePromocion()) {
             return false;
         }
 
-        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime ahora = momento;
         LocalTime horaActual = ahora.toLocalTime();
         DayOfWeek diaActual = ahora.getDayOfWeek();
 

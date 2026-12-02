@@ -185,7 +185,7 @@ class StockConcurrenciaIntegrationTest {
         assertThat(stockEnBase()).isEqualByComparingTo("0");
 
         Long pedidoId = tx.execute(s -> {
-            Cliente cliente = clienteRepository.save(Cliente.builder()
+            Cliente cliente = clienteRepository.save(Cliente.builder().local(palermo)
                     .nombre("Cliente stock").telefono("+54911" + System.nanoTime() % 100_000_000).build());
             clientesCreados.add(cliente.getId());
             Pedido pedido = Pedido.builder()

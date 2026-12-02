@@ -30,6 +30,8 @@ const TABLA_ADR_007: Array<[EstadoPedido, EstadoPedido, string[], boolean?]> = [
   [EstadoPedido.PENDIENTE, EstadoPedido.CANCELADO, [S, A]],
   [EstadoPedido.CONFIRMADO, EstadoPedido.CANCELADO, [S, A]],
   [EstadoPedido.EN_PREPARACION, EstadoPedido.CANCELADO, [S, A]],
+  // ADR-015: gestión cancela un LISTO (sin devolver stock).
+  [EstadoPedido.LISTO, EstadoPedido.CANCELADO, [S, A]],
 ];
 
 const ROLES: Array<[string, Rol]> = [

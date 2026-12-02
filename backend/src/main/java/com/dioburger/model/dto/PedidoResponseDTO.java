@@ -37,9 +37,14 @@ public class PedidoResponseDTO {
     private String estado;
 
     /**
-     * Total a pagar en pesos argentinos.
+     * Total a pagar en pesos argentinos (ítems + envío).
      */
     private BigDecimal total;
+
+    /**
+     * Costo de envío incluido en el total (solo DELIVERY; 0 = sin costo). ADR-015.
+     */
+    private BigDecimal costoEnvio;
 
     /**
      * Hora en que se registró el pedido.

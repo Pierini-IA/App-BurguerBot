@@ -453,8 +453,9 @@ class EmailsP1IntegrationTest {
     private Long cliente() {
         String tel = "+54911" + (int) (10_000_000 + Math.random() * 89_999_999);
         telefonosClientes.add(tel);
-        return jdbc.queryForObject("INSERT INTO clientes (nombre, telefono) VALUES (?, ?) RETURNING id",
-                Long.class, "Cliente resumen", tel);
+        // V17: el cliente es del local (único por local + teléfono, ADR-015)
+        return jdbc.queryForObject("INSERT INTO clientes (local_id, nombre, telefono) VALUES (?, ?, ?) RETURNING id",
+                Long.class, local.getId(), "Cliente resumen", tel);
     }
 
     private void pedido(Long clienteId, String estado, String total, LocalDateTime hora, Map<Long, Integer> items) {

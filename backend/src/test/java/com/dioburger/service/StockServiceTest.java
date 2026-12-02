@@ -116,14 +116,40 @@ class StockServiceTest {
     // ==================== TESTS - verificarDisponibilidad ====================
 
     @Test
-    @DisplayName("verificarDisponibilidad - Producto sin recetas retorna false")
-    void verificarDisponibilidad_productoSinRecetas_retornaFalse() {
+    @DisplayName("verificarDisponibilidad - Producto simple (sin receta) prendido está disponible (ADR-015)")
+    void verificarDisponibilidad_productoSimplePrendido_retornaTrue() {
+        producto.setEstaAgotado(false);
         when(recetaRepository.findByProducto(producto)).thenReturn(List.of());
 
-        boolean disponible = stockService.verificarDisponibilidad(producto);
+        assertTrue(stockService.verificarDisponibilidad(producto));
+        assertTrue(stockService.verificarStock(producto, 50));
+        verify(ingredienteRepository, never()).findAllByIdForUpdate(any());
+    }
 
-        assertFalse(disponible);
-        verify(recetaRepository, times(1)).findByProducto(producto);
+    @Test
+    @DisplayName("verificarDisponibilidad - Producto simple apagado no está disponible")
+    void verificarDisponibilidad_productoSimpleApagado_retornaFalse() {
+        producto.setEstaAgotado(true);
+        when(recetaRepository.findByProducto(producto)).thenReturn(List.of());
+
+        assertFalse(stockService.verificarDisponibilidad(producto));
+        assertFalse(stockService.verificarStock(producto, 1));
+        assertEquals(0, stockService.calcularCantidadMaximaDisponible(producto));
+    }
+
+    @Test
+    @DisplayName("actualizarDisponibilidadProductos - no le pisa el interruptor a un producto simple")
+    void actualizarDisponibilidad_respetaInterruptorDeSimple() {
+        Local local = Local.builder().id(1L).nombre("Local").build();
+        Producto prendido = Producto.builder().id(7L).nombre("Coca 500").estaAgotado(false).build();
+        Producto apagado = Producto.builder().id(8L).nombre("Agua").estaAgotado(true).build();
+        when(productoRepository.findByLocal(local)).thenReturn(List.of(prendido, apagado));
+        when(recetaRepository.findByProducto(any(Producto.class))).thenReturn(List.of());
+
+        stockService.actualizarDisponibilidadProductos(local);
+
+        assertFalse(prendido.getEstaAgotado());
+        assertTrue(apagado.getEstaAgotado());
     }
 
     @Test
@@ -462,11 +488,12 @@ class StockServiceTest {
     }
 
     @Test
-    @DisplayName("calcularCantidadMaximaDisponible - sin receta da 0")
-    void calcularCantidadMaxima_sinReceta_cero() {
+    @DisplayName("calcularCantidadMaximaDisponible - simple (sin receta) prendido da el tope fijo")
+    void calcularCantidadMaxima_sinReceta_topeFijo() {
+        producto.setEstaAgotado(false);
         when(recetaRepository.findByProducto(producto)).thenReturn(List.of());
 
-        assertEquals(0, stockService.calcularCantidadMaximaDisponible(producto));
+        assertEquals(StockService.CANTIDAD_PRODUCTO_SIMPLE, stockService.calcularCantidadMaximaDisponible(producto));
     }
 
     // ==================== TESTS - Edge Cases ====================

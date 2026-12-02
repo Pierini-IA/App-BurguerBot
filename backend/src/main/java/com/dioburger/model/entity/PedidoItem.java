@@ -55,6 +55,15 @@ public class PedidoItem {
     private Integer cantidad;
 
     /**
+     * Precio unitario del producto (sin extras) que se cobró al armar el pedido: el de
+     * promoción si estaba vigente (ADR-015). Se congela acá para que un cambio de precio o el
+     * fin de la promo no cambie pedidos ya hechos. {@code null} solo en datos anteriores a V17
+     * (se usa el precio actual del producto).
+     */
+    @Column(name = "precio_producto", precision = 10, scale = 2)
+    private BigDecimal precioProducto;
+
+    /**
      * Observaciones específicas del item (ej: "sin lechuga", "punto de cocción medio").
      */
     @Column(length = 500)
@@ -97,8 +106,8 @@ public class PedidoItem {
      * @return El subtotal del item con extras
      */
     public BigDecimal calcularSubtotal() {
-        BigDecimal precioProducto = producto.getPrecio();
-        
+        BigDecimal precioProducto = precioProductoCobrado();
+
         // Sumar el precio de todos los extras seleccionados
         BigDecimal totalExtras = extrasSeleccionados.stream()
             .map(pe -> pe.getExtra().getPrecioAdicional())
@@ -114,12 +123,17 @@ public class PedidoItem {
      * @return El precio unitario incluyendo extras
      */
     public BigDecimal getPrecioUnitario() {
-        BigDecimal precioProducto = producto.getPrecio();
-        
+        BigDecimal precioProducto = precioProductoCobrado();
+
         BigDecimal totalExtras = extrasSeleccionados.stream()
             .map(pe -> pe.getExtra().getPrecioAdicional())
             .reduce(BigDecimal.ZERO, BigDecimal::add);
-        
+
         return precioProducto.add(totalExtras);
+    }
+
+    /** Precio congelado al crear el item; si no hay (datos viejos), el precio actual del producto. */
+    private BigDecimal precioProductoCobrado() {
+        return precioProducto != null ? precioProducto : producto.getPrecio();
     }
 }

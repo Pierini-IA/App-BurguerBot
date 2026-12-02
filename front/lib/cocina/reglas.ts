@@ -40,7 +40,8 @@ interface Transicion {
 const GESTION = [Rol.SUPERADMIN, Rol.ADMIN] as const;
 
 /**
- * Tabla de ADR-007 (sin la columna BOT, que no usa estas pantallas).
+ * Tabla de ADR-007 con los cambios de ADR-015 (sin la columna BOT, que no usa estas pantallas).
+ * CONFIRMADO no es destino de nada: solo quedan sus salidas, para pedidos viejos.
  * El orden importa: dentro de un mismo estado, la primera es la acción principal.
  */
 export const TRANSICIONES: readonly Transicion[] = [
@@ -53,6 +54,8 @@ export const TRANSICIONES: readonly Transicion[] = [
   { desde: EstadoPedido.PENDIENTE, hacia: EstadoPedido.CANCELADO, roles: GESTION },
   { desde: EstadoPedido.CONFIRMADO, hacia: EstadoPedido.CANCELADO, roles: GESTION },
   { desde: EstadoPedido.EN_PREPARACION, hacia: EstadoPedido.CANCELADO, roles: GESTION },
+  // ADR-015: gestión cancela un LISTO (cliente que no retira); el stock no se devuelve.
+  { desde: EstadoPedido.LISTO, hacia: EstadoPedido.CANCELADO, roles: GESTION },
 ];
 
 const ACCION_POR_DESTINO: Record<EstadoPedido, AccionTicket | null> = {

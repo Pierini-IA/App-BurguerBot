@@ -146,6 +146,12 @@ export function PedidoCard({
         )}
       </ul>
 
+      {!cocina && Number(pedido.costoEnvio ?? 0) > 0 && (
+        <p className="flex items-baseline justify-between px-4 pb-1 text-sm text-muted-foreground">
+          <span>Envío</span>
+          <span className="tabular-nums">{precioAR.format(Number(pedido.costoEnvio))}</span>
+        </p>
+      )}
       {!cocina && (
         <p className="flex items-baseline justify-between px-4 pb-3 text-sm text-muted-foreground">
           <span>

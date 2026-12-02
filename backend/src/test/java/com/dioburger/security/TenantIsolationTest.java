@@ -53,6 +53,7 @@ class TenantIsolationTest {
     @Autowired ClienteRepository clienteRepository;
     @Autowired UsuarioRepository usuarioRepository;
     @Autowired PasswordEncoder passwordEncoder;
+    @Autowired com.dioburger.service.PedidoService pedidoService;
 
     Local recoleta;
     Producto productoRecoleta;
@@ -75,7 +76,7 @@ class TenantIsolationTest {
                 .local(recoleta).nombre("Extra test").precioAdicional(new BigDecimal("100"))
                 .categoria(categoriaRecoleta).build());
 
-        Cliente cliente = clienteRepository.save(Cliente.builder()
+        Cliente cliente = clienteRepository.save(Cliente.builder().local(recoleta)
                 .nombre("Cliente test").telefono("+54911" + System.nanoTime() % 100_000_000).build());
         pedidoRecoleta = pedidoRepository.save(Pedido.builder()
                 .local(recoleta).cliente(cliente)
@@ -217,6 +218,40 @@ class TenantIsolationTest {
     void pedidoAjeno_panelNoLoVe() throws Exception {
         mvc.perform(como("admin_palermo", get("/api/local/pedidos/" + pedidoRecoleta.getId())))
                 .andExpect(status().isNotFound());
+    }
+
+    // ---------- clientes por local (ADR-015) ----------
+
+    @Test
+    @DisplayName("ADR-015: el mismo teléfono en Palermo es otro cliente; el de Recoleta no cambia y el bot no ve sus pedidos")
+    void clientePorLocal_mismoTelefonoNoCruzaLocales() {
+        Local palermo = localRepository.findByTelefono(TEL_PALERMO).orElseThrow();
+        Cliente deRecoleta = pedidoRecoleta.getCliente();
+        String tel = deRecoleta.getTelefono();
+        Producto productoPalermo = productoRepository.findByLocal(palermo).get(0);
+
+        Pedido enPalermo = pedidoService.crearPedido(com.dioburger.model.dto.PedidoDTO.builder()
+                .requestId(UUID.randomUUID().toString())
+                .cliente(com.dioburger.model.dto.ClienteDTO.builder().nombre("Nombre que cargó Palermo").telefono(tel).build())
+                .modalidad("RETIRAR").medioPago("EFECTIVO")
+                .items(java.util.List.of(com.dioburger.model.dto.PedidoItemDTO.builder()
+                        .productoId(productoPalermo.getId()).cantidad(1).build()))
+                .build(), TEL_PALERMO, OrigenPedido.LOCAL);
+
+        // Dos clientes, uno por local; el de Recoleta conserva su nombre
+        assertThat(enPalermo.getCliente().getId()).isNotEqualTo(deRecoleta.getId());
+        assertThat(enPalermo.getCliente().getLocal().getId()).isEqualTo(palermo.getId());
+        assertThat(clienteRepository.findAllByTelefono(tel)).hasSize(2);
+        assertThat(clienteRepository.findByLocalAndTelefono(recoleta, tel).orElseThrow().getNombre())
+                .isEqualTo("Cliente test");
+        assertThat(clienteRepository.findByLocalAndTelefono(palermo, tel).orElseThrow().getNombre())
+                .isEqualTo("Nombre que cargó Palermo");
+
+        // "¿Cómo va mi pedido?" en cada local solo ve los pedidos de ese local
+        assertThat(pedidoService.obtenerUltimoPedidoCliente(TEL_PALERMO, tel).orElseThrow().getId())
+                .isEqualTo(enPalermo.getId());
+        assertThat(pedidoService.obtenerUltimoPedidoCliente(TEL_RECOLETA, tel).orElseThrow().getId())
+                .isEqualTo(pedidoRecoleta.getId());
     }
 
     // ---------- superadmin ----------

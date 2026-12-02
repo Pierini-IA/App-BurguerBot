@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertDialog } from "radix-ui";
-import type { Pedido } from "@/types/api";
+import { EstadoPedido, type Pedido } from "@/types/api";
 
 interface ConfirmarCancelacionProps {
   pedido: Pedido | null;
@@ -13,7 +13,8 @@ const BOTON =
   "inline-flex min-h-14 items-center justify-center rounded-xl px-6 text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 /**
- * Confirmación para cancelar un pedido (solo ADMIN/SUPERADMIN, ADR-007).
+ * Confirmación para cancelar un pedido (solo ADMIN/SUPERADMIN, ADR-007). Cancelar un LISTO
+ * no devuelve stock (ADR-015) y el texto lo avisa.
  * El foco arranca en "Volver" para que un toque de más no cancele nada.
  */
 export function ConfirmarCancelacion({ pedido, onConfirmar, onCerrar }: ConfirmarCancelacionProps) {
@@ -26,7 +27,9 @@ export function ConfirmarCancelacion({ pedido, onConfirmar, onCerrar }: Confirma
             ¿Cancelar el pedido #{pedido?.id}?
           </AlertDialog.Title>
           <AlertDialog.Description className="mt-2 text-base text-muted-foreground">
-            El pedido sale de los tableros y se devuelve el stock de sus ingredientes. No se puede deshacer.
+            {pedido?.estado === EstadoPedido.LISTO
+              ? "El pedido ya está listo: sale de los tableros y el stock de sus ingredientes no se devuelve, porque la comida ya se preparó. No se puede deshacer."
+              : "El pedido sale de los tableros y se devuelve el stock de sus ingredientes. No se puede deshacer."}
           </AlertDialog.Description>
           <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <AlertDialog.Cancel className={`${BOTON} border border-border bg-background hover:bg-muted`}>

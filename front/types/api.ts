@@ -284,7 +284,10 @@ export interface Pedido {
   modalidad: Modalidad;
   estado: EstadoPedido;
   items: PedidoItem[];
+  /** Total cobrado: ítems (con promo y extras) + `costoEnvio`. */
   total?: number;
+  /** Costo de envío sumado al total (solo DELIVERY; 0 = sin costo). ADR-015. */
+  costoEnvio?: number;
   direccionEnvio?: string;
   medioPago?: MedioPago;
   estadoPago?: EstadoPago;

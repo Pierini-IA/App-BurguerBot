@@ -11,6 +11,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 import static org.assertj.core.api.Assertions.*;
@@ -358,5 +359,54 @@ class PromocionServiceTest {
         assertThat(descuento.scale()).isEqualTo(2); // Dos decimales
         assertThat(descuento).isGreaterThan(BigDecimal.ZERO);
         assertThat(descuento).isLessThan(BigDecimal.valueOf(100));
+    }
+
+    // ==================== precioDeVenta (ADR-015: lo que se ve es lo que se paga) ====================
+
+    /** Happy hour de lunes a viernes de 18 a 21: precio 5000, promo 4000. */
+    private Producto happyHour() {
+        return Producto.builder()
+            .nombre("Doble cheddar")
+            .precio(BigDecimal.valueOf(5000))
+            .precioBase(BigDecimal.valueOf(5000))
+            .precioPromocion(BigDecimal.valueOf(4000))
+            .tienePromocion(true)
+            .horaInicioPromo(LocalTime.of(18, 0))
+            .horaFinPromo(LocalTime.of(21, 0))
+            .diasPromocion("[\"MONDAY\",\"TUESDAY\",\"WEDNESDAY\",\"THURSDAY\",\"FRIDAY\"]")
+            .build();
+    }
+
+    @Test
+    @DisplayName("precioDeVenta - promo vigente (miércoles 19:00) cobra el precio de promo")
+    void precioDeVenta_promoVigente() {
+        // 2 de diciembre de 2026 es miércoles
+        LocalDateTime miercoles19 = LocalDateTime.of(2026, 12, 2, 19, 0);
+        assertThat(promocionService.precioDeVenta(happyHour(), miercoles19)).isEqualByComparingTo("4000");
+    }
+
+    @Test
+    @DisplayName("precioDeVenta - fuera de horario (miércoles 22:00) cobra el precio normal")
+    void precioDeVenta_fueraDeHorario() {
+        LocalDateTime miercoles22 = LocalDateTime.of(2026, 12, 2, 22, 0);
+        assertThat(promocionService.precioDeVenta(happyHour(), miercoles22)).isEqualByComparingTo("5000");
+    }
+
+    @Test
+    @DisplayName("precioDeVenta - día sin promo (sábado 19:00) cobra el precio normal")
+    void precioDeVenta_diaSinPromo() {
+        LocalDateTime sabado19 = LocalDateTime.of(2026, 12, 5, 19, 0);
+        assertThat(promocionService.precioDeVenta(happyHour(), sabado19)).isEqualByComparingTo("5000");
+    }
+
+    @Test
+    @DisplayName("precioDeVenta - sin promo configurada o sin precio de promo cobra el precio normal")
+    void precioDeVenta_sinPromo() {
+        LocalDateTime miercoles19 = LocalDateTime.of(2026, 12, 2, 19, 0);
+        assertThat(promocionService.precioDeVenta(productoSinPromocion, miercoles19)).isEqualByComparingTo("1500");
+
+        Producto sinPrecioPromo = happyHour();
+        sinPrecioPromo.setPrecioPromocion(null);
+        assertThat(promocionService.precioDeVenta(sinPrecioPromo, miercoles19)).isEqualByComparingTo("5000");
     }
 }
