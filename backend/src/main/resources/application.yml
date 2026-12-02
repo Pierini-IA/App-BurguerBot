@@ -91,6 +91,11 @@ app:
 
 server:
   port: 8080
+  # Tomcat corta en 8 KB por defecto. Un navegador con muchas cookies del mismo host (en local,
+  # todas las apps de localhost comparten cookies) manda más que eso en los requests con
+  # credenciales (SockJS /ws/info siempre los usa): Tomcat responde 400 sin headers CORS y el
+  # tiempo real no conecta. 32 KB da margen sin abrir la puerta a requests abusivos.
+  max-http-request-header-size: 32KB
 
 management:
   endpoints:
