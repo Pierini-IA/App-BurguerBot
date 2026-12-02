@@ -213,6 +213,45 @@ class CatalogoServiceTest {
         verify(categoriaRepository).findByLocalAndActivoOrderByOrdenAsc(local, true);
         verify(productoRepository, times(2)).findByCategoriaAndEstaAgotadoFalse(any(Categoria.class));
         verify(productoMapper, times(3)).toDTO(any(Producto.class));
+        verify(productoRepository).findByLocalAndCategoriaIsNullAndEstaAgotadoFalseOrderByNombreAsc(local);
+    }
+
+    @Test
+    @DisplayName("obtenerCatalogoCompleto - Local sin categorías: los productos sin categoría salen en 'Otros' (el menú no queda vacío)")
+    void testObtenerCatalogoCompleto_ProductosSinCategoria_VanAOtros() {
+        when(localRepository.findByTelefono("5491112345678")).thenReturn(Optional.of(local));
+        when(categoriaRepository.findByLocalAndActivoOrderByOrdenAsc(local, true)).thenReturn(Collections.emptyList());
+        when(productoRepository.findByLocalAndCategoriaIsNullAndEstaAgotadoFalseOrderByNombreAsc(local))
+            .thenReturn(Arrays.asList(hamburguesa1, bebida1));
+        when(productoMapper.toDTO(hamburguesa1)).thenReturn(hamburguesaDTO1);
+        when(productoMapper.toDTO(bebida1)).thenReturn(bebidaDTO1);
+
+        MenuCompletoDTO resultado = catalogoService.obtenerCatalogoCompleto("5491112345678");
+
+        assertThat(resultado.getCategorias()).hasSize(1);
+        MenuCompletoDTO.CategoriaConProductosDTO otros = resultado.getCategorias().get(0);
+        assertThat(otros.getNombre()).isEqualTo(CatalogoService.CATEGORIA_SIN_ASIGNAR);
+        assertThat(otros.getId()).isNull();
+        assertThat(otros.getProductos()).containsExactly(hamburguesaDTO1, bebidaDTO1);
+    }
+
+    @Test
+    @DisplayName("obtenerCatalogoCompleto - Con y sin categoría: 'Otros' va al final, después de las categorías")
+    void testObtenerCatalogoCompleto_Mixto_OtrosAlFinal() {
+        when(localRepository.findByTelefono("5491112345678")).thenReturn(Optional.of(local));
+        when(categoriaRepository.findByLocalAndActivoOrderByOrdenAsc(local, true))
+            .thenReturn(Collections.singletonList(categoriaHamburguesas));
+        when(productoRepository.findByCategoriaAndEstaAgotadoFalse(categoriaHamburguesas))
+            .thenReturn(Collections.singletonList(hamburguesa1));
+        when(productoRepository.findByLocalAndCategoriaIsNullAndEstaAgotadoFalseOrderByNombreAsc(local))
+            .thenReturn(Collections.singletonList(bebida1));
+        when(productoMapper.toDTO(hamburguesa1)).thenReturn(hamburguesaDTO1);
+        when(productoMapper.toDTO(bebida1)).thenReturn(bebidaDTO1);
+
+        MenuCompletoDTO resultado = catalogoService.obtenerCatalogoCompleto("5491112345678");
+
+        assertThat(resultado.getCategorias()).extracting(MenuCompletoDTO.CategoriaConProductosDTO::getNombre)
+            .containsExactly("Hamburguesas", CatalogoService.CATEGORIA_SIN_ASIGNAR);
     }
 
     @Test

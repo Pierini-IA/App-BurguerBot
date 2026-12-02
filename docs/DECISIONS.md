@@ -810,3 +810,20 @@ una app de Meta por local (o, a futuro, enrutar por `entry.id`). La ventana de 2
 también a Instagram y Messenger: fuera de ella no hay plantillas como en WhatsApp, solo
 etiquetas de mensaje (`HUMAN_AGENT`, hasta 7 días) que requieren otro permiso y quedan fuera
 de este alcance.
+
+## ADR-017 — Productos sin categoría en el menú del bot y el menú público
+
+**Contexto.** La categoría de un producto es opcional (el panel y la API permiten crearlo sin
+ella). `CatalogoService.obtenerCatalogoCompleto`, que arma el menú del prompt del bot y el de
+`GET /api/menu/{tel}`, solo recorría las categorías activas, así que un producto sin categoría no
+aparecía nunca. En los tres locales del seed ningún producto tiene categoría: el menú salía
+vacío y el bot no tenía nada para ofrecer (encontrado en las pruebas en Chrome del 2 de
+diciembre, ver `docs/PRUEBAS-LOCALES.md`, H-A1).
+
+**Decisión.** Los productos disponibles (no agotados) sin categoría se listan al final del menú
+en un grupo **"Otros"** (`CATEGORIA_SIN_ASIGNAR`), ordenados por nombre, con `id` nulo. Si no hay
+ninguno, el grupo no aparece. Los productos de una categoría **desactivada** siguen ocultos: eso
+es una decisión del local, no un descuido.
+
+**Alternativa descartada.** Hacer obligatoria la categoría: obliga a migrar datos y a cambiar el
+alta en el panel y por API, y un local chico (un café con cinco productos) no la necesita.

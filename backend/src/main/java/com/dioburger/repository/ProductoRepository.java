@@ -61,7 +61,16 @@ public interface ProductoRepository extends JpaRepository<Producto, Long> {
      * @return lista de productos disponibles de la categoría
      */
     List<Producto> findByCategoriaAndEstaAgotadoFalse(Categoria categoria);
-    
+
+    /**
+     * Productos disponibles (no agotados) del local que no tienen categoría. El menú del bot y
+     * el menú público los muestran en un grupo "Otros" para que no queden afuera.
+     *
+     * @param local local de los productos
+     * @return productos disponibles sin categoría
+     */
+    List<Producto> findByLocalAndCategoriaIsNullAndEstaAgotadoFalseOrderByNombreAsc(Local local);
+
     /**
      * Busca todos los productos de una categoría específica.
      * 

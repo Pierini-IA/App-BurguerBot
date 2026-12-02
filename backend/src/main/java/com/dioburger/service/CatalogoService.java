@@ -34,6 +34,9 @@ import java.util.stream.Collectors;
 @Slf4j
 public class CatalogoService {
 
+    /** Nombre del grupo del menú con los productos que no tienen categoría. */
+    public static final String CATEGORIA_SIN_ASIGNAR = "Otros";
+
     private final LocalRepository localRepository;
     private final CategoriaRepository categoriaRepository;
     private final ProductoRepository productoRepository;
@@ -84,7 +87,20 @@ public class CatalogoService {
                     .build();
             })
             .filter(cat -> !cat.getProductos().isEmpty()) // Solo categorías con productos
+            .collect(Collectors.toCollection(ArrayList::new));
+
+        // La categoría es opcional en un producto: los que no tienen van al final en "Otros".
+        // Sin esto, un local sin categorías cargadas le daba al bot (y al menú público) un menú vacío.
+        List<ProductoDTO> sinCategoria = productoRepository
+            .findByLocalAndCategoriaIsNullAndEstaAgotadoFalseOrderByNombreAsc(local).stream()
+            .map(productoMapper::toDTO)
             .collect(Collectors.toList());
+        if (!sinCategoria.isEmpty()) {
+            categoriasDTO.add(MenuCompletoDTO.CategoriaConProductosDTO.builder()
+                .nombre(CATEGORIA_SIN_ASIGNAR)
+                .productos(sinCategoria)
+                .build());
+        }
 
         // Construir información del local
         MenuCompletoDTO.LocalInfoDTO localInfo = MenuCompletoDTO.LocalInfoDTO.builder()
