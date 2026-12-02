@@ -10,10 +10,12 @@ import com.dioburger.channels.MensajesProcesados;
 import com.dioburger.channels.MetaSignatureVerifier;
 import com.dioburger.channels.NormalizedMessage;
 import com.dioburger.channels.PostContext;
+import com.dioburger.channels.ResultadoEnvio;
 import com.dioburger.exception.FeatureNotAvailableException;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.exception.PlanInactivoException;
 import com.dioburger.inbox.EstadoConversacion;
+import com.dioburger.inbox.EstadoEnvio;
 import com.dioburger.inbox.InboxService;
 import com.dioburger.model.entity.ConfiguracionLocal;
 import com.dioburger.model.entity.Local;
@@ -228,8 +230,10 @@ public class MetaWebhookController {
                 return;
             }
             String destinatario = commentMode ? message.externalMessageId() : message.senderId();
-            adapter.send(destinatario, respuesta, local.getConfiguracion());
-            registrarRespuestaEnInbox(local, message, respuesta);
+            ResultadoEnvio envio = adapter.send(destinatario, respuesta, local.getConfiguracion());
+            // Si Meta la rechazó, queda en el inbox marcada como FALLIDO (ADR-015).
+            registrarRespuestaEnInbox(local, message, respuesta,
+                    envio != null && envio.enviado() ? EstadoEnvio.ENVIADO : EstadoEnvio.FALLIDO);
         } catch (Exception e) {
             log.error("❌ Error procesando mensaje de {} para local {}: {}",
                     message.channel(), local.getTelefono(), e.getMessage(), e);
@@ -293,9 +297,10 @@ public class MetaWebhookController {
         }
     }
 
-    private void registrarRespuestaEnInbox(Local local, NormalizedMessage message, String respuesta) {
+    private void registrarRespuestaEnInbox(Local local, NormalizedMessage message, String respuesta,
+                                           EstadoEnvio estadoEnvio) {
         try {
-            inboxService.registrarRespuestaBot(local, message, respuesta);
+            inboxService.registrarRespuestaBot(local, message, respuesta, estadoEnvio);
         } catch (Exception e) {
             log.warn("⚠️ No se pudo registrar la respuesta del bot en el inbox del local {}: {}",
                     local.getTelefono(), e.getMessage());

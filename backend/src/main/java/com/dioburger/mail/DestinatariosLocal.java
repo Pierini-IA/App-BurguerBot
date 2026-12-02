@@ -44,6 +44,21 @@ public class DestinatariosLocal {
     }
 
     /**
+     * Errores del bot (ADR-015): los ADMIN con email <b>y</b> el email del local. Si una dirección
+     * se repite (p. ej. el ADMIN usa el mismo email que el local) sale una sola vez, con la
+     * clave del ADMIN.
+     */
+    public List<Destinatario> erroresBot(Local local) {
+        List<Destinatario> lista = new ArrayList<>();
+        Set<String> vistos = new HashSet<>();
+        for (Usuario u : admins(local)) {
+            agregar(lista, vistos, "u" + u.getId(), u.getEmail());
+        }
+        agregar(lista, vistos, "local", local.getEmail());
+        return lista;
+    }
+
+    /**
      * Solo los ADMIN con email (errores del bot: es un aviso técnico para quien administra).
      * Si ningún ADMIN tiene email, cae al email del local para que el aviso no se pierda.
      */

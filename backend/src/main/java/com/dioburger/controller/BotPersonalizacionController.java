@@ -5,6 +5,7 @@ import com.dioburger.ai.ChatMessage;
 import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
 import com.dioburger.ai.personalizacion.PersonalizacionBotService;
 import com.dioburger.ai.personalizacion.SimulacionBotDTO;
+import com.dioburger.ai.personalizacion.TopeSimulacionBot;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.enums.Feature;
 import com.dioburger.security.RequiresFeature;
@@ -36,6 +37,7 @@ public class BotPersonalizacionController {
     private final PersonalizacionBotService personalizacionBotService;
     private final AgentEngineService agentEngineService;
     private final ObjectMapper objectMapper;
+    private final TopeSimulacionBot topeSimulacion;
 
     @GetMapping
     public ResponseEntity<PersonalizacionBotDTO> obtener(@RequestParam(required = false) String telefonoLocal) {
@@ -63,7 +65,8 @@ public class BotPersonalizacionController {
 
     /**
      * Corre el bot con el borrador (sin guardarlo) sobre el historial recibido. Nada se
-     * persiste ni se envía a Meta. Requiere BOT_WHATSAPP en el plan (402).
+     * persiste ni se envía a Meta. Requiere BOT_WHATSAPP en el plan (402). Tope diario por
+     * local ({@code app.bot.simulacion.max-por-dia}, ADR-015): al superarlo, 429.
      */
     @PostMapping("/simulacion")
     @RequiresFeature(Feature.BOT_WHATSAPP)
@@ -86,6 +89,9 @@ public class BotPersonalizacionController {
                         : ChatMessage.assistantText(m.getTexto()))
                 .toList();
 
+        // Tope diario por local (ADR-015): cuenta recién acá, con el request ya validado.
+        int pruebasHoy = topeSimulacion.registrar(local.getId());
+
         AgentEngineService.Simulacion simulacion = agentEngineService.simular(local, borrador, historial);
 
         List<SimulacionBotDTO.Accion> acciones = simulacion.acciones().stream()
@@ -94,7 +100,8 @@ public class BotPersonalizacionController {
                 .toList();
 
         return ResponseEntity.ok(new SimulacionBotDTO.Response(
-                simulacion.respuesta(), acciones, mensajes.size(), SimulacionBotDTO.MAX_MENSAJES));
+                simulacion.respuesta(), acciones, mensajes.size(), SimulacionBotDTO.MAX_MENSAJES,
+                pruebasHoy, topeSimulacion.maxPorDia()));
     }
 
     /** JSON de tools como objeto para el front; si no parsea, el texto tal cual. */

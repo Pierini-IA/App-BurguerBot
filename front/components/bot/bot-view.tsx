@@ -34,6 +34,7 @@ import {
 import { BotEditor, EDITOR_CARD } from "./bot-editor";
 import { BotSimulador } from "./bot-simulador";
 import { BotActivoSwitch } from "./bot-activo-switch";
+import { PlanSinBot } from "./plan-sin-bot";
 
 type Carga =
   | { estado: "cargando" }
@@ -42,9 +43,43 @@ type Carga =
 
 /**
  * Admin → Bot (capa L10, ADR-010): editor de la personalización a la izquierda y simulador
- * a la derecha (apilados en móvil). El simulador usa el borrador sin guardar.
+ * a la derecha (apilados en móvil). El simulador usa el borrador sin guardar. Sin la feature
+ * `BOT_WHATSAPP`, solo el upsell (ADR-015).
  */
 export function BotView() {
+  const { hasFeature, miLocal, planSuscripcion } = useLocal();
+  // ADR-015: sin BOT_WHATSAPP la página queda bloqueada con el upsell (no solo oculta en el
+  // sidebar). El backend sigue dejando leer y guardar la personalización con cualquier plan.
+  const sinBot = !hasFeature("BOT_WHATSAPP");
+
+  if (sinBot) {
+    return (
+      <>
+        <SectionHeader
+          eyebrow="WhatsApp"
+          title="Bot"
+          icon={Bot}
+          description="El bot atiende a tus clientes por WhatsApp con la voz de tu local: toma pedidos, reservas y responde consultas."
+        />
+        <section aria-labelledby="bot-upsell-titulo" className={EDITOR_CARD}>
+          <h2 id="bot-upsell-titulo" className="sr-only">
+            Bot de WhatsApp no incluido en el plan
+          </h2>
+          <PlanSinBot
+            planActual={miLocal?.planNombre ?? planSuscripcion}
+            titulo="El bot de WhatsApp no está incluido en tu plan"
+            testId="bot-upsell"
+            puedeEditar={false}
+          />
+        </section>
+      </>
+    );
+  }
+
+  return <BotConFeature />;
+}
+
+function BotConFeature() {
   const [carga, setCarga] = useState<Carga>({ estado: "cargando" });
   const [recarga, setRecarga] = useState(0);
 

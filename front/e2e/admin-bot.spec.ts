@@ -200,6 +200,8 @@ async function abrir(page: Page, esc: Escenario) {
   await mockApi(page, esc);
   await page.goto("/admin/bot");
   await expect(page.getByRole("heading", { level: 1, name: "Bot" })).toBeVisible({ timeout: 20_000 });
+  // sin BOT_WHATSAPP la página queda bloqueada con el upsell y no hay editor (ADR-015)
+  if (esc.features && !esc.features.includes("BOT_WHATSAPP")) return;
   await expect(page.getByLabel(/Nombre del bot/)).toHaveValue("Tomi", { timeout: 10_000 });
 }
 
@@ -390,11 +392,26 @@ test.describe("Admin — Bot (API simulada)", () => {
     await expect(page.getByRole("button", { name: "Guardar cambios" })).toBeVisible();
   });
 
-  test("sin la feature BOT_WHATSAPP: sin entrada en el sidebar y simulador en upsell", async ({ page }) => {
+  test("429 en la simulación: aviso de límite diario, no error", async ({ page }) => {
+    const esc = escenario({ statusSimulacion: 429 });
+    await abrir(page, esc);
+    const input = page.getByLabel("Mensaje del cliente");
+    await input.fill("Hola");
+    await input.press("Enter");
+    const aviso = page.getByTestId("simulador-limite-diario");
+    await expect(aviso).toBeVisible();
+    await expect(aviso).toContainText("Llegaste al límite diario de pruebas");
+    await expect(page.getByRole("alert").filter({ hasText: /No se pudo/ })).toHaveCount(0);
+    await expect(page.getByLabel("Mensaje del cliente")).toHaveCount(0);
+  });
+
+  test("sin la feature BOT_WHATSAPP: sin entrada en el sidebar y la página bloqueada con el upsell", async ({ page }) => {
     const esc = escenario({ features: ["SISTEMA_RESERVAS"] });
     await abrir(page, esc);
     await expect(page.getByRole("link", { name: "Bot", exact: true })).toHaveCount(0);
-    await expect(page.getByTestId("simulador-upsell")).toBeVisible();
+    await expect(page.getByTestId("bot-upsell")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
+    await expect(page.getByTestId("simulador-upsell")).toHaveCount(0);
     expect(esc.simulaciones).toHaveLength(0);
   });
 });
@@ -430,7 +447,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     test("upsell sin el bot en el plan", async ({ page }) => {
       await abrir(page, escenario({ features: ["SISTEMA_RESERVAS"] }));
-      await expect(page.getByTestId("simulador-upsell")).toBeVisible();
+      await expect(page.getByTestId("bot-upsell")).toBeVisible();
       await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme));
       await auditar(page);
     });

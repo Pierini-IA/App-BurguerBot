@@ -604,3 +604,44 @@ las cerró el 2 de diciembre. Este ADR las registra; cada una la implementa la c
 - Los errores del bot van a los ADMIN con email **y también** al email del local.
 
 **Cocina**: no imprime comandas; imprimen MOSTRADOR y ADMIN (ADR-004 sin cambios).
+
+**Implementación — Bot e inbox (y destinatario de los errores del bot).**
+- **Tope del simulador**: `TopeSimulacionBot`, en memoria por local y día argentino
+  (`ZonaHoraria`), `app.bot.simulacion.max-por-dia` (`BOT_SIMULACION_MAX_POR_DIA`, default 50).
+  Cuenta cada request ya validado (un 400 o un 402 no consumen); al superarlo,
+  `LimiteSimulacionException` → **429** con mensaje claro. La respuesta suma `pruebasHoy` y
+  `limiteDiario`. Front: aviso «Llegaste al límite diario de pruebas» en lugar de la caja.
+  Como los otros rate limits, asume una instancia y se reinicia con el deploy.
+- **Página del bot**: sin `BOT_WHATSAPP`, `/admin/bot` muestra solo el upsell (`PlanSinBot`, el
+  mismo del simulador). GET/PUT de personalización siguen sin exigir plan.
+- **Medios de pago**: el editor ya exigía al menos uno (`bot-form.ts`); sin cambios.
+- **Migración `V19__inbox_estado_envio.sql`**: `inbox_mensajes.estado_envio` (ENVIADO | FALLIDO,
+  los salientes viejos quedan ENVIADO), autor y dirección `SISTEMA` (avisos que ve el panel y
+  no el cliente, no cambian el «último mensaje» ni los no leídos) e
+  `inbox_conversaciones.ultimo_mensaje_cliente_en` (backfill desde los mensajes).
+- **Envío con resultado**: `ChannelAdapter.send` devuelve `ResultadoEnvio` (los tres adapters;
+  dry-run = ok; sin credenciales o error de Graph API = fallido, sin lanzar). El webhook y la
+  respuesta a mano guardan el mensaje con su `estadoEnvio`; una respuesta a mano fallida no va
+  a la memoria del bot. El panel la marca «No enviado».
+- **Ventana de 24 h**: en WhatsApp, si el último mensaje del cliente tiene más de 24 h (o no
+  hay), `POST /responder` → **409** sin enviar. Las conversaciones exponen
+  `ultimoMensajeClienteEn` y `fueraDeVentana`; el front deshabilita la caja con un aviso.
+- **`derivar_a_humano`** (solo WhatsApp y simulador: en comentarios no se ofrece), parámetro
+  `motivo`. `DerivacionHumanoService` pasa la conversación a HUMANO **sin dueño** con un aviso
+  de SISTEMA con el motivo (evento `MENSAJE_NUEVO`), le manda al cliente un aviso fijo («Te va a
+  responder una persona del local…») que queda como mensaje del bot, y devuelve al modelo que
+  no responda más. La respuesta final del modelo se descarta sola: el webhook vuelve a mirar
+  el estado antes de enviar. Si ya estaba en HUMANO no reenvía el aviso. En simulación no toca
+  nada y devuelve `simulada: true`. La regla de cuándo usarla está en `[REGLAS]` (fuera de
+  comentarios; snapshots actualizados). Una HUMANO sin dueño se toma normalmente.
+- **Devolución automática**: `DevolucionAutomaticaInbox` (`@Scheduled` cada minuto,
+  `app.inbox.devolucion-automatica-minutos`, `INBOX_DEVOLUCION_AUTOMATICA_MINUTOS`, default
+  120, 0 = apagado; apagado en tests). Actividad del local = la toma (`tomada_en`) o la última
+  respuesta a mano; una derivada sin dueño cuenta desde la derivación. Devuelve con fila
+  bloqueada y vuelve a chequear, deja el aviso «Volvió al bot por inactividad» y publica el
+  evento.
+- **Errores del bot**: `DestinatariosLocal.erroresBot` = ADMIN con email **y** email del local,
+  sin repetir direcciones (si coinciden, sale uno con la clave del ADMIN).
+- **Pendiente**: un envío fallido del bot todavía no publica `BotErrorEvent` (`ENVIO_META`,
+  ADR-014 abierta 2); y si la conversación se deriva, el agente igual guarda en su memoria la
+  respuesta final que se descartó (ADR-013 abierta 6).

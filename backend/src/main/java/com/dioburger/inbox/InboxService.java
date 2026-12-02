@@ -5,6 +5,7 @@ import com.dioburger.channels.ChannelAdapter;
 import com.dioburger.channels.ChannelName;
 import com.dioburger.channels.ChannelRegistryService;
 import com.dioburger.channels.NormalizedMessage;
+import com.dioburger.channels.ResultadoEnvio;
 import com.dioburger.exception.EstadoConversacionInvalidoException;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.model.entity.Local;
@@ -21,6 +22,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -56,6 +58,12 @@ public class InboxService {
     static final int MAX_ID_EXTERNO = 255;
     static final int TAMANIO_MAXIMO = 100;
     static final int LIMITE_MENSAJES_MAXIMO = 200;
+    static final int MAX_MOTIVO = 200;
+
+    /** WhatsApp solo acepta mensajes libres dentro de las 24 h del último mensaje del cliente. */
+    public static final Duration VENTANA_WHATSAPP = Duration.ofHours(24);
+    /** Aviso de sistema cuando la devolución automática la vuelve al bot (ADR-015). */
+    public static final String TEXTO_DEVUELTA_POR_INACTIVIDAD = "Volvió al bot por inactividad";
 
     private final InboxConversacionRepository conversaciones;
     private final InboxMensajeRepository mensajes;
@@ -111,6 +119,7 @@ public class InboxService {
             conversacion.setUltimoIdExternoEntrante(recortar(message.externalMessageId(), MAX_ID_EXTERNO));
         }
         conversacion.setNoLeidos(conversacion.getNoLeidos() + 1);
+        conversacion.setUltimoMensajeClienteEn(mensaje.getCreadoEn());
         actualizarUltimo(conversacion, mensaje);
 
         if (conversacion.getEstado() == EstadoConversacion.HUMANO) {
@@ -133,15 +142,29 @@ public class InboxService {
                 .orElse(false);
     }
 
-    /** Guarda la respuesta que el bot acaba de mandar. */
+    /** Guarda la respuesta que el bot acaba de mandar (Meta la aceptó). */
     @Transactional
     public void registrarRespuestaBot(Local local, NormalizedMessage original, String texto) {
-        String clienteId = claveCliente(original);
-        if (local == null || local.getId() == null || clienteId == null || texto == null || texto.isBlank()) {
+        registrarRespuestaBot(local, original, texto, EstadoEnvio.ENVIADO);
+    }
+
+    /** Guarda la respuesta del bot con el resultado del envío (FALLIDO si Meta la rechazó). */
+    @Transactional
+    public void registrarRespuestaBot(Local local, NormalizedMessage original, String texto, EstadoEnvio estadoEnvio) {
+        registrarRespuestaBot(local, original.channel(), claveCliente(original), original.senderName(),
+                texto, estadoEnvio);
+    }
+
+    /** Igual que el anterior, sin el mensaje original (lo usa la derivación a humano). */
+    @Transactional
+    public void registrarRespuestaBot(Local local, ChannelName canal, String clienteId, String nombre,
+                                      String texto, EstadoEnvio estadoEnvio) {
+        if (local == null || local.getId() == null || clienteId == null || clienteId.isBlank()
+                || texto == null || texto.isBlank()) {
             return;
         }
-        InboxConversacion conversacion = obtenerOCrear(local.getId(), original.channel(), clienteId,
-                recortar(original.senderName(), MAX_CLIENTE));
+        InboxConversacion conversacion = obtenerOCrear(local.getId(), canal, recortar(clienteId, MAX_CLIENTE),
+                recortar(nombre, MAX_CLIENTE));
 
         InboxMensaje mensaje = mensajes.save(InboxMensaje.builder()
                 .conversacion(conversacion)
@@ -149,10 +172,84 @@ public class InboxService {
                 .direccion(DireccionMensaje.SALIENTE)
                 .autor(AutorMensaje.BOT)
                 .texto(texto)
+                .estadoEnvio(estadoEnvio != null ? estadoEnvio : EstadoEnvio.ENVIADO)
                 .creadoEn(LocalDateTime.now())
                 .build());
         actualizarUltimo(conversacion, mensaje);
         publicar(conversacion, mensaje);
+    }
+
+    /**
+     * El bot deriva la conversación a una persona (tool {@code derivar_a_humano}, ADR-015):
+     * queda en HUMANO <b>sin dueño</b> (cualquier ADMIN la toma normalmente desde el panel), con
+     * un aviso de sistema con el motivo, y se publica el evento del inbox. Como está en HUMANO,
+     * el bot deja de contestar en ella. La toma cuenta como actividad para la devolución
+     * automática: si nadie la atiende en ese tiempo, vuelve al bot.
+     *
+     * @return true si la derivó; false si ya estaba en HUMANO (no se toca)
+     */
+    @Transactional
+    public boolean derivarAHumano(Local local, ChannelName canal, String clienteId, String motivo) {
+        String cliente = recortar(clienteId, MAX_CLIENTE);
+        if (local == null || local.getId() == null || cliente == null || cliente.isBlank()) {
+            return false;
+        }
+        InboxConversacion conversacion = obtenerOCrear(local.getId(), canal, cliente, null);
+        if (conversacion.getEstado() == EstadoConversacion.HUMANO) {
+            return false;
+        }
+        conversacion.setEstado(EstadoConversacion.HUMANO);
+        conversacion.setTomadaPor(null);
+        conversacion.setTomadaEn(LocalDateTime.now());
+
+        String motivoLimpio = motivo == null || motivo.isBlank()
+                ? "sin motivo"
+                : recortar(motivo.replaceAll("\\s+", " ").trim(), MAX_MOTIVO);
+        InboxMensaje aviso = guardarAvisoSistema(conversacion, "El bot derivó la conversación a una persona. Motivo: "
+                + motivoLimpio);
+        log.info("🙋 El bot derivó la conversación {} ({}, local {}) a una persona: {}",
+                conversacion.getId(), canal, local.getId(), motivoLimpio);
+        publicar(conversacion, aviso);
+        return true;
+    }
+
+    /**
+     * Devolución automática (ADR-015): si la conversación sigue en HUMANO y el local no tuvo
+     * actividad (toma o respuesta a mano) desde {@code limite}, vuelve al bot con un aviso de
+     * sistema y se publica el evento. Bloquea la fila y vuelve a mirar, por si alguien respondió
+     * entre la búsqueda y ahora.
+     *
+     * @return true si la devolvió
+     */
+    @Transactional
+    public boolean devolverPorInactividad(Long id, LocalDateTime limite) {
+        InboxConversacion conversacion = conversaciones.buscarParaActualizarPorId(id).orElse(null);
+        if (conversacion == null || conversacion.getEstado() != EstadoConversacion.HUMANO) {
+            return false;
+        }
+        LocalDateTime ultimaActividad = conversacion.getTomadaEn();
+        LocalDateTime ultimaRespuesta = mensajes.ultimoDeAutor(conversacion.getId(), AutorMensaje.HUMANO);
+        if (ultimaRespuesta != null && (ultimaActividad == null || ultimaRespuesta.isAfter(ultimaActividad))) {
+            ultimaActividad = ultimaRespuesta;
+        }
+        if (ultimaActividad != null && !ultimaActividad.isBefore(limite)) {
+            return false;
+        }
+
+        conversacion.setEstado(EstadoConversacion.BOT);
+        conversacion.setTomadaPor(null);
+        conversacion.setTomadaEn(null);
+        InboxMensaje aviso = guardarAvisoSistema(conversacion, TEXTO_DEVUELTA_POR_INACTIVIDAD);
+        log.info("🤖 La conversación {} volvió al bot por inactividad (local {})",
+                conversacion.getId(), conversacion.getLocal().getId());
+        publicar(conversacion, aviso);
+        return true;
+    }
+
+    /** Ids de las conversaciones en HUMANO sin actividad del local desde antes de {@code limite}. */
+    @Transactional(readOnly = true)
+    public List<Long> conversacionesInactivas(LocalDateTime limite) {
+        return conversaciones.idsEnHumanoInactivas(limite);
     }
 
     // ======================================================================
@@ -275,8 +372,11 @@ public class InboxService {
 
     /**
      * Responde a mano por el canal de la conversación. Exige que esté en HUMANO y que la haya
-     * tomado quien responde (si no, 409). El envío pasa por el adapter del canal, así que con
-     * {@code app.meta.dry-run-send=true} solo se loguea.
+     * tomado quien responde (si no, 409). En WhatsApp, además, que el cliente haya escrito en
+     * las últimas 24 h (si no, 409: Meta rechaza los mensajes libres fuera de esa ventana).
+     * El envío pasa por el adapter del canal, así que con {@code app.meta.dry-run-send=true}
+     * solo se loguea. Si Meta rechaza el envío, el mensaje se guarda igual con
+     * {@link EstadoEnvio#FALLIDO} para que el panel lo muestre marcado (ADR-015).
      */
     @Transactional
     public InboxDTO.Mensaje responder(Local local, Long id, UsuarioPrincipal usuario, String texto) {
@@ -286,8 +386,15 @@ public class InboxService {
             throw new EstadoConversacionInvalidoException("Tomá la conversación antes de responder");
         }
         Usuario tomadaPor = conversacion.getTomadaPor();
-        if (tomadaPor == null || !tomadaPor.getId().equals(usuario.id())) {
+        if (tomadaPor == null) {
+            throw new EstadoConversacionInvalidoException("Tomá la conversación antes de responder");
+        }
+        if (!tomadaPor.getId().equals(usuario.id())) {
             throw new EstadoConversacionInvalidoException("La conversación la está atendiendo otra persona");
+        }
+        if (fueraDeVentana(conversacion, LocalDateTime.now())) {
+            throw new EstadoConversacionInvalidoException("Pasaron más de 24 h desde el último mensaje del "
+                    + "cliente: WhatsApp no permite responderle hasta que vuelva a escribir.");
         }
 
         String destino = conversacion.getCanal() == ChannelName.WHATSAPP
@@ -299,7 +406,8 @@ public class InboxService {
 
         String limpio = texto.trim();
         ChannelAdapter adapter = channelRegistry.getAdapter(conversacion.getCanal());
-        adapter.send(destino, limpio, conversacion.getLocal().getConfiguracion());
+        ResultadoEnvio envio = adapter.send(destino, limpio, conversacion.getLocal().getConfiguracion());
+        boolean enviado = envio != null && envio.enviado();
 
         InboxMensaje mensaje = mensajes.save(InboxMensaje.builder()
                 .conversacion(conversacion)
@@ -308,18 +416,36 @@ public class InboxService {
                 .autor(AutorMensaje.HUMANO)
                 .texto(limpio)
                 .usuario(tomadaPor)
+                .estadoEnvio(enviado ? EstadoEnvio.ENVIADO : EstadoEnvio.FALLIDO)
                 .creadoEn(LocalDateTime.now())
                 .build());
         conversacion.setNoLeidos(0);
         actualizarUltimo(conversacion, mensaje);
 
-        // Para que el bot sepa qué se le dijo al cliente cuando le devuelvan la conversación.
-        memoria.guardarTurno(conversacion.getLocal(), conversacion.getClienteExternoId(), null, limpio);
-
-        log.info("✍️ {} respondió a mano en la conversación {} ({})",
-                usuario.username(), conversacion.getId(), conversacion.getCanal());
+        if (enviado) {
+            // Para que el bot sepa qué se le dijo al cliente cuando le devuelvan la conversación.
+            memoria.guardarTurno(conversacion.getLocal(), conversacion.getClienteExternoId(), null, limpio);
+            log.info("✍️ {} respondió a mano en la conversación {} ({})",
+                    usuario.username(), conversacion.getId(), conversacion.getCanal());
+        } else {
+            log.warn("⚠️ Meta rechazó la respuesta a mano de {} en la conversación {} ({}): {}",
+                    usuario.username(), conversacion.getId(), conversacion.getCanal(),
+                    envio != null ? envio.error() : "sin resultado");
+        }
         publicar(conversacion, mensaje);
         return aDTOMensaje(mensaje);
+    }
+
+    /**
+     * WhatsApp y el cliente no escribió en las últimas 24 h (o nunca): Meta no acepta un mensaje
+     * libre. En comentarios no aplica.
+     */
+    static boolean fueraDeVentana(InboxConversacion c, LocalDateTime ahora) {
+        if (c.getCanal() != ChannelName.WHATSAPP) {
+            return false;
+        }
+        LocalDateTime ultimo = c.getUltimoMensajeClienteEn();
+        return ultimo == null || ultimo.isBefore(ahora.minus(VENTANA_WHATSAPP));
     }
 
     // ======================================================================
@@ -340,6 +466,21 @@ public class InboxService {
     private InboxConversacion buscarDelLocalParaActualizar(Local local, Long id) {
         return conversaciones.buscarDelLocalParaActualizar(id, local.getId())
                 .orElseThrow(() -> new NotFoundException("Conversación " + id + " no encontrada"));
+    }
+
+    /**
+     * Aviso que ve el panel y no el cliente. No cambia el "último mensaje" de la conversación
+     * (el listado sigue mostrando lo último que se dijo con el cliente) ni los no leídos.
+     */
+    private InboxMensaje guardarAvisoSistema(InboxConversacion conversacion, String texto) {
+        return mensajes.save(InboxMensaje.builder()
+                .conversacion(conversacion)
+                .local(conversacion.getLocal())
+                .direccion(DireccionMensaje.SISTEMA)
+                .autor(AutorMensaje.SISTEMA)
+                .texto(texto)
+                .creadoEn(LocalDateTime.now())
+                .build());
     }
 
     private static void actualizarUltimo(InboxConversacion conversacion, InboxMensaje mensaje) {
@@ -381,7 +522,9 @@ public class InboxService {
                 c.getUltimoMensajeTexto(),
                 c.getUltimoMensajeAutor(),
                 c.getUltimoMensajeEn(),
-                c.getNoLeidos() != null ? c.getNoLeidos() : 0);
+                c.getNoLeidos() != null ? c.getNoLeidos() : 0,
+                c.getUltimoMensajeClienteEn(),
+                fueraDeVentana(c, LocalDateTime.now()));
     }
 
     static InboxDTO.Mensaje aDTOMensaje(InboxMensaje m) {
@@ -393,7 +536,8 @@ public class InboxService {
                 m.getAutor(),
                 m.getTexto(),
                 usuario != null ? usuario.getUsername() : null,
-                m.getCreadoEn());
+                m.getCreadoEn(),
+                m.getEstadoEnvio());
     }
 
     private static String recortar(String texto, int max) {

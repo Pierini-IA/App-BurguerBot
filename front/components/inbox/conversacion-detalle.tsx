@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { ArrowLeft, Bot, Hand, Send } from "lucide-react";
+import { ArrowLeft, Bot, Clock, Hand, Send } from "lucide-react";
 import { Bone } from "@/components/ui/bone";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { MAX_TEXTO_RESPUESTA, type ConversacionInbox, type MensajeInbox } from "@/types/inbox";
 import { CanalBadge, EstadoBadge } from "./canal-badge";
-import { nombreCliente } from "./formato";
+import { fueraDeVentana, nombreCliente } from "./formato";
 import { MensajeBurbuja } from "./mensaje-burbuja";
 
 interface ConversacionDetalleProps {
@@ -54,6 +54,10 @@ export function ConversacionDetalle({
   const nombre = nombreCliente(conversacion);
   const humana = conversacion.estado === "HUMANO";
   const propia = humana && !!usuarioActual && conversacion.tomadaPor === usuarioActual;
+  // La derivó el bot (derivar_a_humano, ADR-015) y nadie la tomó: cualquiera la puede tomar.
+  const sinDueno = humana && !conversacion.tomadaPor;
+  // WhatsApp no acepta mensajes libres si el cliente no escribió en las últimas 24 h (ADR-015).
+  const sinVentana = fueraDeVentana(conversacion);
 
   // Scroll: al abrir o al llegar un mensaje nuevo, abajo; al cargar anteriores, se mantiene la posición.
   const listaRef = useRef<HTMLDivElement>(null);
@@ -74,9 +78,13 @@ export function ConversacionDetalle({
 
   const motivoBloqueo = !humana
     ? "Responde el bot. Tomá la conversación para escribirle vos al cliente."
-    : !propia
-      ? `La está atendiendo ${conversacion.tomadaPor ?? "otra persona"}. Solo quien la tomó puede responder.`
-      : null;
+    : sinDueno
+      ? "El bot derivó esta conversación a una persona. Tomala para responderle al cliente."
+      : !propia
+        ? `La está atendiendo ${conversacion.tomadaPor ?? "otra persona"}. Solo quien la tomó puede responder.`
+        : sinVentana
+          ? "Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp no deja responderle hasta que vuelva a escribir."
+          : null;
 
   return (
     <section aria-labelledby="inbox-detalle-titulo" className="flex min-h-0 flex-1 flex-col" data-testid="inbox-detalle">
@@ -105,6 +113,12 @@ export function ConversacionDetalle({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2 sm:ml-auto">
+          {sinDueno ? (
+            <Button onClick={onTomar} disabled={ocupado}>
+              <Hand data-icon="inline-start" />
+              Tomar conversación
+            </Button>
+          ) : null}
           {humana ? (
             <Button variant="outline" onClick={onDevolver} disabled={ocupado}>
               <Bot data-icon="inline-start" />
@@ -119,9 +133,25 @@ export function ConversacionDetalle({
         </div>
       </header>
 
-      {propia ? (
+      {propia && sinVentana ? (
+        <p
+          role="status"
+          data-testid="aviso-ventana-24h"
+          className="flex items-start gap-2 border-b border-border/60 bg-destructive/10 px-4 py-2 text-sm text-foreground"
+        >
+          <Clock className="mt-0.5 size-4 shrink-0 text-destructive" strokeWidth={1.8} aria-hidden="true" />
+          <span>
+            Pasaron más de 24 h desde el último mensaje del cliente. WhatsApp no permite mandarle un mensaje libre
+            hasta que vuelva a escribir; cuando lo haga, vas a poder responderle desde acá.
+          </span>
+        </p>
+      ) : propia ? (
         <p className="border-b border-border/60 bg-primary/10 px-4 py-2 text-sm text-foreground">
           El bot está en pausa en esta conversación. Respondé desde acá y, cuando termines, devolvésela al bot.
+        </p>
+      ) : sinDueno ? (
+        <p className="border-b border-border/60 bg-primary/10 px-4 py-2 text-sm text-foreground" data-testid="aviso-derivada">
+          El bot derivó esta conversación y no responde más en ella. Tomala para atender al cliente.
         </p>
       ) : null}
 
@@ -169,7 +199,7 @@ export function ConversacionDetalle({
 
       <Composer
         key={conversacion.id}
-        habilitado={propia && !ocupado}
+        habilitado={propia && !ocupado && !sinVentana}
         motivoBloqueo={motivoBloqueo}
         onEnviar={onResponder}
         textareaRef={composerRef}

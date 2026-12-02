@@ -1,13 +1,19 @@
 package com.dioburger.integration;
 
 import com.dioburger.ai.AgentEngineService;
+import com.dioburger.ai.BurgerToolsService;
 import com.dioburger.ai.MemoriaConversacionService;
 import com.dioburger.ai.MessageBufferService;
+import com.dioburger.ai.ToolExecutionContext;
 import com.dioburger.channels.ChannelName;
 import com.dioburger.channels.InstagramCommentAdapter;
 import com.dioburger.channels.MetaSignatureVerifier;
 import com.dioburger.channels.NormalizedMessage;
+import com.dioburger.channels.ResultadoEnvio;
 import com.dioburger.channels.WhatsAppAdapter;
+import com.dioburger.inbox.AutorMensaje;
+import com.dioburger.inbox.DerivacionHumanoService;
+import com.dioburger.inbox.DevolucionAutomaticaInbox;
 import com.dioburger.inbox.EstadoConversacion;
 import com.dioburger.inbox.InboxConversacion;
 import com.dioburger.inbox.InboxConversacionRepository;
@@ -41,12 +47,14 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -92,6 +100,7 @@ class InboxIntegrationTest {
     @Autowired InboxConversacionRepository conversacionRepository;
     @Autowired MemoriaConversacionService memoriaConversacionService;
     @Autowired ApplicationEvents eventos;
+    @Autowired BurgerToolsService burgerToolsService;
 
     @MockBean MessageBufferService messageBufferService;
     @MockBean AgentEngineService agentEngineService;
@@ -243,7 +252,8 @@ class InboxIntegrationTest {
                 .andExpect(jsonPath("$.autor").value("HUMANO"))
                 .andExpect(jsonPath("$.direccion").value("SALIENTE"))
                 .andExpect(jsonPath("$.texto").value("Te atiendo yo"))
-                .andExpect(jsonPath("$.usuario").value("admin_palermo"));
+                .andExpect(jsonPath("$.usuario").value("admin_palermo"))
+                .andExpect(jsonPath("$.estadoEnvio").value("ENVIADO"));
 
         verify(whatsAppAdapter).send(eq(cliente), eq("Te atiendo yo"), any());
         verifyNoInteractions(webClient); // dry-run: no hay request a Meta
@@ -401,6 +411,209 @@ class InboxIntegrationTest {
                 });
         assertThat(eventos.stream(InboxEventoPublicado.class))
                 .anySatisfy(e -> assertThat(e.evento().tipo()).isEqualTo(InboxDTO.TipoEvento.MENSAJE_NUEVO));
+    }
+
+    // ==================== ADR-015: ventana de 24 h y envíos fallidos ====================
+
+    @Test
+    @DisplayName("WhatsApp fuera de la ventana de 24 h: el detalle lo marca y responder → 409 sin enviar; si el cliente escribe, se reabre")
+    void fueraDeVentana409() throws Exception {
+        Long id = conversacion(palermo, cliente);
+        mvc.perform(como("admin_palermo", post(URL + "/" + id + "/tomar"))).andExpect(status().isOk());
+        InboxConversacion c = recargar(id);
+        c.setUltimoMensajeClienteEn(LocalDateTime.now().minusHours(25));
+        conversacionRepository.saveAndFlush(c);
+
+        mvc.perform(como("admin_palermo", get(URL + "/" + id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fueraDeVentana").value(true));
+        mvc.perform(como("admin_palermo", postJson(URL + "/" + id + "/responder", "{\"texto\":\"¿Seguís ahí?\"}")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(containsString("24 h")));
+        verify(whatsAppAdapter, never()).send(anyString(), anyString(), any());
+
+        inboxService.registrarEntrante(palermo, whatsApp(cliente, "Sí, acá estoy"));
+        mvc.perform(como("admin_palermo", get(URL + "/" + id)))
+                .andExpect(jsonPath("$.fueraDeVentana").value(false));
+        mvc.perform(como("admin_palermo", postJson(URL + "/" + id + "/responder", "{\"texto\":\"¡Genial!\"}")))
+                .andExpect(status().isCreated());
+        verify(whatsAppAdapter).send(eq(cliente), eq("¡Genial!"), any());
+    }
+
+    @Test
+    @DisplayName("Meta rechaza la respuesta a mano: 201 con estadoEnvio FALLIDO, queda marcada y no va a la memoria del bot")
+    void respuestaAManoFallida() throws Exception {
+        Long id = conversacion(palermo, cliente);
+        mvc.perform(como("admin_palermo", post(URL + "/" + id + "/tomar"))).andExpect(status().isOk());
+        doReturn(ResultadoEnvio.fallido("(#131047) Re-engagement message"))
+                .when(whatsAppAdapter).send(anyString(), anyString(), any());
+
+        mvc.perform(como("admin_palermo", postJson(URL + "/" + id + "/responder", "{\"texto\":\"Te atiendo yo\"}")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.autor").value("HUMANO"))
+                .andExpect(jsonPath("$.estadoEnvio").value("FALLIDO"));
+
+        mvc.perform(como("admin_palermo", get(URL + "/" + id + "/mensajes")))
+                .andExpect(jsonPath("$.mensajes", hasSize(2)))
+                .andExpect(jsonPath("$.mensajes[1].texto").value("Te atiendo yo"))
+                .andExpect(jsonPath("$.mensajes[1].estadoEnvio").value("FALLIDO"));
+        assertThat(memoriaConversacionService.recuperar(palermo, cliente))
+                .noneSatisfy(m -> assertThat(m.content()).isEqualTo("Te atiendo yo"));
+    }
+
+    @Test
+    @DisplayName("Meta rechaza la respuesta del bot: queda en el inbox como FALLIDO")
+    void respuestaDelBotFallida() throws Exception {
+        doReturn(ResultadoEnvio.fallido("token vencido"))
+                .when(whatsAppAdapter).send(anyString(), anyString(), any());
+
+        webhookWhatsApp(TEL_PALERMO, cliente, "hola");
+
+        Long id = conversacionRepository.buscar(palermo.getId(), ChannelName.WHATSAPP, cliente).orElseThrow().getId();
+        mvc.perform(como("admin_palermo", get(URL + "/" + id + "/mensajes")))
+                .andExpect(jsonPath("$.mensajes", hasSize(2)))
+                .andExpect(jsonPath("$.mensajes[1].autor").value("BOT"))
+                .andExpect(jsonPath("$.mensajes[1].estadoEnvio").value("FALLIDO"));
+    }
+
+    // ==================== ADR-015: derivar a humano ====================
+
+    ToolExecutionContext contextoReal(String de) {
+        return new ToolExecutionContext(palermo, de, "Ana Cliente", false, "wamid." + UUID.randomUUID());
+    }
+
+    @Test
+    @DisplayName("derivar_a_humano: HUMANO sin dueño, aviso de sistema con el motivo, aviso al cliente y evento; un ADMIN la toma")
+    void derivarAHumano() throws Exception {
+        Long id = conversacion(palermo, cliente);
+
+        String resultado = burgerToolsService.execute("derivar_a_humano",
+                "{\"motivo\":\"reclamo por un pedido demorado\"}", contextoReal(cliente));
+
+        assertThat(resultado).contains("\"derivada\":true").contains("\"yaEstabaDerivada\":false")
+                .contains("\"avisoEnviado\":true");
+        InboxConversacion c = recargar(id);
+        assertThat(c.getEstado()).isEqualTo(EstadoConversacion.HUMANO);
+        assertThat(c.getTomadaPor()).isNull();
+        assertThat(c.getTomadaEn()).isNotNull();
+        verify(whatsAppAdapter, times(1)).send(eq(cliente), eq(DerivacionHumanoService.AVISO_AL_CLIENTE), any());
+
+        mvc.perform(como("admin_palermo", get(URL + "/" + id + "/mensajes")))
+                .andExpect(jsonPath("$.mensajes", hasSize(3)))
+                .andExpect(jsonPath("$.mensajes[1].autor").value("SISTEMA"))
+                .andExpect(jsonPath("$.mensajes[1].direccion").value("SISTEMA"))
+                .andExpect(jsonPath("$.mensajes[1].texto").value(containsString("reclamo por un pedido demorado")))
+                .andExpect(jsonPath("$.mensajes[2].autor").value("BOT"))
+                .andExpect(jsonPath("$.mensajes[2].texto").value(DerivacionHumanoService.AVISO_AL_CLIENTE))
+                .andExpect(jsonPath("$.mensajes[2].estadoEnvio").value("ENVIADO"));
+
+        assertThat(eventos.stream(InboxEventoPublicado.class))
+                .anySatisfy(e -> {
+                    assertThat(e.telefonoLocal()).isEqualTo(TEL_PALERMO);
+                    assertThat(e.evento().conversacion().id()).isEqualTo(id);
+                    assertThat(e.evento().conversacion().estado()).isEqualTo(EstadoConversacion.HUMANO);
+                    assertThat(e.evento().conversacion().tomadaPorId()).isNull();
+                    assertThat(e.evento().mensaje()).isNotNull();
+                    assertThat(e.evento().mensaje().autor()).isEqualTo(AutorMensaje.SISTEMA);
+                });
+
+        // Derivar de nuevo no manda otro aviso.
+        assertThat(burgerToolsService.execute("derivar_a_humano", "{\"motivo\":\"otra vez\"}", contextoReal(cliente)))
+                .contains("\"yaEstabaDerivada\":true");
+        verify(whatsAppAdapter, times(1)).send(anyString(), anyString(), any());
+
+        // Sin dueño: cualquier ADMIN la toma normalmente y responde.
+        mvc.perform(como("admin_palermo", post(URL + "/" + id + "/tomar")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("HUMANO"))
+                .andExpect(jsonPath("$.tomadaPor").value("admin_palermo"));
+        mvc.perform(como("admin_palermo", postJson(URL + "/" + id + "/responder", "{\"texto\":\"Hola, soy Marta\"}")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("derivar_a_humano desde el webhook: el cliente recibe solo el aviso y el bot deja de responder")
+    void derivarDesdeElWebhook() throws Exception {
+        doAnswer(inv -> {
+            NormalizedMessage m = inv.getArgument(0);
+            Local local = inv.getArgument(1);
+            burgerToolsService.execute("derivar_a_humano", "{\"motivo\":\"pide hablar con una persona\"}",
+                    new ToolExecutionContext(local, m.senderId(), m.senderName(), false, m.externalMessageId()));
+            return "Ya te paso con alguien";
+        }).when(agentEngineService).processMessage(any(), any(), anyBoolean());
+
+        webhookWhatsApp(TEL_PALERMO, cliente, "quiero hablar con una persona");
+
+        verify(whatsAppAdapter, times(1)).send(eq(cliente), eq(DerivacionHumanoService.AVISO_AL_CLIENTE), any());
+        verify(whatsAppAdapter, never()).send(anyString(), eq("Ya te paso con alguien"), any());
+        InboxConversacion c = conversacionRepository.buscar(palermo.getId(), ChannelName.WHATSAPP, cliente).orElseThrow();
+        assertThat(c.getEstado()).isEqualTo(EstadoConversacion.HUMANO);
+        assertThat(c.getTomadaPor()).isNull();
+
+        webhookWhatsApp(TEL_PALERMO, cliente, "¿hola?");
+        verify(agentEngineService, times(1)).processMessage(any(), any(), anyBoolean());
+    }
+
+    @Test
+    @DisplayName("derivar_a_humano en un comentario público → error y no toca el inbox")
+    void derivarEnComentario() {
+        String resultado = burgerToolsService.execute("derivar_a_humano", "{\"motivo\":\"x\"}",
+                new ToolExecutionContext(palermo, "ig-autor", "ana.ig", true, "comment-1"));
+        assertThat(resultado).contains("error");
+        verify(whatsAppAdapter, never()).send(anyString(), anyString(), any());
+        verify(instagramCommentAdapter, never()).send(anyString(), anyString(), any());
+    }
+
+    // ==================== ADR-015: devolución automática ====================
+
+    void tomadaHace(Long id, int horas) {
+        InboxConversacion c = recargar(id);
+        c.setTomadaEn(LocalDateTime.now().minusHours(horas));
+        conversacionRepository.saveAndFlush(c);
+    }
+
+    @Test
+    @DisplayName("Devolución automática: HUMANO sin actividad del local por más de 2 h vuelve al bot con aviso y evento")
+    void devolucionAutomatica() throws Exception {
+        Long inactiva = conversacion(palermo, cliente);
+        Long conRespuesta = conversacion(palermo, cliente + "1");
+        Long reciente = conversacion(palermo, cliente + "2");
+        for (Long id : List.of(inactiva, conRespuesta, reciente)) {
+            mvc.perform(como("admin_palermo", post(URL + "/" + id + "/tomar"))).andExpect(status().isOk());
+        }
+        // conRespuesta: tomada hace 3 h pero con una respuesta a mano recién.
+        mvc.perform(como("admin_palermo", postJson(URL + "/" + conRespuesta + "/responder", "{\"texto\":\"Ya te ayudo\"}")))
+                .andExpect(status().isCreated());
+        tomadaHace(inactiva, 3);
+        tomadaHace(conRespuesta, 3);
+
+        // Apagada (0 minutos) no hace nada.
+        assertThat(new DevolucionAutomaticaInbox(inboxService, 0).ejecutar(LocalDateTime.now())).isZero();
+        assertThat(recargar(inactiva).getEstado()).isEqualTo(EstadoConversacion.HUMANO);
+
+        int devueltas = new DevolucionAutomaticaInbox(inboxService, 120).ejecutar(LocalDateTime.now());
+
+        assertThat(devueltas).isGreaterThanOrEqualTo(1);
+        assertThat(recargar(inactiva).getEstado()).isEqualTo(EstadoConversacion.BOT);
+        assertThat(recargar(inactiva).getTomadaPor()).isNull();
+        assertThat(recargar(conRespuesta).getEstado()).isEqualTo(EstadoConversacion.HUMANO);
+        assertThat(recargar(reciente).getEstado()).isEqualTo(EstadoConversacion.HUMANO);
+
+        mvc.perform(como("admin_palermo", get(URL + "/" + inactiva + "/mensajes")))
+                .andExpect(jsonPath("$.mensajes", hasSize(2)))
+                .andExpect(jsonPath("$.mensajes[1].autor").value("SISTEMA"))
+                .andExpect(jsonPath("$.mensajes[1].texto").value(InboxService.TEXTO_DEVUELTA_POR_INACTIVIDAD));
+        assertThat(eventos.stream(InboxEventoPublicado.class))
+                .anySatisfy(e -> {
+                    assertThat(e.evento().conversacion().id()).isEqualTo(inactiva);
+                    assertThat(e.evento().conversacion().estado()).isEqualTo(EstadoConversacion.BOT);
+                    assertThat(e.evento().mensaje()).isNotNull();
+                    assertThat(e.evento().mensaje().texto()).isEqualTo(InboxService.TEXTO_DEVUELTA_POR_INACTIVIDAD);
+                });
+
+        // De vuelta en BOT, el bot vuelve a contestar.
+        webhookWhatsApp(TEL_PALERMO, cliente, "¿hola?");
+        verify(agentEngineService, times(1)).processMessage(any(), any(), anyBoolean());
     }
 
     // ==================== Aislamiento, roles y plan ====================

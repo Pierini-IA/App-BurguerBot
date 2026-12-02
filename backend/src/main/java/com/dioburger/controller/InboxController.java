@@ -97,7 +97,11 @@ public class InboxController {
         return ResponseEntity.ok(inboxService.devolver(local, id, tenantGuard.usuarioActual()));
     }
 
-    /** Responde a mano por el canal. 409 si no está tomada por quien responde. */
+    /**
+     * Responde a mano por el canal. 409 si no está tomada por quien responde o si es WhatsApp y
+     * pasaron más de 24 h desde el último mensaje del cliente (ADR-015). Si Meta rechaza el
+     * envío, igual 201 con {@code estadoEnvio = FALLIDO}: el mensaje queda en el historial marcado.
+     */
     @PostMapping("/{id}/responder")
     @RequiresFeature(Feature.BOT_WHATSAPP)
     public ResponseEntity<InboxDTO.Mensaje> responder(

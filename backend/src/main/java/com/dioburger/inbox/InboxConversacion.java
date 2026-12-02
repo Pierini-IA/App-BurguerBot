@@ -64,6 +64,10 @@ public class InboxConversacion {
     @Column(name = "ultimo_mensaje_en", nullable = false)
     private LocalDateTime ultimoMensajeEn;
 
+    /** Último mensaje del cliente: abre la ventana de 24 h de WhatsApp (ADR-015). */
+    @Column(name = "ultimo_mensaje_cliente_en")
+    private LocalDateTime ultimoMensajeClienteEn;
+
     /** Comentarios: comment_id al que se responde a mano. */
     @Column(name = "ultimo_id_externo_entrante", length = 255)
     private String ultimoIdExternoEntrante;

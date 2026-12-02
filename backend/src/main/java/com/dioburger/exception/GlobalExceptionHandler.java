@@ -171,6 +171,15 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Tope diario del simulador del bot (ADR-015).
+     */
+    @ExceptionHandler(LimiteSimulacionException.class)
+    public ResponseEntity<ErrorResponse> handleLimiteSimulacion(LimiteSimulacionException ex) {
+        log.info("🧪 Tope diario del simulador: {}", ex.getMessage());
+        return error(HttpStatus.TOO_MANY_REQUESTS, "Too Many Requests", ex.getMessage());
+    }
+
+    /**
      * Transición válida pero el rol no tiene permiso para ejecutarla (ADR-007).
      */
     @ExceptionHandler(TransicionNoPermitidaException.class)

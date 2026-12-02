@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Bot, Lock, MessageCircleMore, RotateCcw, Send, Sparkles } from "lucide-react";
+import { Bot, Clock, MessageCircleMore, RotateCcw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/api/axios";
-import { botApi, erroresDeValidacion, esCancelacion, esPlanSinBot } from "@/lib/api/bot";
+import { botApi, erroresDeValidacion, esCancelacion, esLimiteDiario, esPlanSinBot } from "@/lib/api/bot";
 import {
   LIMITES_BOT,
   type AccionSimulada,
@@ -15,6 +15,7 @@ import {
 } from "@/types/bot";
 import { AccionCard } from "./accion-card";
 import { EDITOR_CARD } from "./bot-editor";
+import { PlanSinBot } from "./plan-sin-bot";
 
 interface Turno {
   id: number;
@@ -51,6 +52,10 @@ export function BotSimulador({
   const [sinPlan, setSinPlan] = useState(false);
   const [limite, setLimite] = useState<number>(LIMITES_BOT.mensajesSimulacion);
   const [anuncio, setAnuncio] = useState("");
+  /** Pruebas del día del local (ADR-015): las informa el backend en cada respuesta. */
+  const [pruebas, setPruebas] = useState<{ hoy: number; maximo: number } | null>(null);
+  /** El backend respondió 429: se terminó el cupo diario de pruebas del local. */
+  const [sinPruebas, setSinPruebas] = useState(false);
 
   const ctrlRef = useRef<AbortController | null>(null);
   const sesionRef = useRef(0);
@@ -108,6 +113,9 @@ export function BotSimulador({
       if (sesion !== sesionRef.current) return;
       setTurnos((h) => [...h, { id: ++idRef.current, rol: "BOT", texto: res.respuesta, acciones: res.acciones }]);
       if (res.limiteMensajes > 0) setLimite(res.limiteMensajes);
+      if (res.limiteDiario && res.limiteDiario > 0) {
+        setPruebas({ hoy: res.pruebasHoy ?? 0, maximo: res.limiteDiario });
+      }
       const nAcciones = res.acciones.filter((a) => a.simulada).length;
       setAnuncio(
         `El bot respondió: ${res.respuesta}${nAcciones > 0 ? `. ${nAcciones === 1 ? "Hizo una acción simulada" : `Hizo ${nAcciones} acciones simuladas`}.` : ""}`
@@ -120,6 +128,13 @@ export function BotSimulador({
       if (esPlanSinBot(e)) {
         setSinPlan(true);
         setAnuncio("");
+        return;
+      }
+      if (esLimiteDiario(e)) {
+        // aviso, no error: el texto queda en el input por si vuelve mañana
+        setSinPruebas(true);
+        setPruebas((p) => (p ? { ...p, hoy: p.maximo } : p));
+        setAnuncio("Llegaste al límite diario de pruebas del simulador.");
         return;
       }
       const errores = erroresDeValidacion(e);
@@ -189,7 +204,7 @@ export function BotSimulador({
     return (
       <section aria-labelledby="simulador-titulo" className={EDITOR_CARD}>
         {encabezado}
-        <PlanSinBot planActual={planActual} />
+        <PlanSinBot planActual={planActual} className="mt-4" />
       </section>
     );
   }
@@ -202,6 +217,13 @@ export function BotSimulador({
         <p className="text-xs text-muted-foreground" data-testid="contador-mensajes">
           <span className={cn("font-semibold tabular-nums", agotado ? "text-destructive" : "text-foreground")}>{usados}</span> de{" "}
           <span className="tabular-nums">{limite}</span> mensajes
+          {pruebas ? (
+            <span data-testid="contador-pruebas">
+              {" · "}
+              <span className="tabular-nums">{pruebas.hoy}</span> de <span className="tabular-nums">{pruebas.maximo}</span>{" "}
+              pruebas hoy
+            </span>
+          ) : null}
         </p>
         <Button
           type="button"
@@ -299,7 +321,9 @@ export function BotSimulador({
         </p>
       ) : null}
 
-      {agotado ? (
+      {sinPruebas ? (
+        <LimiteDiario maximo={pruebas?.maximo ?? null} />
+      ) : agotado ? (
         <div className="mt-3 flex flex-col items-start gap-2 rounded-xl border border-border bg-muted/50 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <p>Llegaste al límite de {limite} mensajes de esta prueba.</p>
           <Button type="button" variant="outline" size="sm" onClick={reiniciar}>
@@ -348,39 +372,24 @@ export function BotSimulador({
   );
 }
 
-/** Estado 402 del simulador: no es un error, explica qué incluye el bot y cómo habilitarlo. */
-function PlanSinBot({ planActual }: { planActual?: string | null }) {
+/**
+ * Tope diario de pruebas del local (429, ADR-015): es un aviso, no un error. El tope es por
+ * local y por día (hora argentina), así que reiniciar la conversación no lo libera.
+ */
+function LimiteDiario({ maximo }: { maximo: number | null }) {
   return (
     <div
-      data-testid="simulador-upsell"
-      className="relative mt-4 overflow-hidden rounded-2xl bg-frame px-5 py-8 text-center text-frame-foreground"
+      role="status"
+      data-testid="simulador-limite-diario"
+      className="mt-3 flex items-start gap-3 rounded-xl border border-border bg-muted/50 p-3 text-sm"
     >
-      <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 size-48 rounded-full bg-primary/10 blur-3xl" />
-      <div className="relative mx-auto flex max-w-sm flex-col items-center">
-        <span className="grid size-11 place-items-center rounded-2xl bg-primary text-primary-foreground">
-          <Lock className="size-5" strokeWidth={1.8} aria-hidden="true" />
-        </span>
-        <h3 className="mt-4 text-lg font-semibold tracking-tight">El simulador viene con el bot de WhatsApp</h3>
-        <p className="mt-2 text-sm leading-6 text-frame-muted">
-          {planActual ? (
-            <>
-              Tu local está en el plan <strong className="font-semibold text-frame-foreground">{planActual}</strong>, que no
-              incluye el bot (o el plan está vencido).{" "}
-            </>
-          ) : (
-            <>Tu plan no incluye el bot de WhatsApp (o está vencido). </>
-          )}
-          Igual podés dejar la personalización lista: se usa apenas lo habilites. Pedile el cambio de plan al
-          administrador de Platto.
+      <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden="true" />
+      <div>
+        <p className="font-medium">Llegaste al límite diario de pruebas</p>
+        <p className="mt-0.5 text-muted-foreground">
+          {maximo ? `El simulador permite ${maximo} pruebas por día para cada local. ` : null}
+          Se renueva a la medianoche. El bot real sigue respondiendo a tus clientes con normalidad.
         </p>
-        <ul className="mt-5 grid w-full gap-2 text-left text-sm">
-          {["Toma pedidos y reservas por WhatsApp", "Responde con la voz de tu local", "Probalo acá antes de activarlo"].map((t) => (
-            <li key={t} className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-              <Sparkles className="size-4 shrink-0 text-primary" strokeWidth={1.8} aria-hidden="true" />
-              {t}
-            </li>
-          ))}
-        </ul>
       </div>
     </div>
   );

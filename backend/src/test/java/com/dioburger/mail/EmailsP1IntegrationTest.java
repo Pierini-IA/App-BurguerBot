@@ -205,35 +205,35 @@ class EmailsP1IntegrationTest {
     // ==================== errores del bot ====================
 
     @Test
-    @DisplayName("Error del bot: OpenAI caído avisa al ADMIN una vez por hora y tipo, sin datos del cliente")
+    @DisplayName("Error del bot: OpenAI caído avisa al ADMIN y al local una vez por hora y tipo, sin datos del cliente")
     void errorDelBotConDedupe() throws Exception {
         when(openAiClient.chatCompletion(any(), any(), any()))
                 .thenReturn(new ChatCompletionResult("Perdón, tuve un problema para procesar tu mensaje.", null, "error"));
         Local detached = localRepository.findById(local.getId()).orElseThrow();
 
-        // Dos mensajes fallidos seguidos: mismo tipo y misma hora → un solo email.
+        // Dos mensajes fallidos seguidos: mismo tipo y misma hora → un email por destinatario.
         agentEngineService.processMessage(mensaje("Quiero dos burgers dobles"), detached, false);
         agentEngineService.processMessage(mensaje("Hola? sigo esperando"), detached, false);
 
-        assertThat(greenMail.waitForIncomingEmail(10_000, 1)).isTrue();
+        assertThat(greenMail.waitForIncomingEmail(10_000, 2)).isTrue();
         Thread.sleep(500);
         MimeMessage[] recibidos = greenMail.getReceivedMessages();
-        assertThat(recibidos).hasSize(1);
-        // Solo al ADMIN: ni el email del local (hay un ADMIN con email) ni COCINA.
-        assertThat(destinatarios(recibidos)).containsExactly(emailAdmin);
+        assertThat(recibidos).hasSize(2);
+        // ADMIN y email del local (ADR-015); COCINA no.
+        assertThat(destinatarios(recibidos)).containsExactlyInAnyOrder(emailAdmin, emailLocal);
         String cuerpo = cuerpo(recibidos[0]);
         assertThat(cuerpo).contains("WhatsApp").contains("modelo de IA");
         assertThat(cuerpo).doesNotContain("5491155550000").doesNotContain("Cliente Secreto")
                 .doesNotContain("burgers dobles");
 
-        // Otro tipo de error en la misma hora sí avisa.
+        // Otro tipo de error en la misma hora sí avisa (de nuevo a los dos).
         publisher.publishEvent(new BotErrorEvent(local.getId(), ChannelName.INSTAGRAM_COMMENT,
                 BotErrorEvent.Tipo.PROCESAMIENTO, ZonaHoraria.ahora()));
         publisher.publishEvent(new BotErrorEvent(local.getId(), ChannelName.INSTAGRAM_COMMENT,
                 BotErrorEvent.Tipo.PROCESAMIENTO, ZonaHoraria.ahora()));
-        assertThat(greenMail.waitForIncomingEmail(10_000, 2)).isTrue();
+        assertThat(greenMail.waitForIncomingEmail(10_000, 4)).isTrue();
         Thread.sleep(500);
-        assertThat(greenMail.getReceivedMessages()).hasSize(2);
+        assertThat(greenMail.getReceivedMessages()).hasSize(4);
 
         // La hora siguiente es otra clave.
         DestinatariosLocal.Destinatario admin = new DestinatariosLocal.Destinatario("u-test", emailAdmin);
@@ -251,6 +251,20 @@ class EmailsP1IntegrationTest {
                 BotErrorEvent.Tipo.MAX_ITERACIONES, ZonaHoraria.ahora()));
         assertThat(greenMail.waitForIncomingEmail(10_000, 1)).isTrue();
         assertThat(destinatarios(greenMail.getReceivedMessages())).containsExactly(emailLocal);
+    }
+
+    @Test
+    @DisplayName("Error del bot: si el ADMIN usa el mismo email que el local, sale un solo email")
+    void errorDelBotSinDuplicarEmail() throws Exception {
+        jdbc.update("UPDATE usuarios SET email = ? WHERE local_id = ? AND rol = 'ROLE_ADMIN'",
+                emailLocal.toUpperCase(), local.getId());
+        publisher.publishEvent(new BotErrorEvent(local.getId(), ChannelName.WHATSAPP,
+                BotErrorEvent.Tipo.MODELO_NO_RESPONDE, ZonaHoraria.ahora()));
+        assertThat(greenMail.waitForIncomingEmail(10_000, 1)).isTrue();
+        Thread.sleep(500);
+        MimeMessage[] recibidos = greenMail.getReceivedMessages();
+        assertThat(recibidos).hasSize(1);
+        assertThat(destinatarios(recibidos)).containsExactly(emailLocal);
     }
 
     // ==================== resumen diario ====================

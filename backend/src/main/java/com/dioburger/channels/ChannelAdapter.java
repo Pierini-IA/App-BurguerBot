@@ -29,8 +29,10 @@ public interface ChannelAdapter {
      * @param to        WhatsApp: teléfono del destinatario. Comentarios: comment_id (se responde AL comentario, no al autor).
      * @param responseText texto a enviar
      * @param config    credenciales Meta del local (nunca hardcodeadas)
+     * @return si Meta aceptó el envío; nunca lanza por un rechazo de Graph API ni por falta de
+     *         credenciales (devuelve {@link ResultadoEnvio#fallido}). En dry-run, {@link ResultadoEnvio#ok()}.
      */
-    void send(String to, String responseText, ConfiguracionLocal config);
+    ResultadoEnvio send(String to, String responseText, ConfiguracionLocal config);
 
     /**
      * Resuelve el contexto del post al que pertenece un comentario (caption, permalink),

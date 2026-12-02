@@ -106,4 +106,8 @@ export interface SimulacionResponse {
   acciones: AccionSimulada[];
   mensajesUsados: number;
   limiteMensajes: number;
+  /** Simulaciones que lleva el local hoy, contando esta (ADR-015). */
+  pruebasHoy?: number;
+  /** Tope diario de simulaciones del local; al superarlo el backend responde 429. */
+  limiteDiario?: number;
 }
