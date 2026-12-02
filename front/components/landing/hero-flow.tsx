@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { cn } from "@/lib/utils";
 import { Bike, Check } from "lucide-react";
 import { InstagramIcon, MessengerIcon, WhatsAppIcon } from "./channel-icons";
 import { CON_MOVIMIENTO, gsap, pausarFueraDePantalla, useGSAP } from "./gsap";
@@ -78,27 +79,47 @@ export function HeroFlow() {
       const mm = gsap.matchMedia();
       mm.add(CON_MOVIMIENTO, () => {
         const q = gsap.utils.selector(root);
-        const tl = gsap.timeline({ repeat: -1, paused: true, defaults: { ease: "power2.out" } });
+        const tl = gsap.timeline({
+          repeat: -1,
+          paused: true,
+          defaults: { ease: "power2.out" },
+        });
+        const colOn = [0, 1, 2].map((n) => q(`[data-col-on="${n}"]`)[0]);
+        const colBar = [0, 1, 2].map((n) => q(`[data-col-bar="${n}"]`)[0]);
 
         escenas.forEach((_, i) => {
           const capas = q(`[data-escena="${i}"]`);
-          const el = (nombre: string) => q(`[data-escena="${i}"] [data-p="${nombre}"]`);
+          const el = (nombre: string) =>
+            q(`[data-escena="${i}"] [data-p="${nombre}"]`);
           const burbujas = [el("cliente"), el("bot"), el("confirma")];
           const ticket = el("ticket");
           const envio = el("envio");
           const typing = [el("typing-cliente"), el("typing-bot")];
           // Instantáneo: cambia lo que se ve sin pasar por opacidades intermedias.
-          const ver = (t: gsap.TweenTarget, pos?: gsap.Position) => tl.set(t, { autoAlpha: 1 }, pos);
-          const ocultar = (t: gsap.TweenTarget, pos?: gsap.Position) => tl.set(t, { autoAlpha: 0 }, pos);
+          const ver = (t: gsap.TweenTarget, pos?: gsap.Position) =>
+            tl.set(t, { autoAlpha: 1 }, pos);
+          const ocultar = (t: gsap.TweenTarget, pos?: gsap.Position) =>
+            tl.set(t, { autoAlpha: 0 }, pos);
 
           // Reinicio de la escena.
           tl.set(capas, { autoAlpha: 1, clipPath: VISIBLE }, `e${i}`)
             .set([...burbujas, ticket], { clipPath: OCULTO, y: 8 }, `e${i}`)
             .set(typing, { autoAlpha: 0 }, `e${i}`)
             .set(ticket, { xPercent: 0, x: 0 }, `e${i}`)
-            .set([el("chip-1"), el("chip-2"), el("en-camino"), el("entregado"), el("flash")], { autoAlpha: 0 }, `e${i}`)
+            .set(
+              [
+                el("chip-1"),
+                el("chip-2"),
+                el("en-camino"),
+                el("entregado"),
+                el("flash"),
+              ],
+              { autoAlpha: 0 },
+              `e${i}`,
+            )
             .set([el("chip-0"), el("esperando")], { autoAlpha: 1 }, `e${i}`)
-            .set(envio, { xPercent: -100, x: 0, autoAlpha: 1 }, `e${i}`);
+            .set(envio, { xPercent: -100, x: 0, autoAlpha: 1 }, `e${i}`)
+            .set([...colOn, ...colBar], { autoAlpha: 0 }, `e${i}`);
 
           // Chat: escribe el cliente, responde el bot con el total, confirma.
           ver(typing[0], `e${i}+=0.3`);
@@ -109,27 +130,65 @@ export function HeroFlow() {
           tl.to(burbujas[1], { clipPath: VISIBLE, y: 0, duration: 0.35 }).to(
             burbujas[2],
             { clipPath: VISIBLE, y: 0, duration: 0.35 },
-            "+=0.9"
+            "+=0.9",
           );
 
-          // Cocina: entra la comanda, pasa a preparación y a listo.
-          tl.to(ticket, { clipPath: VISIBLE, y: 0, duration: 0.4 }, "+=0.35")
-            .fromTo(el("flash"), { autoAlpha: 1 }, { autoAlpha: 0, duration: 0.9, ease: "power1.out", immediateRender: false }, "<")
-            .to(ticket, { xPercent: 100, duration: 0.6, ease: "power3.inOut" }, "+=0.9");
+          // Cocina: entra la comanda y recorre las tres columnas con tiempo para leer cada estado.
+          // En cada cambio la comanda destella y se resalta la columna activa.
+          const destello = () =>
+            tl.fromTo(
+              el("flash"),
+              { autoAlpha: 1 },
+              {
+                autoAlpha: 0,
+                duration: 0.9,
+                ease: "power1.out",
+                immediateRender: false,
+              },
+              "<",
+            );
+          const columna = (n: number) => {
+            ocultar([...colOn, ...colBar], "<");
+            ver([colOn[n], colBar[n]], "<");
+          };
+          tl.to(ticket, { clipPath: VISIBLE, y: 0, duration: 0.4 }, "+=0.35");
+          destello();
+          columna(0);
+          tl.to(
+            ticket,
+            { xPercent: 100, duration: 0.7, ease: "power3.inOut" },
+            "+=2.2",
+          );
           ocultar(el("chip-0"), "<");
-          ver(el("chip-1"), "<0.4");
-          tl.to(ticket, { xPercent: 200, duration: 0.6, ease: "power3.inOut" }, "+=1.3");
+          ver(el("chip-1"), "<0.45");
+          columna(1);
+          destello();
+          tl.to(
+            ticket,
+            { xPercent: 200, duration: 0.7, ease: "power3.inOut" },
+            "+=2.6",
+          );
           ocultar(el("chip-1"), "<");
-          ver(el("chip-2"), "<0.4");
+          ver(el("chip-2"), "<0.45");
+          columna(2);
+          destello();
 
-          // Envío: sale el delivery y llega.
-          ocultar(el("esperando"), "+=0.3");
+          // Envío: sale el delivery cuando la comanda ya lleva un rato en "Listo", y llega.
+          ocultar(el("esperando"), "+=1.4");
           ver(el("en-camino"), "<");
-          tl.addLabel(`camino${i}`).to(envio, { xPercent: 0, duration: 2.4, ease: "power1.inOut" });
+          tl.addLabel(`camino${i}`).to(envio, {
+            xPercent: 0,
+            duration: 2.4,
+            ease: "power1.inOut",
+          });
           ocultar(el("en-camino"));
           ver(el("entregado"), "<");
           // Salida: las capas se "enrollan" hacia arriba (sin fundido).
-          tl.to(capas, { clipPath: OCULTO, duration: 0.45, ease: "power2.in" }, "+=1.6");
+          tl.to(
+            capas,
+            { clipPath: OCULTO, duration: 0.45, ease: "power2.in" },
+            "+=1.6",
+          );
           ocultar(capas);
         });
 
@@ -140,7 +199,7 @@ export function HeroFlow() {
         return () => st.kill();
       });
     },
-    { scope: root }
+    { scope: root },
   );
 
   return (
@@ -152,7 +211,12 @@ export function HeroFlow() {
         {/* Chat */}
         <div className="relative border-b border-lp-line sm:row-span-1 sm:border-r lg:border-b-0">
           {escenas.map((e, i) => (
-            <div key={e.numero} data-escena={i} className="absolute inset-0 flex flex-col" style={i === 0 ? undefined : oculta}>
+            <div
+              key={e.numero}
+              data-escena={i}
+              className="absolute inset-0 flex flex-col"
+              style={i === 0 ? undefined : oculta}
+            >
               <div className="flex h-11 items-center gap-2.5 border-b border-lp-line px-4 text-[13px]">
                 <e.Icon className="size-5" />
                 <span className="font-semibold">{e.local}</span>
@@ -161,18 +225,39 @@ export function HeroFlow() {
               <div className="flex flex-1 flex-col gap-2 p-4 text-[13px] leading-[1.35]">
                 {/* El "escribiendo" ocupa la misma celda que el mensaje que viene. */}
                 <div className="grid">
-                  <Typing data-p="typing-cliente" className="[grid-area:1/1] self-start justify-self-start" style={oculta} />
-                  <p data-p="cliente" className="[grid-area:1/1] max-w-[88%] rounded-[3px] border border-lp-line bg-lp-raise px-3 py-2">
+                  <Typing
+                    data-p="typing-cliente"
+                    className="[grid-area:1/1] self-start justify-self-start"
+                    style={oculta}
+                  />
+                  <p
+                    data-p="cliente"
+                    className="[grid-area:1/1] max-w-[88%] rounded-[3px] border border-lp-line bg-lp-raise px-3 py-2"
+                  >
                     {e.cliente}
                   </p>
                 </div>
                 <div className="grid">
-                  <Typing data-p="typing-bot" className="[grid-area:1/1] self-start justify-self-end" style={oculta} />
-                  <p data-p="bot" className="[grid-area:1/1] ml-auto max-w-[88%] rounded-[3px] border border-lp-gold/60 bg-lp-gold/10 px-3 py-2">
-                    {e.bot} Total <strong className="whitespace-nowrap font-semibold text-lp-gold-ink">{e.total}</strong>. ¿Lo confirmo?
+                  <Typing
+                    data-p="typing-bot"
+                    className="[grid-area:1/1] self-start justify-self-end"
+                    style={oculta}
+                  />
+                  <p
+                    data-p="bot"
+                    className="[grid-area:1/1] ml-auto max-w-[88%] rounded-[3px] border border-lp-gold/60 bg-lp-gold/10 px-3 py-2"
+                  >
+                    {e.bot} Total{" "}
+                    <strong className="whitespace-nowrap font-semibold text-lp-gold-ink">
+                      {e.total}
+                    </strong>
+                    . ¿Lo confirmo?
                   </p>
                 </div>
-                <p data-p="confirma" className="max-w-[88%] rounded-[3px] border border-lp-line bg-lp-raise px-3 py-2">
+                <p
+                  data-p="confirma"
+                  className="max-w-[88%] rounded-[3px] border border-lp-line bg-lp-raise px-3 py-2"
+                >
                   {e.confirma}
                 </p>
               </div>
@@ -188,13 +273,38 @@ export function HeroFlow() {
           </div>
           <div className="relative grid flex-1 grid-cols-3">
             {columnas.map((c, i) => (
-              <div key={c} className={i < 2 ? "border-r border-dashed border-lp-line" : undefined}>
-                <p className="px-2.5 pt-2 font-condensed text-[13px] font-semibold uppercase tracking-wide text-lp-muted">{c}</p>
+              <div
+                key={c}
+                className={cn(
+                  "relative",
+                  i < 2 && "border-r border-dashed border-lp-line",
+                )}
+              >
+                {/* Columna activa: barra dorada arriba y título resaltado (los maneja la timeline). */}
+                <span
+                  data-col-bar={i}
+                  className="absolute inset-x-0 top-0 h-0.5 bg-lp-gold"
+                  style={oculta}
+                />
+                <p className="relative px-2.5 pt-2 font-condensed text-[13px] font-semibold uppercase tracking-wide">
+                  <span className="text-lp-muted">{c}</span>
+                  <span
+                    data-col-on={i}
+                    className="absolute left-2.5 top-2 bg-lp-panel text-lp-gold-ink"
+                    style={oculta}
+                  >
+                    {c}
+                  </span>
+                </p>
                 {/* Comandas anteriores, quietas, para que la cocina no se vea vacía. */}
                 {i > 0 ? (
                   <div className="mx-2 mt-[8.25rem] hidden rounded-[3px] border border-dashed border-lp-line-strong p-2.5 text-lp-muted lg:block">
-                    <p className="font-condensed text-lg font-bold leading-none">#{i === 1 ? "127" : "126"}</p>
-                    <p className="mt-1 font-condensed text-[13px] font-medium leading-4">{i === 1 ? "2 Empanada de carne" : "1 Napolitana"}</p>
+                    <p className="font-condensed text-lg font-bold leading-none">
+                      #{i === 1 ? "127" : "126"}
+                    </p>
+                    <p className="mt-1 font-condensed text-[13px] font-medium leading-4">
+                      {i === 1 ? "2 Empanada de carne" : "1 Napolitana"}
+                    </p>
                   </div>
                 ) : null}
               </div>
@@ -203,33 +313,58 @@ export function HeroFlow() {
               <div
                 key={e.numero}
                 data-escena={i}
-                className="absolute inset-y-0 left-0 w-1/3 pt-7"
+                // La capa ocupa toda la cocina: el clip-path de la escena recorta a esta caja, y si fuera
+                // de un tercio la comanda desaparecería al pasar a "En preparación" y a "Listo".
+                className="pointer-events-none absolute inset-0 pt-7"
                 style={i === 0 ? undefined : oculta}
               >
+                {/* Lo que se desplaza es una columna exacta (w-1/3 con padding), así xPercent 100 = una columna. */}
                 <div
                   data-p="ticket"
-                  className="relative mx-2 rounded-[3px] border border-lp-line-strong bg-lp-bg p-2.5"
-                  style={i === 0 ? { transform: "translateX(200%)" } : undefined}
+                  className="w-1/3 px-2"
+                  style={
+                    i === 0 ? { transform: "translateX(200%)" } : undefined
+                  }
                 >
-                  <span data-p="flash" className="absolute -inset-px rounded-[3px] border border-lp-gold" style={oculta} />
-                  <p className="font-condensed text-xl font-bold leading-none">#{e.numero}</p>
-                  <ul className="mt-1.5 font-condensed text-[13px] font-medium leading-4 text-lp-fg/85">
-                    {e.items.map((it) => (
-                      <li key={it} className="truncate">
-                        {it}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="relative mt-2 h-5 font-condensed text-xs font-semibold uppercase tracking-wide">
-                    <span data-p="chip-0" className="absolute inset-y-0 left-0 inline-flex items-center rounded-[2px] border border-lp-line-strong px-1.5" style={oculta}>
-                      Nuevo
-                    </span>
-                    <span data-p="chip-1" className="absolute inset-y-0 left-0 inline-flex items-center rounded-[2px] border border-lp-line-strong px-1.5" style={oculta}>
-                      Preparando
-                    </span>
-                    <span data-p="chip-2" className="absolute inset-y-0 left-0 inline-flex items-center gap-1 rounded-[2px] bg-lp-gold px-1.5 text-lp-on-gold" style={i === 0 ? undefined : oculta}>
-                      <Check className="size-3" strokeWidth={3} /> Listo
-                    </span>
+                  <div className="relative rounded-[3px] border border-lp-line-strong bg-lp-bg p-2.5">
+                    <span
+                      data-p="flash"
+                      className="absolute -inset-px rounded-[3px] border border-lp-gold"
+                      style={oculta}
+                    />
+                    <p className="font-condensed text-xl font-bold leading-none">
+                      #{e.numero}
+                    </p>
+                    <ul className="mt-1.5 font-condensed text-[13px] font-medium leading-4 text-lp-fg/85">
+                      {e.items.map((it) => (
+                        <li key={it} className="truncate">
+                          {it}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="relative mt-2 h-5 font-condensed text-xs font-semibold uppercase tracking-wide">
+                      <span
+                        data-p="chip-0"
+                        className="absolute inset-y-0 left-0 inline-flex items-center rounded-[2px] border border-lp-line-strong px-1.5"
+                        style={oculta}
+                      >
+                        Nuevo
+                      </span>
+                      <span
+                        data-p="chip-1"
+                        className="absolute inset-y-0 left-0 inline-flex items-center rounded-[2px] border border-lp-line-strong px-1.5"
+                        style={oculta}
+                      >
+                        Preparando
+                      </span>
+                      <span
+                        data-p="chip-2"
+                        className="absolute inset-y-0 left-0 inline-flex items-center gap-1 rounded-[2px] bg-lp-gold px-1.5 text-lp-on-gold"
+                        style={i === 0 ? undefined : oculta}
+                      >
+                        <Check className="size-3" strokeWidth={3} /> Listo
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -250,18 +385,35 @@ export function HeroFlow() {
               style={i === 0 ? undefined : oculta}
             >
               <div className="relative h-5 text-[13px] font-semibold">
-                <span data-p="esperando" className="absolute inset-0" style={oculta}>
+                <span
+                  data-p="esperando"
+                  className="absolute inset-0"
+                  style={oculta}
+                >
                   Esperando la comanda
                 </span>
-                <span data-p="en-camino" className="absolute inset-0 inline-flex items-center gap-1.5" style={i === 0 ? undefined : oculta}>
+                <span
+                  data-p="en-camino"
+                  className="absolute inset-0 inline-flex items-center gap-1.5"
+                  style={i === 0 ? undefined : oculta}
+                >
                   <Bike className="size-4 text-lp-gold-ink" /> En camino
                 </span>
-                <span data-p="entregado" className="absolute inset-0 inline-flex items-center gap-1.5" style={oculta}>
-                  <Check className="size-4 text-lp-gold-ink" strokeWidth={3} /> Entregado
+                <span
+                  data-p="entregado"
+                  className="absolute inset-0 inline-flex items-center gap-1.5"
+                  style={oculta}
+                >
+                  <Check className="size-4 text-lp-gold-ink" strokeWidth={3} />{" "}
+                  Entregado
                 </span>
               </div>
               <div className="relative h-px overflow-hidden bg-lp-line">
-                <div data-p="envio" className="absolute inset-0 bg-lp-gold" style={i === 0 ? { transform: "translateX(-45%)" } : oculta} />
+                <div
+                  data-p="envio"
+                  className="absolute inset-0 bg-lp-gold"
+                  style={i === 0 ? { transform: "translateX(-45%)" } : oculta}
+                />
               </div>
               <dl className="grid grid-cols-3 gap-2 text-xs lg:grid-cols-1 lg:gap-2.5">
                 <div>
@@ -285,7 +437,15 @@ export function HeroFlow() {
   );
 }
 
-function Typing({ className, style, ...rest }: { className?: string; style?: React.CSSProperties; "data-p": string }) {
+function Typing({
+  className,
+  style,
+  ...rest
+}: {
+  className?: string;
+  style?: React.CSSProperties;
+  "data-p": string;
+}) {
   return (
     <span
       {...rest}
