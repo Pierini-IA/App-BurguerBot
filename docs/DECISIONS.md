@@ -641,8 +641,9 @@ las cerró el 2 de diciembre. Este ADR las registra; cada una la implementa la c
   clientes sin pedidos ni reservas no tienen local derivable ni nadie los ve: se borran (se
   recrean solos con el próximo pedido o reserva, mismo criterio que V15). `ClienteRepository`
   solo busca por `(local, teléfono)`; pedidos (panel y bot) y reservas usan esa búsqueda.
-- *Pendiente*: el simulador del bot (`BurgerToolsService`, fuera de esta capa) sigue estimando el
-  total con el precio de lista y sin envío.
+- *Simulador*: resuelto después (commit `11d4f75`). `BurgerToolsService` estima el total con
+  `PromocionService.precioDeVenta` y, si es DELIVERY, suma el `costoEnvio` del local, igual que
+  el pedido real.
 
 **Implementación — Reservas y Emails.**
 - Migración **`V18__config_reservas_y_resumenes.sql`** en `configuracion_local`:

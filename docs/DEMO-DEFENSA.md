@@ -378,9 +378,9 @@ local ve solo los suyos. Los tokens de Meta nunca se devuelven al navegador. Pen
 política de retención y borrado a pedido (Ley 25.326).
 
 **¿Qué no funciona o quedó a medias?**
-Decirlo sin rodeos: el costo de envío se informa pero no se suma al total; los estados
-CONFIRMADO y OCUPADA no los produce ningún flujo; la duración de reservas es global; el loop
-real del bot con OpenAI no tiene tests automáticos (sí el simulador y el prompt).
+Decirlo sin rodeos: el estado OCUPADA de las reservas no lo produce ningún flujo (CONFIRMADO
+de pedidos salió del flujo a propósito, ADR-015); el costo de envío es uno solo por local, sin
+zonas; el loop real del bot con OpenAI no tiene tests automáticos (sí el simulador y el prompt).
 
 ---
 
@@ -418,9 +418,8 @@ El pedido aparece en `/cocina` al instante (mismo camino que el del bot desde el
 
 **Producto**
 - Pagos online (Mercado Pago) con el estado CONFIRMADO al acreditarse el pago.
-- Costo de envío sumado al total y zonas de delivery con mapa.
+- Zonas de delivery con costo distinto por zona y mapa.
 - App o PWA para cocina y mostrador; impresión directa a comandera térmica.
-- Bandeja de conversaciones (inbox) con traspaso del bot a una persona.
 - Fidelización: historial por cliente, promociones por segmento, recordatorios.
 - Facturación electrónica (AFIP/ARCA).
 
