@@ -13,7 +13,9 @@ import com.dioburger.model.entity.Local;
 import com.dioburger.model.entity.Pedido;
 import com.dioburger.model.entity.Producto;
 import com.dioburger.model.enums.EstadoPedido;
+import com.dioburger.model.enums.EstadoPago;
 import com.dioburger.model.enums.MedioPago;
+import com.dioburger.pagos.MercadoPagoService;
 import com.dioburger.repository.ProductoRepository;
 import com.dioburger.model.enums.Feature;
 import com.dioburger.service.MenuService;
@@ -24,12 +26,14 @@ import com.dioburger.service.ReservaService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -71,6 +75,16 @@ public class BurgerToolsService {
     private final PromocionService promocionService;
     private final EstadosLocalService estadosLocalService;
 
+    /**
+     * Link de pago de Mercado Pago (ADR-021). Por campo y opcional: no toca el constructor; sin
+     * él, un pedido con Mercado Pago se crea igual y el bot avisa que no hay link.
+     */
+    @Autowired(required = false)
+    private MercadoPagoService mercadoPagoService;
+
+    /** Link de mentira del simulador: el simulador no crea preferencias reales. */
+    static final String LINK_PAGO_SIMULADO = "https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=SIMULADO";
+
     /** Tools que escriben en la base: en simulación (ADR-010) no persisten. */
     public static final Set<String> TOOLS_DE_ESCRITURA =
             Set.of("crear_pedido", "modificar_pedido", "cancelar_pedido", "crear_reserva", "derivar_a_humano");
@@ -78,7 +92,12 @@ public class BurgerToolsService {
     // ==================== Definiciones ====================
 
     public List<ToolDefinition> getDefinitions(boolean commentMode) {
-        return getDefinitions(commentMode, List.of(MedioPago.values()));
+        return getDefinitions(commentMode, mediosSinMercadoPago());
+    }
+
+    /** Todos los medios menos Mercado Pago, que depende de la cuenta del local (ADR-021). */
+    private static List<MedioPago> mediosSinMercadoPago() {
+        return new ArrayList<>(EnumSet.complementOf(EnumSet.of(MedioPago.MERCADO_PAGO)));
     }
 
     /**
@@ -93,7 +112,7 @@ public class BurgerToolsService {
                 definicionConsultarDisponibilidad(),
                 definicionConsultarHorariosYUbicacion(),
                 definicionCrearPedido(mediosPago == null || mediosPago.isEmpty()
-                        ? List.of(MedioPago.values()) : mediosPago),
+                        ? mediosSinMercadoPago() : mediosPago),
                 definicionModificarPedido(),
                 definicionCancelarPedido(),
                 definicionConsultarEstadoPedido(),
@@ -192,7 +211,39 @@ public class BurgerToolsService {
         if (pedido.getHoraProgramada() != null) {
             out.put("horaProgramada", pedido.getHoraProgramada().toLocalTime().toString());
         }
+        if (pedido.getMedioPago() == MedioPago.MERCADO_PAGO) {
+            agregarLinkDePago(out, pedido);
+        }
         return toJson(out);
+    }
+
+    /**
+     * Pedido con Mercado Pago (ADR-021): el link va en el resultado con la instrucción de
+     * mandarlo tal cual. Si no se pudo crear, el pedido ya quedó registrado igual: el bot lo
+     * dice y ofrece otro medio (nunca se pierde el pedido por un fallo de Mercado Pago).
+     */
+    private void agregarLinkDePago(Map<String, Object> out, Pedido pedido) {
+        MercadoPagoService.LinkDePago link;
+        try {
+            link = mercadoPagoService != null
+                    ? mercadoPagoService.crearLinkDePago(pedido.getId())
+                    : new MercadoPagoService.LinkDePago(null, "Mercado Pago no está disponible");
+        } catch (Exception e) {
+            log.warn("⚠️ No se pudo crear el link de pago del pedido {}: {}", pedido.getId(), e.getMessage());
+            link = new MercadoPagoService.LinkDePago(null, "No se pudo generar el link de pago");
+        }
+        out.put("medioPago", MedioPago.MERCADO_PAGO.name());
+        if (link.ok()) {
+            out.put("linkPago", link.link());
+            out.put("instruccion", "Mandale al cliente este link de pago de Mercado Pago tal cual, sin cambiarle "
+                    + "nada ni acortarlo: " + link.link() + " . Decile que cuando el pago se acredite le "
+                    + "confirmamos por acá.");
+        } else {
+            out.put("linkPagoError", link.error());
+            out.put("instruccion", "El pedido quedó registrado, pero no se pudo generar el link de Mercado Pago. "
+                    + "Decíselo al cliente y ofrecele pagar con otro medio de los que acepta el local "
+                    + "(al retirar o al recibir el pedido). No inventes ningún link.");
+        }
     }
 
     private String modificarPedido(Map<String, Object> args, ToolExecutionContext context) {
@@ -270,6 +321,17 @@ public class BurgerToolsService {
                     out.put("horaPedido", pedido.getHoraPedido().toString());
                     if (pedido.getHoraProgramada() != null) {
                         out.put("horaProgramada", pedido.getHoraProgramada().toString());
+                    }
+                    // "¿Ya pagué?" se responde con esto (ADR-021).
+                    if (pedido.getMedioPago() != null) {
+                        out.put("medioPago", pedido.getMedioPago().name());
+                    }
+                    if (pedido.getEstadoPago() != null) {
+                        out.put("estadoPago", pedido.getEstadoPago().name());
+                    }
+                    if (pedido.getMedioPago() == MedioPago.MERCADO_PAGO
+                            && pedido.getEstadoPago() != EstadoPago.PAGADO && pedido.getLinkPago() != null) {
+                        out.put("linkPago", pedido.getLinkPago());
                     }
                     return toJson(out);
                 })
@@ -419,6 +481,12 @@ public class BurgerToolsService {
         if (conEnvio) {
             out.put("costoEnvio", costoEnvio);
         }
+        if ("MERCADO_PAGO".equalsIgnoreCase(asString(args, "medio_pago").trim())) {
+            out.put("medioPago", MedioPago.MERCADO_PAGO.name());
+            out.put("linkPago", LINK_PAGO_SIMULADO);
+            out.put("instruccion", "Mandale al cliente este link de pago de Mercado Pago tal cual: "
+                    + LINK_PAGO_SIMULADO + " (en el simulador el link es de prueba).");
+        }
         return toJson(out);
     }
 
@@ -515,9 +583,13 @@ public class BurgerToolsService {
     // ==================== Medios de pago configurables (ADR-010) ====================
 
     private PersonalizacionBotDTO personalizacion(ToolExecutionContext context) {
-        return context.personalizacion() != null
-                ? context.personalizacion().conDefaults()
-                : personalizacionBotService.obtener(context.local());
+        if (context.personalizacion() != null) {
+            return context.personalizacion().conDefaults();
+        }
+        PersonalizacionBotDTO guardada = personalizacionBotService.obtener(context.local());
+        // Mercado Pago entra o sale según la cuenta del local (ADR-021).
+        return mercadoPagoService != null && guardada != null
+                ? mercadoPagoService.conMediosDelLocal(context.local(), guardada) : guardada;
     }
 
     /** null si el medio es válido y el local lo acepta; si no, el error para el modelo. */
@@ -700,7 +772,9 @@ public class BurgerToolsService {
                 "consultar_estado_pedido",
                 "Consulta el estado del pedido más reciente del cliente que está escribiendo. "
                         + "Al cliente decile el estado con el texto de `estado` (es el nombre que usa el local); "
-                        + "`fase` es interno, no lo menciones.",
+                        + "`fase` es interno, no lo menciones. Si pregunta si ya se acreditó el pago, respondé "
+                        + "con `estadoPago` (PAGADO = ya lo recibimos; PENDIENTE = todavía no nos llegó). Si es "
+                        + "Mercado Pago y sigue pendiente, podés reenviarle `linkPago` tal cual.",
                 Map.of("type", "object", "properties", Map.of(), "required", List.of())
         );
     }

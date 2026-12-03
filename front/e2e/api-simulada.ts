@@ -480,6 +480,8 @@ function respuestaPorDefecto(path: string, metodo: string, plan: PlanSimulado, p
       return miLocal(plan);
     case "/local/mi-local/configuracion":
       return CONFIGURACION;
+    case "/local/mercado-pago": // ADR-021: sin conectar por defecto
+      return { conectado: false, activo: false, tokenUltimos4: null, webhookSecretConfigurado: false };
     case "/local/estadisticas/dia":
       return { totalPedidos: 6, totalReservas: 1, ingresosPedidos: 50000, ingresosReservas: 12000, ingresosTotal: 62000 };
     case "/local/pedidos":

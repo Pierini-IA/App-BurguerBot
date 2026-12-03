@@ -42,6 +42,8 @@ export enum MedioPago {
   TARJETA_DEBITO = "TARJETA_DEBITO",
   TARJETA_CREDITO = "TARJETA_CREDITO",
   QR = "QR",
+  /** Link de pago de Mercado Pago que manda el bot (ADR-021). */
+  MERCADO_PAGO = "MERCADO_PAGO",
 }
 
 export enum EstadoPago {
@@ -298,6 +300,12 @@ export interface Pedido {
   direccionEnvio?: string;
   medioPago?: MedioPago;
   estadoPago?: EstadoPago;
+  /** Link de Mercado Pago que el bot le mandó al cliente (ADR-021). */
+  linkPago?: string | null;
+  /** Id del pago aprobado en Mercado Pago; null = todavía no se pagó por ahí. */
+  mpPaymentId?: string | null;
+  /** Cuándo Mercado Pago aprobó el pago (ISO, sin zona). */
+  pagadoEn?: string | null;
   origenPedido?: OrigenPedido;
   /**
    * Canal por el que pidió el cliente (ADR-017): los avisos de estado salen por ahí.

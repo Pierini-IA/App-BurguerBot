@@ -9,6 +9,7 @@ import { extrasDeItem } from "@/lib/cocina/items";
 import { ETIQUETA_NIVEL, minutosDesde, nivelPorEdad, tiempoTranscurrido, type NivelDemora } from "@/lib/cocina/tiempo";
 import { cantidadItems, etiquetaModalidad, precioAR, textoHoraProgramada } from "@/lib/pedidos/formato";
 import { NotaItem } from "@/components/pedidos/nota-item";
+import { PagoMercadoPagoBadge } from "@/components/pedidos/pago-mercado-pago";
 import { nombreCanal } from "@/lib/pedidos/flujo";
 import { cn } from "@/lib/utils";
 
@@ -117,6 +118,8 @@ export function PedidoCard({
             {canal}
           </span>
         )}
+        {/* Mercado Pago (ADR-021): el mostrador ve si ya está cobrado antes de entregar. */}
+        {!cocina && <PagoMercadoPagoBadge pedido={pedido} />}
         {/* Una comanda del salón se identifica por la mesa: el cliente es el genérico del local. */}
         {pedido.cliente?.nombre && pedido.modalidad !== Modalidad.SALON && (
           <span className="font-medium">{pedido.cliente.nombre}</span>

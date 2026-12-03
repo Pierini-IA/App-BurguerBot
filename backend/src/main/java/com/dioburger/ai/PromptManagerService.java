@@ -293,6 +293,7 @@ public class PromptManagerService {
             case TARJETA_DEBITO -> "tarjeta de débito";
             case TARJETA_CREDITO -> "tarjeta de crédito";
             case QR -> "QR";
+            case MERCADO_PAGO -> "Mercado Pago (link de pago por el chat)";
         };
     }
 

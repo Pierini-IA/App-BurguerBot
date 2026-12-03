@@ -31,5 +31,11 @@ public enum MedioPago {
     /**
      * Pago mediante código QR.
      */
-    QR
+    QR,
+
+    /**
+     * Link de pago de Mercado Pago (Checkout Pro) que el bot manda en el chat (ADR-021). Solo
+     * se ofrece si el local tiene su cuenta de Mercado Pago conectada y activa.
+     */
+    MERCADO_PAGO
 }
