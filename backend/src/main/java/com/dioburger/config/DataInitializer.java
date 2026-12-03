@@ -10,6 +10,7 @@ import com.dioburger.model.entity.Producto;
 import com.dioburger.model.entity.ProductoExtra;
 import com.dioburger.model.entity.Receta;
 import com.dioburger.model.entity.Usuario;
+import com.dioburger.model.enums.FormaMesa;
 import com.dioburger.model.enums.PlanSuscripcion;
 import com.dioburger.model.enums.Rol;
 import com.dioburger.model.enums.UnidadMedida;
@@ -257,7 +258,9 @@ public class DataInitializer {
     }
 
     /**
-     * Crea una mesa.
+     * Crea una mesa. Si el JSON trae {@code posX}/{@code posY}, {@code forma} y {@code sector}
+     * la deja ubicada en el mapa del salón (ADR-024), para que la demo no arranque con el mapa
+     * vacío. Las bases que ya existían las ubica la migración V29 con la misma distribución.
      */
     private Mesa crearMesa(JsonNode mesaNode, Local local) {
         return Mesa.builder()
@@ -265,6 +268,10 @@ public class DataInitializer {
             .numero(mesaNode.get("numero").asInt())
             .capacidad(mesaNode.get("capacidad").asInt())
             .disponible(true)
+            .posX(mesaNode.hasNonNull("posX") ? mesaNode.get("posX").asInt() : null)
+            .posY(mesaNode.hasNonNull("posY") ? mesaNode.get("posY").asInt() : null)
+            .forma(mesaNode.hasNonNull("forma") ? FormaMesa.valueOf(mesaNode.get("forma").asText()) : FormaMesa.CUADRADA)
+            .sector(mesaNode.hasNonNull("sector") ? mesaNode.get("sector").asText() : null)
             .build();
     }
 

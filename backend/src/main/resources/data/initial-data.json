@@ -134,10 +134,10 @@
         }
       ],
       "mesas": [
-        { "numero": 1, "capacidad": 2 },
-        { "numero": 2, "capacidad": 2 },
-        { "numero": 3, "capacidad": 4 },
-        { "numero": 4, "capacidad": 4 }
+        { "numero": 1, "capacidad": 2, "posX": 0, "posY": 2, "forma": "REDONDA", "sector": "Vereda" },
+        { "numero": 2, "capacidad": 2, "posX": 1, "posY": 2, "forma": "REDONDA", "sector": "Vereda" },
+        { "numero": 3, "capacidad": 4, "posX": 0, "posY": 0, "forma": "CUADRADA", "sector": "Salón" },
+        { "numero": 4, "capacidad": 4, "posX": 1, "posY": 0, "forma": "CUADRADA", "sector": "Salón" }
       ],
       "extras": [
         { "nombre": "Queso Cheddar Extra", "descripcion": "Feta adicional de queso cheddar", "precioAdicional": 800.0, "productos": ["Burger Clásica", "Cheese Burger", "Bacon Burger", "Egg Burger", "Simple Burger"] },
@@ -294,14 +294,14 @@
         }
       ],
       "mesas": [
-        { "numero": 1, "capacidad": 2 },
-        { "numero": 2, "capacidad": 2 },
-        { "numero": 3, "capacidad": 2 },
-        { "numero": 4, "capacidad": 4 },
-        { "numero": 5, "capacidad": 4 },
-        { "numero": 6, "capacidad": 4 },
-        { "numero": 7, "capacidad": 6 },
-        { "numero": 8, "capacidad": 6 }
+        { "numero": 1, "capacidad": 2, "posX": 0, "posY": 4, "forma": "REDONDA", "sector": "Vereda" },
+        { "numero": 2, "capacidad": 2, "posX": 1, "posY": 4, "forma": "REDONDA", "sector": "Vereda" },
+        { "numero": 3, "capacidad": 2, "posX": 2, "posY": 4, "forma": "REDONDA", "sector": "Vereda" },
+        { "numero": 4, "capacidad": 4, "posX": 0, "posY": 0, "forma": "CUADRADA", "sector": "Salón" },
+        { "numero": 5, "capacidad": 4, "posX": 1, "posY": 0, "forma": "CUADRADA", "sector": "Salón" },
+        { "numero": 6, "capacidad": 4, "posX": 2, "posY": 0, "forma": "CUADRADA", "sector": "Salón" },
+        { "numero": 7, "capacidad": 6, "posX": 0, "posY": 2, "forma": "RECTANGULAR", "sector": "Salón" },
+        { "numero": 8, "capacidad": 6, "posX": 2, "posY": 2, "forma": "RECTANGULAR", "sector": "Salón" }
       ],
       "extras": [
         {
@@ -472,19 +472,19 @@
         }
       ],
       "mesas": [
-        { "numero": 1, "capacidad": 2 },
-        { "numero": 2, "capacidad": 2 },
-        { "numero": 3, "capacidad": 2 },
-        { "numero": 4, "capacidad": 2 },
-        { "numero": 5, "capacidad": 4 },
-        { "numero": 6, "capacidad": 4 },
-        { "numero": 7, "capacidad": 4 },
-        { "numero": 8, "capacidad": 4 },
-        { "numero": 9, "capacidad": 6 },
-        { "numero": 10, "capacidad": 6 },
-        { "numero": 11, "capacidad": 6 },
-        { "numero": 12, "capacidad": 8 },
-        { "numero": 13, "capacidad": 8 }
+        { "numero": 1, "capacidad": 2, "posX": 0, "posY": 6, "forma": "REDONDA", "sector": "Vereda" },
+        { "numero": 2, "capacidad": 2, "posX": 1, "posY": 6, "forma": "REDONDA", "sector": "Vereda" },
+        { "numero": 3, "capacidad": 2, "posX": 2, "posY": 6, "forma": "REDONDA", "sector": "Vereda" },
+        { "numero": 4, "capacidad": 2, "posX": 3, "posY": 6, "forma": "REDONDA", "sector": "Vereda" },
+        { "numero": 5, "capacidad": 4, "posX": 0, "posY": 0, "forma": "CUADRADA", "sector": "Salón" },
+        { "numero": 6, "capacidad": 4, "posX": 1, "posY": 0, "forma": "CUADRADA", "sector": "Salón" },
+        { "numero": 7, "capacidad": 4, "posX": 2, "posY": 0, "forma": "CUADRADA", "sector": "Salón" },
+        { "numero": 8, "capacidad": 4, "posX": 3, "posY": 0, "forma": "CUADRADA", "sector": "Salón" },
+        { "numero": 9, "capacidad": 6, "posX": 0, "posY": 2, "forma": "RECTANGULAR", "sector": "Salón" },
+        { "numero": 10, "capacidad": 6, "posX": 1, "posY": 2, "forma": "RECTANGULAR", "sector": "Salón" },
+        { "numero": 11, "capacidad": 6, "posX": 3, "posY": 2, "forma": "RECTANGULAR", "sector": "Salón" },
+        { "numero": 12, "capacidad": 8, "posX": 0, "posY": 4, "forma": "RECTANGULAR", "sector": "Salón" },
+        { "numero": 13, "capacidad": 8, "posX": 2, "posY": 4, "forma": "RECTANGULAR", "sector": "Salón" }
       ],
       "extras": [
         {

@@ -69,7 +69,8 @@ class MapaYComandaOfflineIntegrationTest {
         palermo = localRepository.findByTelefono(TEL_PALERMO).orElseThrow();
         List<Mesa> mesas = mesaRepository.findByLocal(palermo).stream()
                 .sorted(Comparator.comparing(Mesa::getNumero)).toList();
-        // El seed no ubica mesas: se arranca de un mapa vacío.
+        // El seed deja las mesas de demo ubicadas (MapaDemoIntegrationTest): acá se arranca de un
+        // mapa vacío para probar el guardado desde cero.
         mesas.forEach(m -> {
             m.setPosX(null);
             m.setPosY(null);
@@ -79,6 +80,9 @@ class MapaYComandaOfflineIntegrationTest {
         mesa2 = mesas.get(1);
         mesa3 = mesas.get(2);
         mesaRecoleta = mesaRepository.findByLocal(localRepository.findByTelefono(TEL_RECOLETA).orElseThrow()).get(0);
+        mesaRecoleta.setPosX(null);
+        mesaRecoleta.setPosY(null);
+        mesaRecoleta = mesaRepository.saveAndFlush(mesaRecoleta);
         producto = productoRepository.save(Producto.builder()
                 .local(palermo).nombre("Burger offline " + UUID.randomUUID())
                 .precio(new BigDecimal("10000")).precioBase(new BigDecimal("10000"))
