@@ -1001,3 +1001,50 @@ y a rehacer los tableros.
 unir mesas; tiempos o pasos (entrada, principal, postre) y "marchar" un plato; ingreso rápido del
 mozo con PIN; modo sin conexión; cancelar o corregir una comanda desde la pantalla del mozo (hoy
 la cancela ADMIN desde el tablero); propina en los reportes; gating por plan del salón.
+
+## ADR-020 — Medición del uso del canal por local
+
+**Contexto.** Platto se va a cobrar por el uso del canal de chat (el bot en WhatsApp, Instagram y
+Messenger): las conversaciones y los pedidos que toma. La gestión (panel, cocina, salón) es
+"gratis". Antes de poner precios hace falta medir, por local y por mes, cuánto se usa.
+
+**Decisión.**
+- **Qué se mide** (`UsoService`, paquete `uso`), por local y mes calendario en hora argentina
+  (las horas ya se guardan así, `ZonaHoraria`; el mes M va de M-01 00:00 a M+1-01 00:00 excluido):
+  - **Conversaciones**, en total, por canal y por día (definición abajo).
+  - **Mensajes**: de clientes (`inbox_mensajes.autor = CLIENTE`), del bot y de personas desde el
+    inbox (sin los `FALLIDO`: Meta no los entregó).
+  - **Pedidos**: del bot (`origen_pedido = BOT`), cargados a mano en panel o mostrador (`LOCAL`
+    que no es `SALON`) y comandas del salón (`SALON`). La cantidad excluye los cancelados; el
+    monto usa la regla de ingreso de reportes (sin PENDIENTE ni CANCELADO). Con eso, el % de
+    pedidos que entraron por el bot.
+  - **Reservas del bot**: por el requestId que arma la tool (`…:crear-reserva`), contadas por la
+    fecha de la reserva (la tabla no guarda cuándo se creó) y sin las canceladas. Las que entraban
+    por la API vieja de n8n no se distinguen.
+  - **Derivaciones** (avisos de sistema "El bot derivó la conversación…") y **conversaciones
+    atendidas a mano** (con al menos una respuesta `HUMANO` en el mes). Tomar una conversación no
+    deja registro propio, así que no se cuenta aparte.
+- **Conversación = ventana de 24 h en la que el cliente escribió.** La abre el primer mensaje del
+  cliente en esa conversación del inbox (local + canal + cliente); lo que mande en las 24 h
+  siguientes es la misma; el primer mensaje a partir de las 24 h abre otra. Cuenta en el mes y el
+  día en que se abrió. Para saber si una ventana venía del mes anterior se mira 31 días hacia
+  atrás. Incluye los comentarios de Instagram/Facebook (también los atiende el bot), separados por
+  canal.
+- **Por qué esa definición.** Es como Meta cuenta las ventanas de servicio, así que el número se
+  puede poner al lado de la factura de Meta y es la unidad natural para cobrar. Contar mensajes
+  castiga a quien escribe en varios mensajes cortos; contar clientes únicos no refleja a quien
+  vuelve a pedir en el mes.
+- **Sin tablas nuevas.** Todo sale de `inbox_mensajes`, `inbox_conversaciones`, `pedidos` y
+  `reservas` con consultas agregadas. `V24__uso_por_local.sql` solo agrega índices (mensajes del
+  cliente por conversación, mensajes por fecha y pedidos por local y fecha).
+- **API.** `GET /api/local/uso?mes=YYYY-MM` (ADMIN de su local; SUPERADMIN con `telefonoLocal`,
+  `TenantGuard`): totales del mes, del mes anterior, desglose por canal y serie diaria.
+  `GET /api/superadmin/uso?mes=YYYY-MM`: una fila por local, de más a menos conversaciones. Sin
+  `mes`, el actual; mal formado → 400. No exige `BOT_WHATSAPP`: un local que bajó de plan puede
+  ver lo que usó. En el panel, "Uso del canal" es un subtab de Negocio (con `BOT_WHATSAPP`) y el
+  superadmin tiene "Uso por local".
+
+**Qué NO se hace todavía.** Precios por conversación o por pedido, límites o cupos por plan,
+avisos de consumo, facturas o cobro. Tampoco se mide el consumo de tokens de OpenAI: el cliente no
+expone el `usage` de la respuesta y agregarlo toca el contrato de `ChatCompletionResult` que usan
+el agente y sus tests; queda para cuando se defina el precio.
