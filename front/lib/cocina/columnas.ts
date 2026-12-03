@@ -12,7 +12,7 @@
 import { EstadoPedido, type Pedido } from "@/types/api";
 import type { FlujoEstados } from "@/types/estados";
 import type { ColumnaTablero } from "@/components/operativo/TableroOperativo";
-import { esNombreClasico, mostrarColumna, nombreEstado, puntoEstado, tituloColumna } from "@/lib/pedidos/flujo";
+import { esNombreClasico, estaSalteada, mostrarColumna, nombreEstado, puntoEstado, tituloColumna } from "@/lib/pedidos/flujo";
 
 function vacio(flujo: FlujoEstados, estado: EstadoPedido, clasico: string): string {
   return esNombreClasico(flujo, estado) ? clasico : `Ningún pedido en «${nombreEstado(flujo, estado)}».`;
@@ -57,7 +57,11 @@ export function columnasMostrador(flujo: FlujoEstados, pedidos: readonly Pick<Pe
   const columnas: ColumnaTablero[] = [
     {
       id: "en-cocina",
-      titulo: "En cocina",
+      // Agrupa nuevos y en preparación: toma el nombre del local para la preparación ("En barra",
+      // "Armando tu pote"), salvo que la saltee (rotisería) o no la haya renombrado.
+      titulo: estaSalteada(flujo, EstadoPedido.EN_PREPARACION)
+        ? "En cocina"
+        : tituloColumna(flujo, EstadoPedido.EN_PREPARACION, "En cocina"),
       estados: [EstadoPedido.PENDIENTE, EstadoPedido.CONFIRMADO, EstadoPedido.EN_PREPARACION],
       vacio: "La cocina no tiene pedidos.",
       acento: "neutro",

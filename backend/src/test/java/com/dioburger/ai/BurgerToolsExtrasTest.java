@@ -1,6 +1,8 @@
 package com.dioburger.ai;
 
 import com.dioburger.ai.personalizacion.PersonalizacionBotService;
+import com.dioburger.estados.ConfigFase;
+import com.dioburger.estados.EstadosLocalService;
 import com.dioburger.inbox.DerivacionHumanoService;
 import com.dioburger.model.dto.ModificarPedidoDTO;
 import com.dioburger.model.entity.Local;
@@ -39,6 +41,7 @@ import static org.mockito.Mockito.when;
 class BurgerToolsExtrasTest {
 
     PedidoService pedidoService = mock(PedidoService.class);
+    EstadosLocalService estadosLocalService = mock(EstadosLocalService.class);
     MenuService menuService = mock(MenuService.class);
     BurgerToolsService tools;
     Local local;
@@ -48,7 +51,7 @@ class BurgerToolsExtrasTest {
     void setUp() {
         tools = new BurgerToolsService(pedidoService, menuService, mock(ReservaService.class), mock(PlanService.class),
                 new ObjectMapper(), mock(PersonalizacionBotService.class), mock(ProductoRepository.class),
-                mock(DerivacionHumanoService.class), mock(PromocionService.class));
+                mock(DerivacionHumanoService.class), mock(PromocionService.class), estadosLocalService);
         local = Local.builder().id(1L).nombre("Local").telefono("+5491100000001").build();
         ctx = new ToolExecutionContext(local, "+5491155550000", "Ana", false, "seed");
         Pedido pedido = Pedido.builder().id(50L).estado(EstadoPedido.PENDIENTE).total(new BigDecimal("1000")).build();
@@ -83,6 +86,25 @@ class BurgerToolsExtrasTest {
         assertThat(items.get(0).getExtrasIds()).isNull();
         assertThat(items.get(1).getExtrasIds()).isEmpty();
         assertThat(items.get(2).getExtrasIds()).containsExactly(100L, 101L);
+    }
+
+    @Test
+    @DisplayName("consultar_estado_pedido dice el estado con el nombre del local; CONFIRMADO se muestra como la fase de entrada")
+    void consultarEstadoConNombreDelLocal() {
+        Pedido pedido = Pedido.builder().id(77L).estado(EstadoPedido.EN_PREPARACION)
+                .modalidad(com.dioburger.model.enums.Modalidad.RETIRAR).total(new BigDecimal("4500"))
+                .horaPedido(java.time.LocalDateTime.of(2026, 12, 2, 21, 0)).build();
+        when(pedidoService.obtenerUltimoPedidoCliente(local.getTelefono(), "+5491155550000"))
+                .thenReturn(java.util.Optional.of(pedido));
+        when(estadosLocalService.configuracion(local)).thenReturn(Map.of(
+                EstadoPedido.PENDIENTE, new ConfigFase(EstadoPedido.PENDIENTE, "Recibido", "gris", false, null, false),
+                EstadoPedido.EN_PREPARACION, new ConfigFase(EstadoPedido.EN_PREPARACION, "Armando tu pote", "rosa", true, "x", false)));
+
+        String out = tools.execute("consultar_estado_pedido", "{}", ctx);
+        assertThat(out).contains("\"estado\":\"Armando tu pote\"").contains("\"fase\":\"EN_PREPARACION\"");
+
+        pedido.setEstado(EstadoPedido.CONFIRMADO);
+        assertThat(tools.execute("consultar_estado_pedido", "{}", ctx)).contains("\"estado\":\"Recibido\"");
     }
 
     @Test

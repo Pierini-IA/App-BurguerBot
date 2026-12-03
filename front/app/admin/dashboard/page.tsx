@@ -27,6 +27,7 @@ import { getErrorMessage } from "@/lib/api/axios";
 import { EstadoPedido, type EstadisticasDelDia, type Pedido } from "@/types/api";
 import type { Ingrediente } from "@/types/producto";
 import { UNIDAD_MEDIDA_CORTA } from "@/types/producto";
+import { cantidadAR } from "@/components/admin/gestion/piezas";
 import { cantidadItems, horaCorta, precioAR } from "@/lib/pedidos/formato";
 import { cn } from "@/lib/utils";
 
@@ -293,7 +294,7 @@ export default function DashboardPage() {
                       <span className="truncate">{i.nombre}</span>
                     </span>
                     <span className={cn("shrink-0 text-sm font-semibold tabular-nums", agotado && "text-destructive")}>
-                      {i.stockActual ?? 0} {UNIDAD_MEDIDA_CORTA[i.unidadMedida]}
+                      {cantidadAR(Number(i.stockActual ?? 0))} {UNIDAD_MEDIDA_CORTA[i.unidadMedida]}
                       {agotado ? <span className="sr-only"> (sin stock)</span> : null}
                     </span>
                   </li>

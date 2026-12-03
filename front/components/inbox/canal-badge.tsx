@@ -1,22 +1,24 @@
-import { AtSign, Bot, Camera, Hand, MessageCircle, MessageSquare, MessagesSquare } from "lucide-react";
+import { Bot, Hand } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { FacebookIcon, InstagramIcon, MessengerIcon, WhatsAppIcon } from "@/components/landing/channel-icons";
 import type { CanalInbox, ConversacionInbox } from "@/types/inbox";
 import { ETIQUETA_CANAL } from "./formato";
 
+/** Los mismos íconos con color de marca que la landing: el canal se reconoce de un vistazo. */
 const ICONO_CANAL = {
-  WHATSAPP: MessageCircle,
-  INSTAGRAM_DM: AtSign,
-  MESSENGER: MessagesSquare,
-  INSTAGRAM_COMMENT: Camera,
-  FACEBOOK_COMMENT: MessageSquare,
+  WHATSAPP: WhatsAppIcon,
+  INSTAGRAM_DM: InstagramIcon,
+  MESSENGER: MessengerIcon,
+  INSTAGRAM_COMMENT: InstagramIcon,
+  FACEBOOK_COMMENT: FacebookIcon,
 } as const satisfies Record<CanalInbox, unknown>;
 
-/** Canal de Meta por el que escribió el cliente. */
+/** Canal de Meta por el que escribió el cliente. El texto queda neutro (contraste); el color va en el ícono. */
 export function CanalBadge({ canal }: { canal: CanalInbox }) {
   const Icono = ICONO_CANAL[canal];
   return (
-    <Badge variant="outline" data-testid="canal-badge">
-      <Icono data-icon="inline-start" aria-hidden="true" />
+    <Badge variant="outline" data-testid="canal-badge" data-canal={canal}>
+      <Icono className="-ml-0.5 size-3.5" />
       {ETIQUETA_CANAL[canal]}
     </Badge>
   );

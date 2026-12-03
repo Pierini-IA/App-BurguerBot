@@ -4,12 +4,15 @@ import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
 import com.dioburger.ai.personalizacion.PersonalizacionBotService;
 import com.dioburger.channels.ChannelName;
 import com.dioburger.channels.support.JsonNav;
+import com.dioburger.estados.ConfigFase;
+import com.dioburger.estados.EstadosLocalService;
 import com.dioburger.inbox.DerivacionHumanoService;
 import com.dioburger.model.dto.*;
 import com.dioburger.model.entity.ConfiguracionLocal;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.entity.Pedido;
 import com.dioburger.model.entity.Producto;
+import com.dioburger.model.enums.EstadoPedido;
 import com.dioburger.model.enums.MedioPago;
 import com.dioburger.repository.ProductoRepository;
 import com.dioburger.model.enums.Feature;
@@ -66,6 +69,7 @@ public class BurgerToolsService {
     private final ProductoRepository productoRepository;
     private final DerivacionHumanoService derivacionHumanoService;
     private final PromocionService promocionService;
+    private final EstadosLocalService estadosLocalService;
 
     /** Tools que escriben en la base: en simulación (ADR-010) no persisten. */
     public static final Set<String> TOOLS_DE_ESCRITURA =
@@ -258,7 +262,9 @@ public class BurgerToolsService {
                 .map(pedido -> {
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("pedidoId", pedido.getId());
-                    out.put("estado", pedido.getEstado().name());
+                    // El nombre que eligió el local ("Armando tu pote"), no el técnico (ADR-017).
+                    out.put("estado", nombreEstadoParaCliente(context.local(), pedido.getEstado()));
+                    out.put("fase", pedido.getEstado().name());
                     out.put("modalidad", pedido.getModalidad().name());
                     out.put("total", pedido.getTotal());
                     out.put("horaPedido", pedido.getHoraPedido().toString());
@@ -268,6 +274,24 @@ public class BurgerToolsService {
                     return toJson(out);
                 })
                 .orElseGet(() -> toJson(Map.of("mensaje", "No encontré ningún pedido reciente para este número")));
+    }
+
+    /**
+     * Nombre visible del estado en este local. CONFIRMADO no es una fase propia (ADR-015): se
+     * muestra como la fase de entrada. Si no hay configuración, queda la plantilla Clásico.
+     */
+    private String nombreEstadoParaCliente(Local local, EstadoPedido estado) {
+        EstadoPedido fase = estado == EstadoPedido.CONFIRMADO ? EstadoPedido.PENDIENTE : estado;
+        try {
+            ConfigFase config = estadosLocalService.configuracion(local).get(fase);
+            if (config != null && config.nombre() != null && !config.nombre().isBlank()) {
+                return config.nombre();
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ No se pudo leer el nombre del estado {} del local {}: {}",
+                    fase, local != null ? local.getId() : null, e.getMessage());
+        }
+        return fase.name();
     }
 
     private String crearReserva(Map<String, Object> args, ToolExecutionContext context) {
@@ -674,7 +698,9 @@ public class BurgerToolsService {
     private ToolDefinition definicionConsultarEstadoPedido() {
         return new ToolDefinition(
                 "consultar_estado_pedido",
-                "Consulta el estado del pedido más reciente del cliente que está escribiendo.",
+                "Consulta el estado del pedido más reciente del cliente que está escribiendo. "
+                        + "Al cliente decile el estado con el texto de `estado` (es el nombre que usa el local); "
+                        + "`fase` es interno, no lo menciones.",
                 Map.of("type", "object", "properties", Map.of(), "required", List.of())
         );
     }

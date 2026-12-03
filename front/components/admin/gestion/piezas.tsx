@@ -193,3 +193,8 @@ export const precioAR = new Intl.NumberFormat("es-AR", {
 
 /** Número sin ceros de más (2 → "2", 2.5 → "2.5"). */
 export const nf = (n: number) => (Number.isInteger(n) ? String(n) : String(parseFloat(n.toFixed(2))));
+
+const CANTIDAD_AR = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 3 });
+
+/** Cantidad para mostrar, con coma decimal (12.5 → "12,5"). Los inputs `type="number"` siguen con `nf`. */
+export const cantidadAR = (n: number) => CANTIDAD_AR.format(n);
