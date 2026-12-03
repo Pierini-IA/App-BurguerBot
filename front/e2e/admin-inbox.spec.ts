@@ -125,7 +125,7 @@ async function prepararSesion(page: Page) {
       localStorage.setItem(
         "auth-storage",
         JSON.stringify({
-          state: { token, user: { username: yo, rol: "ADMIN", telefonoLocal: tel }, isAuthenticated: true },
+          state: { token, user: { username: yo, rol: "ROLE_ADMIN", telefonoLocal: tel }, isAuthenticated: true },
           version: 0,
         })
       );
@@ -321,7 +321,7 @@ test.describe("Admin — Inbox (API simulada)", () => {
     expect(esc.llamadas).toContain("POST /local/inbox/1/leer");
 
     // Sin tomarla, la caja de respuesta está deshabilitada
-    const caja = page.getByLabel("Respuesta");
+    const caja = page.getByLabel("Respuesta", { exact: true });
     await expect(caja).toBeDisabled();
     await expect(page.getByText("Tomá la conversación para escribirle vos al cliente.")).toBeVisible();
 
@@ -353,7 +353,7 @@ test.describe("Admin — Inbox (API simulada)", () => {
     await lista(page).getByTestId("conversacion-item").filter({ hasText: "lu.martinez" }).click();
     const detalle = page.getByTestId("inbox-detalle");
     await expect(detalle.getByTestId("estado-badge")).toHaveText(/Atendida por otro_admin/);
-    await expect(page.getByLabel("Respuesta")).toBeDisabled();
+    await expect(page.getByLabel("Respuesta", { exact: true })).toBeDisabled();
     await expect(page.getByText("La está atendiendo otro_admin.", { exact: false })).toBeVisible();
     // La respuesta a mano de otro admin se ve con su nombre
     await expect(detalle.locator('[data-autor="HUMANO"]')).toContainText("otro_admin");

@@ -438,7 +438,7 @@ no sirve como historial: vence a las 2 h, no distingue canal y solo guarda turno
   y recién ahí se decide: bot pausado → no responde; conversación en **HUMANO** → no responde
   (el texto también va a la memoria del agente, para que tenga el contexto cuando se la
   devuelvan). Antes de generar la respuesta y otra vez antes de enviarla se vuelve a consultar
-  el estado: si alguien la tomó durante el buffer de 12 s de WhatsApp o mientras el modelo
+  el estado: si alguien la tomó durante el buffer de mensajes de WhatsApp o mientras el modelo
   pensaba, la respuesta del bot se descarta. La respuesta enviada se guarda como autor BOT. Si
   el inbox falla, se loguea y el bot sigue como si estuviera en BOT.
 - **API** `/api/local/inbox` (ADMIN y SUPERADMIN; MOSTRADOR/COCINA → 403; local por
@@ -1254,11 +1254,24 @@ mandada por error solo la podía cancelar el admin desde el tablero.
 - **`POST /api/auth/pin {telefonoLocal, pin}`** devuelve el mismo JWT que el login normal (más
   `nombreLocal`). Cualquier falla (local que no existe, PIN de nadie, rol sin PIN) responde
   igual: 401 "PIN incorrecto". Nunca dice si un PIN existe.
-- **Límite de intentos por local:** 5 fallos en 10 minutos bloquean el PIN de ese local por 10
-  minutos (429). Es por local y no por IP porque los mozos comparten el wifi del local y el
-  espacio de PINs es chico: lo que hay que frenar es probar PINs contra un local. Costo
-  aceptado: alguien de afuera puede bloquear el PIN de un local 10 minutos; el login con usuario
-  y contraseña sigue andando. En memoria, como `LoginAttemptService` (una sola instancia).
+- **Límite de intentos por origen (revisado el 2026-12-03).** La primera versión contaba por
+  local: 5 fallos bloqueaban el PIN de todo el local, así que alguien de afuera podía dejar a
+  los mozos sin entrada. Ahora:
+  - Cada login correcto (`/api/auth/login` y `/api/auth/pin`) devuelve `dispositivo`: un token
+    `id.firma` (HMAC-SHA256 de `telefonoLocal|id` con una clave derivada del secreto JWT). No da
+    acceso a nada y no se guarda en la base: solo identifica de dónde viene un intento. El
+    front lo guarda con el local vinculado y lo manda en `POST /api/auth/pin`.
+  - **Por origen y local:** el origen es el dispositivo si el token vale para ese local; si no,
+    la IP. 5 fallos en 10 minutos bloquean solo ese origen por 10 minutos (429 con
+    `Retry-After`). Un ingreso correcto limpia sus fallos.
+  - **Freno global por local, en dos carriles:** sin vincular (por IP), 10 fallos en 10 minutos
+    frenan ese carril 1 minuto y la espera se duplica hasta 60; dispositivos vinculados, 30
+    fallos y espera de 30 segundos que se duplica hasta 5 minutos. La espera vuelve a la
+    inicial tras 60 minutos sin frenos. Un atacante sin token nunca toca el carril vinculado.
+  - Riesgos aceptados: un equipo vinculado antes del cambio se cuenta por IP hasta su próximo
+    ingreso correcto; fuerza bruta lenta y repartida (unos 240 intentos por día y por local)
+    solo se ve en los logs; el estado sigue en memoria (una sola instancia). Números
+    configurables con `app.security.pin.*`.
 - **Dispositivo vinculado.** El front guarda `telefonoLocal` y el nombre del local en
   localStorage en cada login de alguien del local. `/login/pin` es pública y usa ese local; sin
   vínculo manda al login normal. El teclado se manda solo al llegar a 6 números; con 4 o 5 se
@@ -1298,3 +1311,38 @@ mandada por error solo la podía cancelar el admin desde el tablero.
 postre); caja por mozo y propinas repartidas entre el equipo; largo de PIN fijo por local (para
 mandar solo con 4); bloqueo de PIN compartido entre instancias (hoy en memoria); que el mozo de
 la propina sea el que cobró y no el que abrió la mesa; deshacer una unión de mesas.
+
+---
+
+## ADR-025 — Ajustes tras probar el bot con el modelo real y los E2E con backend (2026-12-03)
+
+- **Espera del bot.** El buffer de mensajes pasa de una ventana fija de 12 s a una ventana que se
+  reinicia con cada mensaje (`app.bot.buffer.espera-ms`, 2000) con tope desde el primer mensaje
+  (`app.bot.buffer.maximo-ms`, 8000; 0 lo desactiva). Medido contra el stack local: unos 7 s por
+  respuesta contra 17 s antes. Costo: un cliente que tarda más de 2 s entre mensajes puede
+  recibir dos respuestas; se ajusta con `BOT_BUFFER_ESPERA_MS` sin tocar código.
+- **`modificar_pedido` y `cancelar_pedido` sin `pedido_id`.** El modelo no recuerda el id entre
+  mensajes: "agregale otra" creaba un segundo pedido y "cancelame el pedido" terminaba derivado
+  a una persona. Si el id no viene, las dos tools usan el pedido más reciente del cliente en ese
+  local, y la descripción de `modificar_pedido` dice que no hay que crear otro pedido.
+- **Anticipación mínima de cancelación solo para pedidos programados.** La regla medía contra
+  la hora del propio pedido, así que un pedido inmediato no se podía cancelar por chat ni recién
+  hecho (con el default de 30 minutos). Ahora aplica solo si el pedido tiene hora programada;
+  para los inmediatos decide la máquina de estados.
+- **Mercado Pago en el alta manual.** "Nuevo pedido" ofrece Mercado Pago si el local lo tiene
+  activo (`GET /api/local/mercado-pago/disponible`, también para MOSTRADOR), el alta genera el
+  link con el mismo servicio del bot y `POST /api/local/pedidos/{id}/link-pago` lo reintenta.
+  Si Mercado Pago falla, el pedido queda creado sin link.
+- **Mapa de demo.** El seed ubica las mesas de los tres locales (formas por capacidad, sectores
+  Salón y Vereda) y V29 hace lo mismo en bases existentes, solo en locales donde ninguna mesa
+  tiene posición.
+- **Editor del bot fuera del compilador de React.** Con `reactCompiler: true` los
+  `register(...)` quedaban memorizados y, después del `form.reset` al guardar, los campos no se
+  volvían a registrar: "Guardar cambios" quedaba deshabilitado hasta recargar la página.
+  `BotEditor` y `BotContenido` llevan `"use no memo"`. Otros formularios del panel usan
+  react-hook-form con el compilador; no mostraron el problema, pero es el primer lugar donde
+  mirar si un formulario deja de notar cambios después de un `reset`.
+- **Specs.** `admin-bot` y `admin-inbox` simulan toda la API y estaban en `con-backend` por
+  descarte, así que no corrían en CI y estaban rotos (rol de la sesión falsa desactualizado).
+  Pasan a `sin-backend`. `EmailsP1IntegrationTest` espera a que se vacíe la cola de envíos entre
+  tests: fallaba por emails encolados de un test anterior.

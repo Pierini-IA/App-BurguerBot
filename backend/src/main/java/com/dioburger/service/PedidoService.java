@@ -776,11 +776,13 @@ public class PedidoService {
         ConfiguracionLocal config = pedido.getLocal().getConfiguracion();
         Integer anticipacionMinima = config != null ? config.getMinutosAnticipacionCancelacion() : null;
 
-        if (anticipacionMinima != null && anticipacionMinima > 0) {
+        // Solo los pedidos programados tienen una hora futura contra la cual medir. Un pedido
+        // inmediato se puede cancelar mientras la máquina de estados lo permita: con la regla
+        // aplicada a todos, el cliente no podía cancelar por chat ni un pedido recién hecho.
+        if (anticipacionMinima != null && anticipacionMinima > 0 && pedido.getHoraProgramada() != null) {
             LocalDateTime ahora = LocalDateTime.now();
             // Un pedido programado se mide contra su hora programada (ADR-017).
-            LocalDateTime referencia = pedido.getHoraProgramada() != null
-                    ? pedido.getHoraProgramada() : pedido.getHoraPedido();
+            LocalDateTime referencia = pedido.getHoraProgramada();
             long minutosAnticipacion = java.time.Duration.between(ahora, referencia).toMinutes();
 
             if (minutosAnticipacion < anticipacionMinima) {

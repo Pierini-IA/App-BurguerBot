@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Controller, useWatch, type FieldError, type UseFormReturn } from "react-hook-form";
+import { Controller, useFormState, useWatch, type FieldError, type UseFormReturn } from "react-hook-form";
 import { Loader2, MessageSquareText, Mic, Save, Store, Wand2, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -118,7 +118,13 @@ export function BotEditor({
   onSubmit: () => void;
   guardando: boolean;
 }) {
-  const { register, control, formState } = form;
+  // Sin el compilador de React en este componente: memorizaba los `register(...)` y, después de
+  // `form.reset` al guardar, los campos no se volvían a registrar; el formulario dejaba de notar
+  // los cambios y "Guardar cambios" quedaba deshabilitado hasta recargar.
+  "use no memo";
+  const { register, control } = form;
+  // Hook y no `form.formState`: el compilador de React memorizaba la lectura del proxy.
+  const formState = useFormState({ control });
   const errors = formState.errors;
   const sucio = formState.isDirty;
 

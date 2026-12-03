@@ -40,6 +40,9 @@ const SIN_BACKEND = [
   /[\\/]admin-config-mercado-pago\.spec\.ts$/,
   /[\\/]mozo-mapa-offline\.spec\.ts$/,
   /[\\/]nuevo-pedido-mercado-pago\.spec\.ts$/,
+  // Simulan toda la API: no necesitan backend y así también corren en CI.
+  /[\\/]admin-bot\.spec\.ts$/,
+  /[\\/]admin-inbox\.spec\.ts$/,
 ];
 
 export default defineConfig({

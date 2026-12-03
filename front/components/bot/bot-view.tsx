@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useFormState, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { AlertTriangle, Bot } from "lucide-react";
@@ -127,6 +127,9 @@ function BotConFeature() {
 }
 
 function BotContenido({ inicial, plantillas }: { inicial: PersonalizacionBot; plantillas: PlantillaBot[] }) {
+  // Sin el compilador de React acá (ver BotEditor): después de `form.reset` los campos tienen
+  // que volver a registrarse en cada render.
+  "use no memo";
   const { hasFeature, miLocal, planSuscripcion } = useLocal();
   const form = useForm<BotFormValues>({
     resolver: zodResolver(botSchema),
@@ -137,7 +140,9 @@ function BotContenido({ inicial, plantillas }: { inicial: PersonalizacionBot; pl
 
   const voz = useWatch({ control: form.control, name: "voz" });
   const plantillaActual = plantillaQueCoincide(voz, plantillas);
-  const sucio = form.formState.isDirty;
+  // `useFormState` y no `form.formState`: con el compilador de React, leer el proxy quedaba
+  // memorizado y después de guardar una vez los cambios nuevos no volvían a marcar el formulario.
+  const { isDirty: sucio } = useFormState({ control: form.control });
 
   // avisar si se cierra la pestaña con cambios sin guardar
   useEffect(() => {

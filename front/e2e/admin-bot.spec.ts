@@ -80,7 +80,7 @@ async function prepararSesion(page: Page) {
       localStorage.setItem(
         "auth-storage",
         JSON.stringify({
-          state: { token, user: { username: "admin_e2e", rol: "ADMIN", telefonoLocal: tel }, isAuthenticated: true },
+          state: { token, user: { username: "admin_e2e", rol: "ROLE_ADMIN", telefonoLocal: tel }, isAuthenticated: true },
           version: 0,
         })
       );
