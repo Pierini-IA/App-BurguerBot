@@ -49,4 +49,11 @@ public class JwtResponseDTO {
      * ingreso con PIN (ADR-023).
      */
     private String nombreLocal;
+
+    /**
+     * Token del dispositivo para el ingreso con PIN (ADR-023, {@code DispositivoPinService}). El
+     * front lo guarda junto al local vinculado y lo manda en {@code POST /api/auth/pin} para que
+     * los intentos se cuenten por dispositivo. null sin local (SUPERADMIN).
+     */
+    private String dispositivo;
 }

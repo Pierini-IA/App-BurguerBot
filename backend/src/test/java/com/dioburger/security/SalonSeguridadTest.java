@@ -34,6 +34,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -58,6 +59,7 @@ class SalonSeguridadTest {
     @Autowired ProductoRepository productoRepository;
     @Autowired UsuarioRepository usuarioRepository;
     @Autowired PinAttemptService pinAttemptService;
+    @Autowired DispositivoPinService dispositivoPinService;
 
     Local palermo;
     Mesa mesaPalermo;
@@ -86,6 +88,22 @@ class SalonSeguridadTest {
 
     MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder req, String body) {
         return req.contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    /** {@code POST /api/auth/pin} desde una IP, con o sin token de dispositivo. */
+    MockHttpServletRequestBuilder pin(String ip, String telefonoLocal, String pin, String dispositivo) {
+        String cuerpo = "{\"telefonoLocal\":\"" + telefonoLocal + "\",\"pin\":\"" + pin + "\""
+                + (dispositivo != null ? ",\"dispositivo\":\"" + dispositivo + "\"" : "") + "}";
+        return json(post("/api/auth/pin"), cuerpo).with(r -> {
+            r.setRemoteAddr(ip);
+            return r;
+        });
+    }
+
+    void definirPinDelMozo(String pin) throws Exception {
+        Usuario mozo = usuarioRepository.findByUsername("mozo_palermo").orElseThrow();
+        mvc.perform(como("admin_palermo", json(put("/api/admin/personal/" + mozo.getId() + "/pin"), "{\"pin\":\"" + pin + "\"}")))
+                .andExpect(status().isOk());
     }
 
     String comanda(Integer comensales) {
@@ -278,7 +296,7 @@ class SalonSeguridadTest {
     @DisplayName("PIN: el admin lo define por /api/admin/personal y el mozo entra por /api/auth/pin con el mismo JWT del login")
     void ingresoConPinPorHttp() throws Exception {
         Usuario mozo = usuarioRepository.findByUsername("mozo_palermo").orElseThrow();
-        pinAttemptService.registrarExito(TEL_PALERMO);
+        pinAttemptService.reiniciar();
 
         mvc.perform(como("admin_palermo", get("/api/admin/personal")))
                 .andExpect(status().isOk())
@@ -298,8 +316,13 @@ class SalonSeguridadTest {
                 .andExpect(jsonPath("$.telefonoLocal").value(TEL_PALERMO))
                 .andExpect(jsonPath("$.nombreLocal").isNotEmpty())
                 .andExpect(jsonPath("$.type").value("Bearer"))
+                // Token del dispositivo, firmado para ese local
+                .andExpect(jsonPath("$.dispositivo").isNotEmpty())
                 .andReturn().getResponse().getContentAsString();
         String token = JsonPath.read(respuesta, "$.token");
+        String dispositivo = JsonPath.read(respuesta, "$.dispositivo");
+        org.assertj.core.api.Assertions.assertThat(dispositivoPinService.verificar(dispositivo, TEL_PALERMO)).isPresent();
+        org.assertj.core.api.Assertions.assertThat(dispositivoPinService.verificar(dispositivo, TEL_RECOLETA)).isEmpty();
         // El token sirve para el salón
         mvc.perform(get("/api/salon/mesas").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
 
@@ -307,30 +330,77 @@ class SalonSeguridadTest {
         mvc.perform(json(post("/api/auth/pin"), "{\"telefonoLocal\":\"" + TEL_PALERMO + "\",\"pin\":\"0000\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("PIN incorrecto"));
-        pinAttemptService.registrarExito(TEL_PALERMO);
+        pinAttemptService.reiniciar();
     }
 
     @Test
-    @DisplayName("PIN: 5 intentos fallidos contra un local → 429 aunque después venga un PIN válido")
-    void ingresoConPinSeBloquea() throws Exception {
-        String telCentro = "+5491112345678";
-        pinAttemptService.registrarExito(telCentro);
-        String cuerpo = "{\"telefonoLocal\":\"" + telCentro + "\",\"pin\":\"1234\"}";
+    @DisplayName("PIN: 5 fallos desde una IP bloquean solo esa IP; otra IP y el dispositivo vinculado siguen entrando")
+    void ingresoConPinSeBloqueaPorOrigen() throws Exception {
+        pinAttemptService.reiniciar();
         try {
+            definirPinDelMozo("7319");
+            String atacante = "203.0.113.7";
             for (int i = 0; i < 4; i++) {
-                mvc.perform(json(post("/api/auth/pin"), cuerpo)).andExpect(status().isUnauthorized());
+                mvc.perform(pin(atacante, TEL_PALERMO, "0000", null))
+                        .andExpect(status().isUnauthorized())
+                        .andExpect(jsonPath("$.message").value("PIN incorrecto"));
             }
-            mvc.perform(json(post("/api/auth/pin"), cuerpo))
+            mvc.perform(pin(atacante, TEL_PALERMO, "0000", null))
                     .andExpect(status().isTooManyRequests())
+                    .andExpect(header().string("Retry-After", "600"))
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("en este dispositivo")))
                     .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("10 minutos")));
-            mvc.perform(json(post("/api/auth/pin"), cuerpo)).andExpect(status().isTooManyRequests());
+            // Bloqueado aunque ahora acierte
+            mvc.perform(pin(atacante, TEL_PALERMO, "7319", null)).andExpect(status().isTooManyRequests());
+
+            // El resto del local no se entera: otra IP entra
+            mvc.perform(pin("198.51.100.20", TEL_PALERMO, "7319", null))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.username").value("mozo_palermo"));
+            // y un dispositivo vinculado entra aunque comparta la IP del atacante
+            String tablet = dispositivoPinService.emitir(TEL_PALERMO);
+            mvc.perform(pin(atacante, TEL_PALERMO, "7319", tablet))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.dispositivo").isNotEmpty());
+            // Un token de otro local no vincula: cuenta como la IP, que está bloqueada
+            mvc.perform(pin(atacante, TEL_PALERMO, "7319", dispositivoPinService.emitir(TEL_RECOLETA)))
+                    .andExpect(status().isTooManyRequests());
+            // Un token inventado tampoco
+            mvc.perform(pin(atacante, TEL_PALERMO, "7319", "x".repeat(22) + "." + "y".repeat(43)))
+                    .andExpect(status().isTooManyRequests());
+
             // Un local inexistente responde igual que un PIN incorrecto (no revela nada)
-            mvc.perform(json(post("/api/auth/pin"), "{\"telefonoLocal\":\"+5490000000001\",\"pin\":\"1234\"}"))
+            mvc.perform(pin("198.51.100.21", "+5490000000001", "1234", null))
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.message").value("PIN incorrecto"));
         } finally {
-            pinAttemptService.registrarExito(telCentro);
-            pinAttemptService.registrarExito("+5490000000001");
+            pinAttemptService.reiniciar();
+        }
+    }
+
+    @Test
+    @DisplayName("PIN: 10 fallos desde IPs distintas frenan lo no vinculado del local, no a los dispositivos vinculados")
+    void ingresoConPinFrenoGlobalPorLocal() throws Exception {
+        pinAttemptService.reiniciar();
+        try {
+            definirPinDelMozo("7319");
+            for (int i = 0; i < 9; i++) {
+                mvc.perform(pin("198.51.100." + i, TEL_PALERMO, "0000", null)).andExpect(status().isUnauthorized());
+            }
+            // El décimo, desde otra IP más, activa el freno del local: espera corta (1 minuto)
+            mvc.perform(pin("198.51.100.9", TEL_PALERMO, "0000", null))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(header().string("Retry-After", "60"))
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("en este local")));
+            // Una IP nueva, aunque traiga el PIN bueno, espera
+            mvc.perform(pin("192.0.2.1", TEL_PALERMO, "7319", null)).andExpect(status().isTooManyRequests());
+            // El dispositivo vinculado del salón sigue entrando
+            mvc.perform(pin("192.0.2.1", TEL_PALERMO, "7319", dispositivoPinService.emitir(TEL_PALERMO)))
+                    .andExpect(status().isOk());
+            // Otro local, intacto
+            mvc.perform(pin("192.0.2.1", TEL_RECOLETA, "0000", null)).andExpect(status().isUnauthorized());
+        } finally {
+            pinAttemptService.reiniciar();
         }
     }
 

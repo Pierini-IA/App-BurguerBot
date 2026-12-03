@@ -6,6 +6,7 @@ import com.dioburger.model.dto.RecuperarPasswordDTO;
 import com.dioburger.model.dto.RestablecerPasswordDTO;
 import com.dioburger.salon.PersonalDTO;
 import com.dioburger.salon.PersonalService;
+import com.dioburger.security.DispositivoPinService;
 import com.dioburger.security.LoginAttemptService;
 import com.dioburger.security.PinAttemptService;
 import com.dioburger.security.RecuperacionRateLimiter;
@@ -38,11 +39,16 @@ public class AuthController {
     private final RecuperacionRateLimiter recuperacionRateLimiter;
     private final PersonalService personalService;
     private final PinAttemptService pinAttemptService;
+    private final DispositivoPinService dispositivoPinService;
 
     /** Respuesta de un PIN rechazado: la misma exista o no el local o el PIN (ADR-023). */
     static final String MENSAJE_PIN_INCORRECTO = "PIN incorrecto";
+    /** Este dispositivo (o esta IP) se pasó de intentos: los demás del local siguen entrando. */
     static final String MENSAJE_PIN_BLOQUEADO =
-            "Demasiados intentos con PIN. Esperá 10 minutos o entrá con usuario y contraseña.";
+            "Demasiados intentos con PIN en este dispositivo. Esperá 10 minutos o entrá con usuario y contraseña.";
+    /** Freno global del local: espera corta y creciente (no dice nada de qué PIN existe). */
+    static final String MENSAJE_PIN_FRENADO =
+            "Hubo demasiados intentos con PIN en este local. Esperá unos minutos o entrá con usuario y contraseña.";
 
     /** Respuesta de /recuperar: idéntica exista o no la cuenta (no revela emails registrados). */
     static final String MENSAJE_RECUPERAR =
@@ -98,6 +104,8 @@ public class AuthController {
         try {
             JwtResponseDTO response = authService.login(loginDTO);
             loginAttemptService.registrarExito(loginDTO.getUsername(), ip);
+            // Vincula el dispositivo para el ingreso con PIN (ADR-023): token firmado por local.
+            response.setDispositivo(dispositivoPinService.emitir(response.getTelefonoLocal()));
 
             log.info("✅ Login exitoso para usuario: {}", loginDTO.getUsername());
 
@@ -124,29 +132,55 @@ public class AuthController {
      * Ingreso rápido del mozo o del mostrador con el PIN que le definió el admin (ADR-023).
      *
      * <p>Request: {@code {"telefonoLocal": "+5491187654321", "pin": "1234"}}. Responde lo mismo
-     * que {@code /login}. PIN incorrecto, local inexistente o formato inválido → 401 con el mismo
-     * mensaje. Con 5 fallos para ese local en 10 minutos, el PIN de ese local queda bloqueado
-     * 10 minutos → 429 (el login normal sigue andando).
+     * que {@code /login}, más un token de dispositivo nuevo. PIN incorrecto, local inexistente o
+     * formato inválido → 401 con el mismo mensaje.
+     *
+     * <p>Límite ({@link PinAttemptService}): los fallos se cuentan por origen (el dispositivo si
+     * manda un token válido para ese local; si no, la IP) → 5 en 10 minutos bloquean solo ese
+     * origen 10 minutos. Además hay un freno global por local, separado entre orígenes sin
+     * vincular y dispositivos vinculados, con espera corta y creciente. Ambos → 429 con
+     * {@code Retry-After}; el login normal sigue andando.
      */
     @PostMapping("/pin")
-    public ResponseEntity<?> loginConPin(@RequestBody PersonalDTO.IngresoPin ingreso) {
+    public ResponseEntity<?> loginConPin(@RequestBody PersonalDTO.IngresoPin ingreso, HttpServletRequest request) {
         String telefonoLocal = ingreso != null ? ingreso.telefonoLocal() : null;
-        if (pinAttemptService.estaBloqueado(telefonoLocal)) {
-            log.warn("🚫 Ingreso con PIN bloqueado por demasiados intentos: local {}", telefonoLocal);
-            return ResponseEntity.status(429).body(new ErrorResponse(MENSAJE_PIN_BLOQUEADO));
+        String tokenDispositivo = ingreso != null ? ingreso.dispositivo() : null;
+        // getRemoteAddr como en /login: en prod Tomcat ya resuelve X-Forwarded-For del proxy
+        // (forward-headers-strategy: native) y el cliente no puede rotarlo a mano.
+        PinAttemptService.Origen origen = dispositivoPinService.verificar(tokenDispositivo, telefonoLocal)
+                .map(PinAttemptService.Origen::dispositivo)
+                .orElseGet(() -> PinAttemptService.Origen.ip(request.getRemoteAddr()));
+
+        PinAttemptService.Bloqueo bloqueo = pinAttemptService.bloqueoVigente(telefonoLocal, origen);
+        if (bloqueo != null) {
+            log.warn("🚫 Ingreso con PIN rechazado ({}): local {}, origen {}", bloqueo.motivo(), telefonoLocal,
+                    origen.vinculado() ? "dispositivo vinculado" : "sin vincular");
+            return respuestaBloqueo(bloqueo);
         }
         try {
             JwtResponseDTO response = personalService.ingresarConPin(telefonoLocal, ingreso != null ? ingreso.pin() : null);
-            pinAttemptService.registrarExito(telefonoLocal);
+            pinAttemptService.registrarExito(telefonoLocal, origen);
+            response.setDispositivo(dispositivoPinService.emitir(response.getTelefonoLocal()));
             return ResponseEntity.ok(response);
         } catch (BadCredentialsException e) {
-            pinAttemptService.registrarFallo(telefonoLocal);
-            log.warn("❌ PIN incorrecto para el local {}", telefonoLocal);
-            if (pinAttemptService.estaBloqueado(telefonoLocal)) {
-                return ResponseEntity.status(429).body(new ErrorResponse(MENSAJE_PIN_BLOQUEADO));
+            pinAttemptService.registrarFallo(telefonoLocal, origen);
+            log.warn("❌ PIN incorrecto para el local {} ({})", telefonoLocal,
+                    origen.vinculado() ? "dispositivo vinculado" : "sin vincular");
+            PinAttemptService.Bloqueo ahora = pinAttemptService.bloqueoVigente(telefonoLocal, origen);
+            if (ahora != null) {
+                return respuestaBloqueo(ahora);
             }
             return ResponseEntity.status(401).body(new ErrorResponse(MENSAJE_PIN_INCORRECTO));
         }
+    }
+
+    /** 429 con el mensaje del motivo y {@code Retry-After} en segundos (redondeado hacia arriba). */
+    private ResponseEntity<?> respuestaBloqueo(PinAttemptService.Bloqueo bloqueo) {
+        long segundos = Math.max(1, (bloqueo.restante().toMillis() + 999) / 1000);
+        String mensaje = bloqueo.motivo() == PinAttemptService.Motivo.ORIGEN ? MENSAJE_PIN_BLOQUEADO : MENSAJE_PIN_FRENADO;
+        return ResponseEntity.status(429)
+                .header("Retry-After", String.valueOf(segundos))
+                .body(new ErrorResponse(mensaje));
     }
 
     /**

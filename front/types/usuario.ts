@@ -41,6 +41,11 @@ export interface LoginResponse {
   telefonoLocal?: string;
   /** Nombre del local (ADR-023): se guarda en el dispositivo para el ingreso con PIN. */
   nombreLocal?: string | null;
+  /**
+   * Token del dispositivo para el ingreso con PIN (ADR-023): se guarda con el local vinculado y
+   * se manda en cada PIN, así los intentos fallidos se cuentan por dispositivo y no por local.
+   */
+  dispositivo?: string | null;
 }
 
 /**

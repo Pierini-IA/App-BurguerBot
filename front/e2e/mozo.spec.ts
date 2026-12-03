@@ -660,16 +660,26 @@ for (const esquema of ESQUEMAS) {
 // --- PIN, personal y propinas (ADR-023) -----------------------------------
 
 const PIN_BUENO = "2468";
-const MENSAJE_BLOQUEO = "Demasiados intentos con PIN. Esperá 10 minutos o entrá con usuario y contraseña.";
+const MENSAJE_BLOQUEO =
+  "Demasiados intentos con PIN en este dispositivo. Esperá 10 minutos o entrá con usuario y contraseña.";
+/** Token de dispositivo que el backend simulado devuelve al entrar (el real lo firma por local). */
+const TOKEN_DISPOSITIVO_NUEVO = "nuevo-token-del-dispositivo";
 
-/** `/login/pin` con el backend simulado: 5 fallos seguidos bloquean el local (429), como el real. */
-async function abrirPin(page: Page, { vinculado = true }: { vinculado?: boolean } = {}) {
-  const intentos: Array<{ telefonoLocal: string; pin: string }> = [];
+/**
+ * `/login/pin` con el backend simulado: 5 fallos seguidos bloquean este dispositivo (429), como el
+ * real. `token` simula un dispositivo vinculado que ya tiene su token; sin él, uno vinculado antes
+ * de que existiera (el backend cuenta sus intentos por IP).
+ */
+async function abrirPin(
+  page: Page,
+  { vinculado = true, token }: { vinculado?: boolean; token?: string } = {}
+) {
+  const intentos: Array<{ telefonoLocal: string; pin: string; dispositivo?: string }> = [];
   let fallos = 0;
   if (vinculado) {
     await page.addInitScript(
       (valor) => localStorage.setItem("platto_local_dispositivo", valor),
-      JSON.stringify({ telefonoLocal: TEL_DEMO, nombreLocal: "Dio Gourmet Recoleta" })
+      JSON.stringify({ telefonoLocal: TEL_DEMO, nombreLocal: "Dio Gourmet Recoleta", ...(token ? { token } : {}) })
     );
   }
   await simularApi(page, {
@@ -677,7 +687,7 @@ async function abrirPin(page: Page, { vinculado = true }: { vinculado?: boolean 
       if (path.startsWith("/menu/")) return MENU;
       if (path === "/salon/mesas") return salonInicial().map(vista);
       if (path !== "/auth/pin" || metodo !== "POST") return undefined;
-      const body = route.request().postDataJSON() as { telefonoLocal: string; pin: string };
+      const body = route.request().postDataJSON() as { telefonoLocal: string; pin: string; dispositivo?: string };
       intentos.push(body);
       if (fallos >= 5) {
         void responderJson(route, { message: MENSAJE_BLOQUEO }, 429);
@@ -692,6 +702,7 @@ async function abrirPin(page: Page, { vinculado = true }: { vinculado?: boolean 
           rol: "ROLE_MOZO",
           telefonoLocal: TEL_DEMO,
           nombreLocal: "Dio Gourmet Recoleta",
+          dispositivo: TOKEN_DISPOSITIVO_NUEVO,
         });
       }
       return MANEJADA;
@@ -720,7 +731,7 @@ test.describe("Ingreso con PIN", () => {
     await expect(page.getByRole("group", { name: "Teclado del PIN" })).toHaveCount(0);
   });
 
-  test("PIN incorrecto avisa y, al quinto, bloquea el local", async ({ page }) => {
+  test("PIN incorrecto avisa y, al quinto, bloquea este dispositivo", async ({ page }) => {
     const { intentos } = await abrirPin(page);
     await expect(page.getByTestId("pin-local")).toHaveText("Local: Dio Gourmet Recoleta");
     const entrar = page.getByRole("button", { name: "Entrar", exact: true });
@@ -739,6 +750,7 @@ test.describe("Ingreso con PIN", () => {
     await expect(aviso).toHaveText("PIN incorrecto. Probá de nuevo.");
     await expect(aviso).toHaveAttribute("data-tipo", "pin");
     await expect(puntos).toHaveAttribute("data-largo", "0");
+    // vinculado sin token (de antes): no manda el campo `dispositivo`
     expect(intentos[0]).toEqual({ telefonoLocal: TEL_DEMO, pin: "1579" });
 
     // con 6 se manda solo
@@ -764,15 +776,20 @@ test.describe("Ingreso con PIN", () => {
   });
 
   test("con el PIN bueno entra a la pantalla del mozo; «Cambiar de mozo» vuelve al teclado", async ({ page }) => {
-    await abrirPin(page);
+    const { intentos } = await abrirPin(page, { token: "token-guardado" });
     // el nombre del local sale de localStorage: recién ahí la página escucha el teclado
     await expect(page.getByTestId("pin-local")).toBeVisible();
     await page.keyboard.type(PIN_BUENO, { delay: 60 });
     await page.keyboard.press("Enter");
 
     await expect(page).toHaveURL(/\/mozo$/, { timeout: 15_000 });
+    // manda el token del dispositivo, así el backend cuenta los intentos por dispositivo
+    expect(intentos[0]).toEqual({ telefonoLocal: TEL_DEMO, pin: PIN_BUENO, dispositivo: "token-guardado" });
     await expect(page.getByRole("list", { name: "Mesas del salón" })).toBeVisible({ timeout: 30_000 });
     expect(await page.evaluate(() => localStorage.getItem("dio_burger_token"))).toBeTruthy();
+    // y guarda el token nuevo que devolvió el backend junto al local vinculado
+    const vinculo = JSON.parse((await page.evaluate(() => localStorage.getItem("platto_local_dispositivo"))) ?? "{}");
+    expect(vinculo).toMatchObject({ telefonoLocal: TEL_DEMO, token: TOKEN_DISPOSITIVO_NUEVO });
 
     await page.getByRole("button", { name: "Cambiar de mozo" }).click();
     await expect(page).toHaveURL(/\/login\/pin$/);
