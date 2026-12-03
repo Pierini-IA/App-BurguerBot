@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { Usuario, LoginCredentials, Rol } from "@/types/usuario";
+import { Usuario, LoginCredentials, LoginResponse, Rol } from "@/types/usuario";
 import { authApi } from "@/lib/api/auth";
 import { defaults } from "@/lib/config/defaults";
 import type { ErrorLike } from "@/lib/api/axios";
 import { clearSessionCookie, setSessionCookie } from "@/lib/auth/session-cookie";
+import { guardarLocalDispositivo } from "@/lib/auth/dispositivo";
 
 /**
  * Estado de autenticación
@@ -19,11 +20,28 @@ interface AuthState {
 
   // Actions
   login: (credentials: LoginCredentials) => Promise<void>;
+  /** Ingreso con PIN en el dispositivo vinculado al local (ADR-023). */
+  loginConPin: (telefonoLocal: string, pin: string) => Promise<void>;
   logout: () => void;
   setUser: (user: Usuario) => void;
   clearError: () => void;
   loadUser: () => Promise<void>;
   checkAuth: () => Promise<boolean>;
+}
+
+/**
+ * Guarda el token (localStorage y la cookie que lee el proxy de Next para rutear por rol en el
+ * servidor) y arma el estado de sesión a partir de la respuesta del login.
+ */
+function iniciarSesion(response: LoginResponse): Pick<AuthState, "user" | "token" | "isAuthenticated" | "isLoading"> {
+  localStorage.setItem(defaults.storage.token, response.token);
+  setSessionCookie(response.token);
+  const user: Usuario = {
+    username: response.username,
+    rol: response.rol as Rol,
+    telefonoLocal: response.telefonoLocal,
+  };
+  return { user, token: response.token, isAuthenticated: true, isLoading: false };
 }
 
 /**
@@ -46,25 +64,9 @@ export const useAuthStore = create<AuthState>()(
         set({ isLoading: true, error: null });
         try {
           const response = await authApi.login(credentials);
-
-          // Guardar token en localStorage
-          localStorage.setItem(defaults.storage.token, response.token);
-          // Y en una cookie, para que el proxy de Next pueda rutear por rol en el servidor
-          setSessionCookie(response.token);
-
-          // Convertir la respuesta del backend a Usuario
-          const user: Usuario = {
-            username: response.username,
-            rol: response.rol as Rol,
-            telefonoLocal: response.telefonoLocal,
-          };
-
-          set({
-            user,
-            token: response.token,
-            isAuthenticated: true,
-            isLoading: false,
-          });
+          set(iniciarSesion(response));
+          // Cualquier ingreso de alguien del local vincula el dispositivo para el PIN (ADR-023).
+          guardarLocalDispositivo(response.telefonoLocal, response.nombreLocal);
         } catch (caught) {
           const error = caught as ErrorLike;
           const errorMessage = error.response?.data?.message || error.message || "Error al iniciar sesión";
@@ -76,6 +78,19 @@ export const useAuthStore = create<AuthState>()(
           });
 
           throw new Error(errorMessage);
+        }
+      },
+
+      // Ingreso con PIN (ADR-023). El error se devuelve tal cual: la pantalla distingue 401 de 429.
+      loginConPin: async (telefonoLocal: string, pin: string) => {
+        set({ isLoading: true, error: null });
+        try {
+          const response = await authApi.loginConPin(telefonoLocal, pin);
+          set(iniciarSesion(response));
+          guardarLocalDispositivo(response.telefonoLocal ?? telefonoLocal, response.nombreLocal);
+        } catch (caught) {
+          set({ isLoading: false, isAuthenticated: false });
+          throw caught;
         }
       },
 

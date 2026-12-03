@@ -41,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * ADR-019 — salón: mesas y comandas, contra Postgres real (Testcontainers) con el seed demo.
+ * ADR-023 — cuenta dividida, unir mesas, anular comandas y propinas.
  * Cada test corre en una transacción que se revierte.
  *
  * <p>Local A = Palermo (8 mesas en el seed), local B = Recoleta.
@@ -61,6 +62,8 @@ class SalonServiceIntegrationTest {
     @Autowired PedidoRepository pedidoRepository;
     @Autowired ProductoRepository productoRepository;
     @Autowired EntityManager em;
+    @Autowired PagoMesaRepository pagoMesaRepository;
+    @Autowired PropinasService propinasService;
 
     Local palermo;
     Local recoleta;
@@ -487,5 +490,249 @@ class SalonServiceIntegrationTest {
                 .build();
         assertThatThrownBy(() -> pedidoService.crearPedido(dto, TEL_PALERMO, OrigenPedido.BOT))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("mesa");
+    }
+
+    // ---------- ADR-023: cuenta dividida ----------
+
+    List<PagoMesa> pagosDeLaMesa(Mesa mesa) {
+        em.flush();
+        em.clear();
+        return pagoMesaRepository.findAll().stream()
+                .filter(p -> p.getLocal().getId().equals(palermo.getId()) && p.getMesaNumero().equals(mesa.getNumero()))
+                .sorted(Comparator.comparing(PagoMesa::getId))
+                .toList();
+    }
+
+    @Test
+    @DisplayName("Cobrar de una vez deja un solo pago en pagos_mesa, con la propina, el mozo y quién cobró")
+    void cobrarDeUnaVezRegistraUnPago() {
+        abrir(mesa1);
+        SalonDTO.Cobro cobro = salonService.cobrar(palermo, mesa1.getId(),
+                new SalonDTO.Cobrar("EFECTIVO", new BigDecimal("2000")), "admin_palermo");
+
+        assertThat(cobro.pagos()).singleElement().satisfies(p -> {
+            assertThat(p.medioPago()).isEqualTo("EFECTIVO");
+            assertThat(p.monto()).isEqualByComparingTo("20000");
+        });
+        assertThat(pagosDeLaMesa(mesa1)).singleElement().satisfies(p -> {
+            assertThat(p.getMedioPago()).isEqualTo(MedioPago.EFECTIVO);
+            assertThat(p.getMonto()).isEqualByComparingTo("20000");
+            assertThat(p.getTotalCuenta()).isEqualByComparingTo("20000");
+            assertThat(p.getPropina()).isEqualByComparingTo("2000");
+            assertThat(p.getMozo()).isEqualTo(MOZO);
+            assertThat(p.getCobradoPor()).isEqualTo("admin_palermo");
+            assertThat(p.getCerradaEn()).isNotNull();
+            assertThat(p.getCuenta()).isNotBlank();
+        });
+    }
+
+    @Test
+    @DisplayName("Cuenta dividida en partes iguales: un pago por parte, la misma cuenta y la propina en el más grande")
+    void cobrarDivididoEnPartesIguales() {
+        Long comandaId = abrir(mesa1).comandasDetalle().get(0).id();
+        salonService.crearComanda(palermo, mesa1.getId(), comanda(null, gaseosa, 2), MOZO); // total 25000
+
+        SalonDTO.Cobro cobro = salonService.cobrar(palermo, mesa1.getId(), new SalonDTO.Cobrar(null,
+                new BigDecimal("2500"), List.of(
+                        new SalonDTO.PagoNuevo("efectivo", new BigDecimal("8333.33")),
+                        new SalonDTO.PagoNuevo("QR", new BigDecimal("8333.33")),
+                        new SalonDTO.PagoNuevo("TARJETA_DEBITO", new BigDecimal("8333.34")))), MOZO);
+
+        assertThat(cobro.total()).isEqualByComparingTo("25000");
+        assertThat(cobro.propina()).isEqualByComparingTo("2500");
+        // El medio de las comandas es el del pago más grande
+        assertThat(cobro.medioPago()).isEqualTo("TARJETA_DEBITO");
+        assertThat(cobro.pagos()).extracting(SalonDTO.Pago::medioPago)
+                .containsExactly("EFECTIVO", "QR", "TARJETA_DEBITO");
+        assertThat(pedido(comandaId).getMedioPago()).isEqualTo(MedioPago.TARJETA_DEBITO);
+        assertThat(pedido(comandaId).getEstadoPago()).isEqualTo(EstadoPago.PAGADO);
+
+        List<PagoMesa> pagos = pagosDeLaMesa(mesa1);
+        assertThat(pagos).hasSize(3);
+        assertThat(pagos).extracting(PagoMesa::getCuenta).containsOnly(pagos.get(0).getCuenta());
+        assertThat(pagos).extracting(PagoMesa::getMonto)
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("8333.33"), new BigDecimal("8333.33"), new BigDecimal("8333.34"));
+        assertThat(pagos).allSatisfy(p -> assertThat(p.getTotalCuenta()).isEqualByComparingTo("25000"));
+        assertThat(pagos.get(0).getPropina()).isNull();
+        assertThat(pagos.get(1).getPropina()).isNull();
+        assertThat(pagos.get(2).getPropina()).isEqualByComparingTo("2500");
+        assertThat(mesa(mesa1.getId()).estaAbierta()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Cuenta dividida con montos que no suman el total, monto 0 o medio inválido → 400 y la mesa sigue abierta")
+    void cobrarDivididoConErrores() {
+        Long comandaId = abrir(mesa1).comandasDetalle().get(0).id(); // total 20000
+
+        assertThatThrownBy(() -> salonService.cobrar(palermo, mesa1.getId(), new SalonDTO.Cobrar(null, null, List.of(
+                new SalonDTO.PagoNuevo("EFECTIVO", new BigDecimal("10000")),
+                new SalonDTO.PagoNuevo("QR", new BigDecimal("9000")))), MOZO))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("coincidir")
+                .hasMessageContaining("falta asignar");
+        assertThatThrownBy(() -> salonService.cobrar(palermo, mesa1.getId(), new SalonDTO.Cobrar(null, null, List.of(
+                new SalonDTO.PagoNuevo("EFECTIVO", new BigDecimal("15000")),
+                new SalonDTO.PagoNuevo("QR", new BigDecimal("6000")))), MOZO))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("sobran");
+        assertThatThrownBy(() -> salonService.cobrar(palermo, mesa1.getId(), new SalonDTO.Cobrar(null, null, List.of(
+                new SalonDTO.PagoNuevo("EFECTIVO", new BigDecimal("20000")),
+                new SalonDTO.PagoNuevo("QR", BigDecimal.ZERO))), MOZO))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("mayor a cero");
+        assertThatThrownBy(() -> salonService.cobrar(palermo, mesa1.getId(), new SalonDTO.Cobrar(null, null, List.of(
+                new SalonDTO.PagoNuevo("BITCOIN", new BigDecimal("20000")))), MOZO))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(pedido(comandaId).getCuentaCerradaEn()).isNull();
+        assertThat(pagosDeLaMesa(mesa1)).isEmpty();
+        assertThat(salonService.detalle(palermo, mesa1.getId()).estado()).isEqualTo(EstadoMesa.OCUPADA);
+    }
+
+    // ---------- ADR-023: unir mesas ----------
+
+    @Test
+    @DisplayName("Unir: las comandas del origen pasan al destino, se suman comensales, el destino conserva su apertura y el origen queda libre")
+    void unirMesas() {
+        Long comandaDestino = abrir(mesa1).comandasDetalle().get(0).id(); // 3 comensales, 20000
+        salonService.pedirCuenta(palermo, mesa1.getId());
+        java.time.LocalDateTime abiertaEn = mesa(mesa1.getId()).getAbiertaEn();
+        Long comandaOrigen = salonService.crearComanda(palermo, mesa2.getId(), comanda(2, gaseosa, 2), "otro_mozo")
+                .comandasDetalle().get(0).id(); // 2 comensales, 5000
+
+        SalonDTO.Mesa unida = salonService.unir(palermo, mesa1.getId(), mesa2.getId());
+
+        assertThat(unida.id()).isEqualTo(mesa1.getId());
+        assertThat(unida.estado()).isEqualTo(EstadoMesa.OCUPADA);
+        assertThat(unida.comensales()).isEqualTo(5);
+        assertThat(unida.mozo()).isEqualTo(MOZO);
+        assertThat(unida.abiertaEn()).isEqualTo(abiertaEn);
+        assertThat(unida.total()).isEqualByComparingTo("25000");
+        assertThat(unida.comandasDetalle()).extracting(SalonDTO.Comanda::id)
+                .containsExactlyInAnyOrder(comandaDestino, comandaOrigen);
+
+        assertThat(pedido(comandaOrigen).getMesaNumero()).isEqualTo(mesa1.getNumero());
+        assertThat(mesa(mesa1.getId()).getCuentaPedidaEn()).isNull();
+        Mesa origen = mesa(mesa2.getId());
+        assertThat(origen.estaAbierta()).isFalse();
+        assertThat(origen.getMozo()).isNull();
+        assertThat(origen.getComensales()).isNull();
+    }
+
+    @Test
+    @DisplayName("Unir: alguna mesa libre → 409; otro local o inexistente → 404; misma mesa o sin origen → 400")
+    void unirCasosDeError() {
+        abrir(mesa1);
+        assertThatThrownBy(() -> salonService.unir(palermo, mesa1.getId(), mesa2.getId()))
+                .isInstanceOf(MesaOcupadaException.class);
+        assertThatThrownBy(() -> salonService.unir(palermo, mesa2.getId(), mesa1.getId()))
+                .isInstanceOf(MesaOcupadaException.class);
+        assertThatThrownBy(() -> salonService.unir(palermo, mesa1.getId(), mesaRecoleta.getId()))
+                .isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> salonService.unir(palermo, mesaRecoleta.getId(), mesa1.getId()))
+                .isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> salonService.unir(palermo, mesa1.getId(), 999_999_999L))
+                .isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> salonService.unir(palermo, mesa1.getId(), mesa1.getId()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> salonService.unir(palermo, mesa1.getId(), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(salonService.detalle(palermo, mesa1.getId()).comandas()).isEqualTo(1);
+    }
+
+    // ---------- ADR-023: anular comanda ----------
+
+    @Test
+    @DisplayName("Anular: una comanda PENDIENTE se cancela y deja de sumar; si era la última, la mesa queda libre")
+    void anularComandaPendiente() {
+        Long primera = abrir(mesa1).comandasDetalle().get(0).id();
+        Long segunda = salonService.crearComanda(palermo, mesa1.getId(), comanda(null, gaseosa, 1), MOZO)
+                .comandasDetalle().get(0).id();
+
+        SalonDTO.Mesa detalle = salonService.cancelarComanda(palermo, mesa1.getId(), segunda, MOZO);
+        assertThat(detalle.estado()).isEqualTo(EstadoMesa.OCUPADA);
+        assertThat(detalle.comandasDetalle()).extracting(SalonDTO.Comanda::id).containsExactly(primera);
+        assertThat(detalle.total()).isEqualByComparingTo("20000");
+        assertThat(pedido(segunda).getEstado()).isEqualTo(EstadoPedido.CANCELADO);
+        assertThat(pedido(segunda).getCuentaCerradaEn()).isNull();
+
+        // ya anulada → 404 (no es una comanda abierta)
+        assertThatThrownBy(() -> salonService.cancelarComanda(palermo, mesa1.getId(), segunda, MOZO))
+                .isInstanceOf(NotFoundException.class);
+
+        SalonDTO.Mesa libre = salonService.cancelarComanda(palermo, mesa1.getId(), primera, MOZO);
+        assertThat(libre.estado()).isEqualTo(EstadoMesa.LIBRE);
+        assertThat(mesa(mesa1.getId()).estaAbierta()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Anular: después de que la cocina la empezó → 409; de otra mesa u otro local → 404")
+    void anularComandaCasosDeError() {
+        Long comandaId = abrir(mesa1).comandasDetalle().get(0).id();
+        Long comandaMesa2 = abrir(mesa2).comandasDetalle().get(0).id();
+
+        assertThatThrownBy(() -> salonService.cancelarComanda(palermo, mesa1.getId(), comandaMesa2, MOZO))
+                .isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> salonService.cancelarComanda(palermo, mesaRecoleta.getId(), comandaId, MOZO))
+                .isInstanceOf(NotFoundException.class);
+
+        llevarA(comandaId, EstadoPedido.EN_PREPARACION);
+        assertThatThrownBy(() -> salonService.cancelarComanda(palermo, mesa1.getId(), comandaId, MOZO))
+                .isInstanceOf(MesaOcupadaException.class)
+                .hasMessageContaining("ya no se puede anular");
+        assertThat(pedido(comandaId).getEstado()).isEqualTo(EstadoPedido.EN_PREPARACION);
+    }
+
+    // ---------- ADR-023: propinas en los reportes ----------
+
+    @Test
+    @DisplayName("Propinas: total, mesas con propina, % promedio y desglose por mozo de las cuentas del rango")
+    void reporteDePropinas() {
+        java.time.LocalDate hoy = java.time.LocalDate.now();
+        java.time.LocalDate desde = hoy.minusDays(1);
+        java.time.LocalDate hasta = hoy.plusDays(1);
+        PropinasService.ReportePropinas antes = propinasService.reporte(palermo, desde, hasta);
+
+        // mozo_palermo: 20000 con 2000 (10 %); otro_mozo: 5000 con 1000 (20 %) dividida; y una sin propina
+        abrir(mesa1);
+        salonService.cobrar(palermo, mesa1.getId(), new SalonDTO.Cobrar("EFECTIVO", new BigDecimal("2000")), MOZO);
+        salonService.crearComanda(palermo, mesa2.getId(), comanda(2, gaseosa, 2), "otro_mozo");
+        salonService.cobrar(palermo, mesa2.getId(), new SalonDTO.Cobrar(null, new BigDecimal("1000"), List.of(
+                new SalonDTO.PagoNuevo("EFECTIVO", new BigDecimal("2500")),
+                new SalonDTO.PagoNuevo("QR", new BigDecimal("2500")))), "otro_mozo");
+        abrir(mesa1);
+        salonService.cobrar(palermo, mesa1.getId(), new SalonDTO.Cobrar("QR", null), MOZO);
+        em.flush();
+
+        PropinasService.ReportePropinas reporte = propinasService.reporte(palermo, desde, hasta);
+        assertThat(reporte.totalPropinas().subtract(antes.totalPropinas())).isEqualByComparingTo("3000");
+        assertThat(reporte.mesasCobradas() - antes.mesasCobradas()).isEqualTo(3);
+        assertThat(reporte.mesasConPropina() - antes.mesasConPropina()).isEqualTo(2);
+
+        PropinasService.PropinasMozo deMozo = reporte.porMozo().stream()
+                .filter(f -> MOZO.equals(f.mozo())).findFirst().orElseThrow();
+        PropinasService.PropinasMozo deOtro = reporte.porMozo().stream()
+                .filter(f -> "otro_mozo".equals(f.mozo())).findFirst().orElseThrow();
+        assertThat(deOtro.totalPropinas()).isEqualByComparingTo("1000");
+        assertThat(deOtro.mesasCobradas()).isEqualTo(1);
+        assertThat(deOtro.mesasConPropina()).isEqualTo(1);
+        assertThat(deOtro.facturado()).isEqualByComparingTo("5000");
+        assertThat(deOtro.porcentajePromedio()).isEqualByComparingTo("20.0");
+        if (antes.porMozo().stream().noneMatch(f -> MOZO.equals(f.mozo()))) {
+            assertThat(deMozo.totalPropinas()).isEqualByComparingTo("2000");
+            assertThat(deMozo.mesasCobradas()).isEqualTo(2);
+            assertThat(deMozo.mesasConPropina()).isEqualTo(1);
+            assertThat(deMozo.porcentajePromedio()).isEqualByComparingTo("10.0");
+        }
+
+        // Fuera del rango no cuenta; desde > hasta → 400
+        PropinasService.ReportePropinas futuro = propinasService.reporte(palermo, hoy.plusDays(5), hoy.plusDays(6));
+        assertThat(futuro.mesasCobradas()).isZero();
+        assertThat(futuro.totalPropinas()).isEqualByComparingTo("0");
+        assertThat(futuro.porcentajePromedio()).isEqualByComparingTo("0");
+        assertThat(futuro.porMozo()).isEmpty();
+        assertThatThrownBy(() -> propinasService.reporte(palermo, hasta, desde))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

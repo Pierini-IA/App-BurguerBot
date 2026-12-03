@@ -19,6 +19,16 @@ export const authApi = {
   },
 
   /**
+   * Ingreso rápido con PIN (ADR-023), para mozo y mostrador en el dispositivo del salón.
+   * Responde lo mismo que el login. 401 si el PIN no es válido; 429 si el local quedó bloqueado
+   * por demasiados intentos.
+   */
+  loginConPin: async (telefonoLocal: string, pin: string): Promise<LoginResponse> => {
+    const { data } = await apiClient.post<LoginResponse>("/auth/pin", { telefonoLocal, pin });
+    return data;
+  },
+
+  /**
    * Pide el email para restablecer la contraseña. El backend responde 200 igual
    * exista o no la cuenta (no revela qué emails están registrados); 429 si se pidió
    * demasiadas veces.

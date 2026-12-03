@@ -87,6 +87,7 @@ public class AuthService {
                     .username(usuario.getUsername())
                     .rol(usuario.getRol().name())
                     .telefonoLocal(telefonoLocal)
+                    .nombreLocal(usuario.getLocal() != null ? usuario.getLocal().getNombre() : null)
                     .build();
 
         } catch (BadCredentialsException e) {

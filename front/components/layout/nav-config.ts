@@ -113,7 +113,7 @@ const adminSections: AdminNavSection[] = [
   {
     label: "Salón",
     icon: Armchair,
-    description: "Mesas del local y reservas.",
+    description: "Mesas del local, personal y reservas.",
     items: [
       {
         name: "Mesas",
@@ -127,6 +127,12 @@ const adminSections: AdminNavSection[] = [
         icon: ConciergeBell,
         external: true,
         description: "La pantalla del mozo: abrir mesas, cargar comandas y cobrar.",
+      },
+      {
+        name: "Personal",
+        href: "/admin/personal",
+        icon: UsersRound,
+        description: "Mozos, mostrador y cocina del local. Definí el PIN para entrar rápido en el salón.",
       },
       {
         name: "Reservas",

@@ -14,6 +14,7 @@ import type {
   RangoFechas,
   ReporteComparacion,
   ReporteDashboard,
+  ReportePropinas,
   ReporteVentas,
 } from "@/types/reportes";
 
@@ -37,6 +38,29 @@ const normalizarDashboard = (d: ReporteDashboard): ReporteDashboard => ({
 });
 
 export const reportesApi = {
+  /** Propinas del salón en el rango, en total y por mozo (ADR-023). */
+  getPropinas: async ({ desde, hasta }: RangoFechas, { signal }: Opciones = {}): Promise<ReportePropinas> => {
+    const { data } = await apiClient.get<ReportePropinas>("/reportes/propinas", { params: { desde, hasta }, signal });
+    const porMozo = Array.isArray(data?.porMozo) ? data.porMozo : [];
+    return {
+      desde: data?.desde ?? desde,
+      hasta: data?.hasta ?? hasta,
+      totalPropinas: num(data?.totalPropinas),
+      facturado: num(data?.facturado),
+      mesasCobradas: num(data?.mesasCobradas),
+      mesasConPropina: num(data?.mesasConPropina),
+      porcentajePromedio: num(data?.porcentajePromedio),
+      porMozo: porMozo.map((m) => ({
+        mozo: m.mozo ?? null,
+        totalPropinas: num(m.totalPropinas),
+        facturado: num(m.facturado),
+        mesasCobradas: num(m.mesasCobradas),
+        mesasConPropina: num(m.mesasConPropina),
+        porcentajePromedio: num(m.porcentajePromedio),
+      })),
+    };
+  },
+
   /** KPIs del rango: ingresos, pedidos con ingreso, ticket promedio y cancelados. */
   getDashboard: async ({ desde, hasta }: RangoFechas, { signal }: Opciones = {}): Promise<ReporteDashboard> => {
     const { data } = await apiClient.get<ReporteDashboard>("/reportes/dashboard", {

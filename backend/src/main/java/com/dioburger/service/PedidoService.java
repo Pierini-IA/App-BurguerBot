@@ -344,6 +344,35 @@ public class PedidoService {
     }
 
     /**
+     * Anula una comanda del salón que la cocina todavía no empezó (ADR-023). Es la misma
+     * cancelación que {@link #cambiarEstado} (devuelve el stock, libera la mesa si era su última
+     * comanda, avisa a los tableros y publica {@link PedidoEstadoCambiadoEvent}), pero sin
+     * {@link PedidoStateMachine}: el mozo no figura en la tabla de transiciones y solo puede
+     * anular mientras la comanda está PENDIENTE. Qué mesa y qué comanda lo valida
+     * {@code SalonService}.
+     *
+     * @throws EstadoPedidoInvalidoException la cocina ya la empezó o ya está cerrada (409)
+     */
+    @Transactional
+    public void cancelarComandaDeSalon(Pedido pedido) {
+        if (pedido.getMesa() == null || pedido.getModalidad() != Modalidad.SALON) {
+            throw new IllegalArgumentException("El pedido " + pedido.getId() + " no es una comanda de salón");
+        }
+        EstadoPedido estadoAnterior = pedido.getEstado();
+        if (estadoAnterior != EstadoPedido.PENDIENTE && estadoAnterior != EstadoPedido.CONFIRMADO) {
+            throw new EstadoPedidoInvalidoException("La comanda " + pedido.getId()
+                    + " ya no se puede anular: la cocina ya la empezó");
+        }
+        restaurarStockDelPedido(pedido);
+        pedido.setEstado(EstadoPedido.CANCELADO);
+        Pedido actualizado = pedidoRepository.save(pedido);
+        liberarMesaSiQuedoSinComandas(actualizado);
+        log.info("❌ Comanda {} de la mesa {} anulada desde el salón", actualizado.getId(),
+                actualizado.getMesa().getNumero());
+        notificarCambioDeEstado(actualizado, estadoAnterior);
+    }
+
+    /**
      * Avisos posteriores a un cambio de estado. Nunca hacen fallar la operación. El aviso al
      * cliente reemplaza al webhook viejo a n8n (ADR-017): sale por el canal del pedido, después
      * del commit y en segundo plano.

@@ -9,7 +9,7 @@ import { Rol } from "@/types/usuario";
  * const { user, isAuthenticated, login, logout } = useAuth();
  */
 export const useAuth = () => {
-  const { user, token, isAuthenticated, isLoading, error, login, logout, setUser, clearError, loadUser, checkAuth } =
+  const { user, token, isAuthenticated, isLoading, error, login, loginConPin, logout, setUser, clearError, loadUser, checkAuth } =
     useAuthStore();
 
   /**
@@ -66,6 +66,7 @@ export const useAuth = () => {
 
     // Actions
     login,
+    loginConPin,
     logout,
     setUser,
     clearError,

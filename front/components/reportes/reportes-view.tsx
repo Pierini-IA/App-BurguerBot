@@ -32,6 +32,7 @@ import { TopProductos } from "./top-productos";
 import { ComparacionPeriodos } from "./comparacion-periodos";
 import { PlanPremium } from "./plan-premium";
 import { ReportesSkeleton } from "./reportes-skeleton";
+import { PropinasSalon } from "./propinas-salon";
 
 const AYUDA_INGRESOS =
   "Suma el total de los pedidos confirmados, en preparación, listos, en camino y entregados. No cuentan los pendientes (todavía no aceptados) ni los cancelados. Es la misma cuenta que el dashboard del día.";
@@ -380,6 +381,8 @@ function Contenido({
         <TopProductos productos={top} />
         <ComparacionPeriodos comparacion={comparacion} actualLabel={actualLabel} anteriorLabel={anteriorLabel} />
       </div>
+
+      <PropinasSalon rango={rango} />
     </div>
   );
 }

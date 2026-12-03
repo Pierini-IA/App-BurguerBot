@@ -49,3 +49,26 @@ export interface RangoFechas {
   desde: string;
   hasta: string;
 }
+
+/** Propinas de un mozo en el rango (ADR-023). `mozo` null = cuentas cobradas antes de que se guardara. */
+export interface PropinasMozo {
+  mozo: string | null;
+  totalPropinas: number;
+  facturado: number;
+  mesasCobradas: number;
+  mesasConPropina: number;
+  /** Promedio del % de propina sobre la cuenta, solo de las mesas que dejaron. */
+  porcentajePromedio: number;
+}
+
+/** `GET /api/reportes/propinas` (ADR-023). */
+export interface ReportePropinas {
+  desde: string;
+  hasta: string;
+  totalPropinas: number;
+  facturado: number;
+  mesasCobradas: number;
+  mesasConPropina: number;
+  porcentajePromedio: number;
+  porMozo: PropinasMozo[];
+}

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Eye, EyeOff, LoaderCircle, MessageCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Eye, EyeOff, Grid3x3, LoaderCircle, MessageCircle } from "lucide-react";
 import { useAuth } from "@/lib/hooks/useAuth";
 import type { ErrorLike } from "@/lib/api/axios";
 import { PlattoLogo } from "@/components/brand/platto-logo";
@@ -255,6 +255,15 @@ export default function LoginPage() {
               )}
             </button>
           </form>
+
+          {/* Mozo y mostrador en el dispositivo del salón (ADR-023) */}
+          <Link
+            href="/login/pin"
+            className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-lg border border-border text-sm font-semibold text-foreground transition hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+          >
+            <Grid3x3 className="size-4" aria-hidden="true" />
+            Entrar con PIN
+          </Link>
 
           <div className="mt-10 border-t border-border pt-7 text-sm leading-6 text-muted-foreground">
             <p>¿Todavía no usás Platto?</p>

@@ -68,9 +68,24 @@ export interface CobroMesa {
   numero: number;
   total: number;
   propina: number | null;
+  /** El del pago más grande: es el que queda en las comandas. */
   medioPago: string;
   comandas: number;
+  /** Pagos de la cuenta (ADR-023); uno solo si no se dividió. */
+  pagos?: PagoCuenta[];
 }
+
+/** Una parte de la cuenta: medio de pago y monto. */
+export interface PagoCuenta {
+  medioPago: string;
+  monto: number;
+}
+
+/**
+ * Cuerpo de cobrar: un solo medio de pago, o la cuenta dividida en `pagos` que suman
+ * exactamente el total (ADR-023). La propina es de la mesa entera.
+ */
+export type CobrarRequest = { medioPago: string; propina?: number } | { pagos: PagoCuenta[]; propina?: number };
 
 type Opciones = { signal?: AbortSignal };
 
@@ -103,7 +118,7 @@ export const salonApi = {
   },
 
   /** Cobra todas las comandas abiertas y libera la mesa. */
-  cobrar: async (mesaId: number, cobro: { medioPago: string; propina?: number }): Promise<CobroMesa> => {
+  cobrar: async (mesaId: number, cobro: CobrarRequest): Promise<CobroMesa> => {
     const { data } = await apiClient.post<CobroMesa>(`/salon/mesas/${mesaId}/cobrar`, cobro);
     return data;
   },
@@ -111,6 +126,18 @@ export const salonApi = {
   /** Pasa la cuenta abierta a otra mesa libre. Devuelve la mesa destino. */
   mover: async (mesaId: number, destinoMesaId: number): Promise<MesaDetalle> => {
     const { data } = await apiClient.post<MesaDetalle>(`/salon/mesas/${mesaId}/mover`, { destinoMesaId });
+    return data;
+  },
+
+  /** Suma a esta mesa la cuenta de otra mesa abierta, que queda libre (ADR-023). Devuelve esta mesa. */
+  unir: async (mesaId: number, origenMesaId: number): Promise<MesaDetalle> => {
+    const { data } = await apiClient.post<MesaDetalle>(`/salon/mesas/${mesaId}/unir`, { origenMesaId });
+    return data;
+  },
+
+  /** Anula una comanda que la cocina todavía no empezó (PENDIENTE). 409 si ya la empezó. */
+  cancelarComanda: async (mesaId: number, comandaId: number): Promise<MesaDetalle> => {
+    const { data } = await apiClient.post<MesaDetalle>(`/salon/mesas/${mesaId}/comandas/${comandaId}/cancelar`);
     return data;
   },
 };

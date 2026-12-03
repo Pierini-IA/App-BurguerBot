@@ -520,6 +520,28 @@ function respuestaPorDefecto(path: string, metodo: string, plan: PlanSimulado, p
         crecimientoVentas: "25.00%",
         diferenciaAbsoluta: 50000,
       };
+    // Propinas del salón (ADR-023): dos mozos y mesas viejas sin mozo registrado.
+    case "/reportes/propinas":
+      return {
+        desde: hoy(),
+        hasta: hoy(),
+        totalPropinas: 8700,
+        facturado: 96000,
+        mesasCobradas: 5,
+        mesasConPropina: 3,
+        porcentajePromedio: 10.3,
+        porMozo: [
+          { mozo: "mozo_recoleta", totalPropinas: 6000, facturado: 60000, mesasCobradas: 3, mesasConPropina: 2, porcentajePromedio: 10 },
+          { mozo: "mozo_tarde", totalPropinas: 2700, facturado: 24000, mesasCobradas: 1, mesasConPropina: 1, porcentajePromedio: 11.3 },
+          { mozo: null, totalPropinas: 0, facturado: 12000, mesasCobradas: 1, mesasConPropina: 0, porcentajePromedio: 0 },
+        ],
+      };
+    case "/admin/personal":
+      return [
+        { id: 3, username: "mozo_recoleta", rol: "ROLE_MOZO", puedePin: true, tienePin: true },
+        { id: 4, username: "mostrador_recoleta", rol: "ROLE_MOSTRADOR", puedePin: true, tienePin: false },
+        { id: 5, username: "cocina_recoleta", rol: "ROLE_COCINA", puedePin: false, tienePin: false },
+      ];
     case "/superadmin/locales":
       return LOCALES;
     case "/superadmin/usuarios":

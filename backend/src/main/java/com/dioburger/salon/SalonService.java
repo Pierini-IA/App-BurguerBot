@@ -29,6 +29,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -68,11 +69,15 @@ public class SalonService {
     static final String TELEFONO_CLIENTE_ANONIMO = "mostrador";
     static final String NOMBRE_CLIENTE_ANONIMO = "Cliente de mostrador";
 
+    /** Partes en las que se puede dividir una cuenta (el front ofrece hasta 10 iguales). */
+    static final int MAX_PAGOS = 20;
+
     private final MesaRepository mesaRepository;
     private final PedidoRepository pedidoRepository;
     private final PedidoService pedidoService;
     private final EstadosLocalService estadosLocalService;
     private final WebSocketService webSocketService;
+    private final PagoMesaRepository pagoMesaRepository;
 
     // ==================== Lectura ====================
 
@@ -196,11 +201,7 @@ public class SalonService {
     @Transactional
     public SalonDTO.Mesa entregarComanda(Local local, Long mesaId, Long pedidoId) {
         Mesa mesa = buscarMesaParaEscribir(local, mesaId);
-        Pedido comanda = pedidoRepository.findById(pedidoId).orElse(null);
-        if (comanda == null || comanda.getMesa() == null || !comanda.getMesa().getId().equals(mesa.getId())
-                || comanda.getCuentaCerradaEn() != null || comanda.getEstado() == EstadoPedido.CANCELADO) {
-            throw new NotFoundException("Comanda " + pedidoId + " no encontrada en la mesa " + mesa.getNumero());
-        }
+        Pedido comanda = comandaAbierta(mesa, pedidoId);
         if (comanda.getEstado() != EstadoPedido.LISTO) {
             throw new MesaOcupadaException("La comanda " + pedidoId + " no está lista para llevar a la mesa (está en "
                     + nombreEstado(estadosLocalService.configuracion(local), comanda.getEstado()) + ")");
@@ -229,31 +230,100 @@ public class SalonService {
     }
 
     /**
-     * Cobra la cuenta: todas las comandas abiertas quedan pagadas con ese medio de pago,
-     * cerradas y ENTREGADAS, y la mesa vuelve a estar LIBRE. La propina se guarda en la comanda
-     * más reciente y no se suma al total.
+     * Anula una comanda que la cocina todavía no empezó (ADR-023): solo PENDIENTE. Devuelve el
+     * stock y avisa a los tableros como cualquier cancelación
+     * ({@link PedidoService#cancelarComandaDeSalon}); si era la última comanda abierta, la mesa
+     * queda LIBRE.
      *
-     * @throws IllegalArgumentException medio de pago inválido o propina negativa (400)
+     * @throws NotFoundException    la mesa o la comanda no existen, o no es una comanda abierta
+     *                              de esa mesa (404)
+     * @throws MesaOcupadaException la cocina ya la empezó (409)
+     */
+    @Transactional
+    public SalonDTO.Mesa cancelarComanda(Local local, Long mesaId, Long pedidoId, String username) {
+        Mesa mesa = buscarMesaParaEscribir(local, mesaId);
+        Pedido comanda = comandaAbierta(mesa, pedidoId);
+        if (comanda.getEstado() != EstadoPedido.PENDIENTE && comanda.getEstado() != EstadoPedido.CONFIRMADO) {
+            throw new MesaOcupadaException("La comanda " + pedidoId + " ya no se puede anular: está en "
+                    + nombreEstado(estadosLocalService.configuracion(local), comanda.getEstado())
+                    + ". Pedile a la cocina o al encargado que la cancele.");
+        }
+        pedidoService.cancelarComandaDeSalon(comanda);
+        log.info("🍽️ Comanda {} de la mesa {} anulada por {}", pedidoId, mesa.getNumero(), username);
+
+        avisarAlSalon(local, mesa.getId());
+        return detalle(mesa, local);
+    }
+
+    /** Cobra la cuenta sin registrar quién cobró (tests y llamadas internas). */
+    @Transactional
+    public SalonDTO.Cobro cobrar(Local local, Long mesaId, SalonDTO.Cobrar cobro) {
+        return cobrar(local, mesaId, cobro, null);
+    }
+
+    /**
+     * Cobra la cuenta: todas las comandas abiertas quedan pagadas, cerradas y ENTREGADAS, y la
+     * mesa vuelve a estar LIBRE. La propina se guarda en la comanda más reciente y no se suma al
+     * total.
+     *
+     * <p>La cuenta se puede pagar en partes (ADR-023): {@code pagos} con un medio y un monto cada
+     * uno, que tienen que sumar exactamente el total. Cada pago queda en {@code pagos_mesa} (uno
+     * solo si no se dividió). En las comandas queda el medio del pago más grande, así lo que ya
+     * lee {@code pedidos.medio_pago} (tableros, reportes) sigue funcionando.
+     *
+     * @param username usuario que cobra (queda en {@code pagos_mesa.cobrado_por}); puede ser null
+     * @throws IllegalArgumentException medio de pago inválido, monto inválido, propina negativa o
+     *                                  pagos que no suman el total (400)
      * @throws MesaOcupadaException     la mesa está LIBRE o no tiene comandas abiertas (409)
      */
     @Transactional
-    public SalonDTO.Cobro cobrar(Local local, Long mesaId, SalonDTO.Cobrar cobro) {
-        MedioPago medioPago = parsearMedioPago(cobro != null ? cobro.medioPago() : null);
+    public SalonDTO.Cobro cobrar(Local local, Long mesaId, SalonDTO.Cobrar cobro, String username) {
+        if (cobro == null) {
+            throw new IllegalArgumentException("Indicá el medio de pago");
+        }
         BigDecimal propina = cobro.propina();
         if (propina != null && propina.signum() < 0) {
             throw new IllegalArgumentException("La propina no puede ser negativa");
         }
+        List<SalonDTO.Pago> pagosPedidos = cobro.dividida() ? parsearPagos(cobro.pagos()) : null;
+        MedioPago medioUnico = cobro.dividida() ? null : parsearMedioPago(cobro.medioPago());
 
         Mesa mesa = buscarMesaParaEscribir(local, mesaId);
         List<Pedido> comandas = comandasParaCerrar(mesa, "cobrar");
 
-        LocalDateTime ahora = ahora();
         BigDecimal total = BigDecimal.ZERO;
+        for (Pedido comanda : comandas) {
+            total = total.add(comanda.getTotal() != null ? comanda.getTotal() : BigDecimal.ZERO);
+        }
+        List<SalonDTO.Pago> pagos;
+        if (pagosPedidos != null) {
+            BigDecimal suma = pagosPedidos.stream()
+                    .map(SalonDTO.Pago::monto)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (suma.compareTo(total) != 0) {
+                BigDecimal diferencia = total.subtract(suma);
+                throw new IllegalArgumentException("Los pagos suman " + pesos(suma) + " y la cuenta es de "
+                        + pesos(total) + ": tienen que coincidir ("
+                        + (diferencia.signum() > 0 ? "falta asignar " : "sobran ") + pesos(diferencia.abs()) + ")");
+            }
+            pagos = pagosPedidos;
+        } else {
+            pagos = List.of(new SalonDTO.Pago(medioUnico.name(), total));
+        }
+        // El pago más grande (el primero si empatan) define el medio de las comandas y lleva la propina.
+        int principal = 0;
+        for (int i = 1; i < pagos.size(); i++) {
+            if (pagos.get(i).monto().compareTo(pagos.get(principal).monto()) > 0) {
+                principal = i;
+            }
+        }
+        MedioPago medioPago = MedioPago.valueOf(pagos.get(principal).medioPago());
+
+        LocalDateTime ahora = ahora();
         for (Pedido comanda : comandas) {
             comanda.setMedioPago(medioPago);
             comanda.setEstadoPago(EstadoPago.PAGADO);
             comanda.setCuentaCerradaEn(ahora);
-            total = total.add(comanda.getTotal() != null ? comanda.getTotal() : BigDecimal.ZERO);
         }
         // La lista viene de la más nueva a la más vieja: la propina va en la primera.
         if (propina != null) {
@@ -269,15 +339,35 @@ public class SalonService {
             pedidoService.entregarComandaDeSalon(comanda);
         }
 
+        // Un registro por pago (ADR-023). El mozo es el que abrió la mesa: se lee antes de liberarla.
+        String cuenta = UUID.randomUUID().toString();
+        List<PagoMesa> registros = new ArrayList<>();
+        for (int i = 0; i < pagos.size(); i++) {
+            SalonDTO.Pago pago = pagos.get(i);
+            registros.add(PagoMesa.builder()
+                    .local(local)
+                    .cuenta(cuenta)
+                    .mesaNumero(mesa.getNumero())
+                    .cerradaEn(ahora)
+                    .medioPago(MedioPago.valueOf(pago.medioPago()))
+                    .monto(pago.monto())
+                    .propina(i == principal ? propina : null)
+                    .totalCuenta(total)
+                    .mozo(mesa.getMozo())
+                    .cobradoPor(username)
+                    .build());
+        }
+        pagoMesaRepository.saveAll(registros);
+
         Integer numero = mesa.getNumero();
         mesa.liberar();
         mesaRepository.save(mesa);
-        log.info("💵 Mesa {} cobrada: ${} en {} ({} comandas, propina {})",
-                numero, total, medioPago, comandas.size(), propina);
+        log.info("💵 Mesa {} cobrada: ${} en {} pago(s), principal {} ({} comandas, propina {})",
+                numero, total, pagos.size(), medioPago, comandas.size(), propina);
 
         avisarAlSalon(local, mesa.getId());
         return new SalonDTO.Cobro(mesa.getId(), numero, total, propina != null ? propina : BigDecimal.ZERO,
-                medioPago.name(), comandas.size());
+                medioPago.name(), comandas.size(), pagos);
     }
 
     /**
@@ -333,6 +423,59 @@ public class SalonService {
         return detalle(destino, local);
     }
 
+    /**
+     * Une dos mesas (ADR-023): las comandas abiertas de {@code origen} pasan a {@code destino},
+     * se suman los comensales y el origen queda LIBRE. El destino conserva su hora de apertura
+     * y su mozo; el "pidieron la cuenta" se limpia porque la cuenta cambió.
+     *
+     * @throws IllegalArgumentException falta el origen o es la misma mesa (400)
+     * @throws NotFoundException        alguna de las dos mesas no es del local (404)
+     * @throws MesaOcupadaException     alguna de las dos está LIBRE (409)
+     */
+    @Transactional
+    public SalonDTO.Mesa unir(Local local, Long destinoId, Long origenId) {
+        if (origenId == null) {
+            throw new IllegalArgumentException("Indicá la mesa que se une");
+        }
+        if (origenId.equals(destinoId)) {
+            throw new IllegalArgumentException("No se puede unir una mesa consigo misma");
+        }
+        // Lock en orden de id, igual que mover.
+        Mesa origen;
+        Mesa destino;
+        if (origenId < destinoId) {
+            origen = buscarMesaParaEscribir(local, origenId);
+            destino = buscarMesaParaEscribir(local, destinoId);
+        } else {
+            destino = buscarMesaParaEscribir(local, destinoId);
+            origen = buscarMesaParaEscribir(local, origenId);
+        }
+        if (!destino.estaAbierta()) {
+            throw new MesaOcupadaException("La mesa " + destino.getNumero()
+                    + " está libre: para pasar la cuenta a una mesa libre usá \"Cambiar de mesa\"");
+        }
+        if (!origen.estaAbierta()) {
+            throw new MesaOcupadaException("La mesa " + origen.getNumero() + " está libre: no hay nada para unir");
+        }
+
+        List<Pedido> comandas = pedidoRepository.findComandasAbiertas(origen);
+        comandas.forEach(comanda -> comanda.setMesa(destino));
+        pedidoRepository.saveAll(comandas);
+
+        int comensales = (destino.getComensales() != null ? destino.getComensales() : 0)
+                + (origen.getComensales() != null ? origen.getComensales() : 0);
+        destino.setComensales(comensales > 0 ? comensales : null);
+        destino.setCuentaPedidaEn(null);
+        origen.liberar();
+        mesaRepository.save(origen);
+        mesaRepository.save(destino);
+        log.info("🔗 Mesa {} unida a la mesa {} ({} comandas, {} comensales)",
+                origen.getNumero(), destino.getNumero(), comandas.size(), comensales);
+
+        avisarAlSalon(local, origen.getId(), destino.getId());
+        return detalle(destino, local);
+    }
+
     // ==================== Internos ====================
 
     /** Mesa del local con lock de escritura; si no existe o es de otro local → 404. */
@@ -351,6 +494,48 @@ public class SalonService {
             throw new NotFoundException("Mesa " + mesaId + " no encontrada");
         }
     }
+
+    /**
+     * Una comanda abierta de esa mesa. Si no existe, es de otra mesa, ya se cobró o está
+     * cancelada → 404.
+     */
+    private Pedido comandaAbierta(Mesa mesa, Long pedidoId) {
+        Pedido comanda = pedidoRepository.findById(pedidoId).orElse(null);
+        if (comanda == null || comanda.getMesa() == null || !comanda.getMesa().getId().equals(mesa.getId())
+                || comanda.getCuentaCerradaEn() != null || comanda.getEstado() == EstadoPedido.CANCELADO) {
+            throw new NotFoundException("Comanda " + pedidoId + " no encontrada en la mesa " + mesa.getNumero());
+        }
+        return comanda;
+    }
+
+    /** Valida las partes de una cuenta dividida: medio válido y monto mayor a cero, hasta {@link #MAX_PAGOS}. */
+    private List<SalonDTO.Pago> parsearPagos(List<SalonDTO.PagoNuevo> pagos) {
+        if (pagos.size() > MAX_PAGOS) {
+            throw new IllegalArgumentException("La cuenta se puede dividir en hasta " + MAX_PAGOS + " pagos");
+        }
+        List<SalonDTO.Pago> parseados = new ArrayList<>();
+        for (SalonDTO.PagoNuevo pago : pagos) {
+            if (pago == null) {
+                throw new IllegalArgumentException("Hay un pago vacío");
+            }
+            MedioPago medio = parsearMedioPago(pago.medioPago());
+            BigDecimal monto = pago.monto();
+            if (monto == null || monto.signum() <= 0) {
+                throw new IllegalArgumentException("Cada pago tiene que tener un monto mayor a cero");
+            }
+            if (monto.stripTrailingZeros().scale() > 2) {
+                throw new IllegalArgumentException("Los montos van con hasta dos decimales");
+            }
+            parseados.add(new SalonDTO.Pago(medio.name(), monto));
+        }
+        return parseados;
+    }
+
+    /** "$ 25.000,50" para los mensajes de error. */
+    private static String pesos(BigDecimal monto) {
+        return NumberFormat.getCurrencyInstance(Locale.forLanguageTag("es-AR")).format(monto);
+    }
+
 
     /** Comandas abiertas de una mesa que se quiere cerrar; LIBRE o sin comandas → 409. */
     private List<Pedido> comandasParaCerrar(Mesa mesa, String accion) {
