@@ -69,9 +69,10 @@ export function MozoApp() {
   };
 
   // Dispositivo compartido (ADR-023): sale este mozo y entra el siguiente con su PIN.
+  // La sesión se cierra recién en /login/pin: si se cerrara acá, el guard de la ruta ganaría la
+  // carrera y mandaría a /login.
   const cambiarDeMozo = () => {
-    logout();
-    router.push("/login/pin");
+    router.push("/login/pin?cambiar=1");
   };
 
   const titulo = mesa ? `Mesa ${mesa.numero}` : (nombreLocal ?? "Salón");

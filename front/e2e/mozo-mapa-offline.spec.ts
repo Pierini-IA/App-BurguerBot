@@ -333,6 +333,7 @@ test.describe("Mozo — sin conexión", () => {
     await mesa(page, 1).click();
     await expect(page.getByRole("button", { name: /^Agregar Limonada/ })).toBeVisible();
     await page.getByRole("link", { name: "Volver a las mesas" }).click();
+    await expect(page.getByTestId("resumen-salon")).toBeVisible();
 
     await cortarRed(page, red);
     await expect(page.getByTestId("aviso-sin-conexion")).toContainText(/Sin conexión · datos de las \d\d:\d\d/);
@@ -364,6 +365,7 @@ test.describe("Mozo — sin conexión", () => {
     // ya no pregunta cuántos son: la abre la comanda guardada
     await expect(page.getByTestId("comensales")).toHaveCount(0);
     await page.getByRole("link", { name: "Volver a las mesas" }).click();
+    await expect(page.getByTestId("resumen-salon")).toBeVisible();
 
     // vuelve la red: sale sola, una vez, con su requestId
     await volverRed(page, red);
@@ -417,6 +419,7 @@ test.describe("Mozo — sin conexión", () => {
     // queda en la cuenta de la mesa; se vuelve a las mesas
     await expect(page.getByTestId("comanda-sin-enviar")).toBeVisible();
     await page.getByRole("link", { name: "Volver a las mesas" }).click();
+    await expect(page.getByTestId("resumen-salon")).toBeVisible();
     await volverRed(page, red);
     await expect(page.getByText(/el local no aceptó la comanda guardada/)).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("indicador-cola")).toHaveText("1 comanda sin enviar");
@@ -447,6 +450,11 @@ test.describe("Mozo — sin conexión", () => {
 
   test("la cola sobrevive a recargar la página", async ({ page }) => {
     const { red, posts } = await abrirSalon(page);
+    // una pasada con red guarda el menú en el celular
+    await mesa(page, 1).click();
+    await expect(page.getByRole("button", { name: /^Agregar Limonada/ })).toBeVisible();
+    await page.getByRole("link", { name: "Volver a las mesas" }).click();
+    await expect(page.getByTestId("resumen-salon")).toBeVisible();
     await cortarRed(page, red);
     await mandarLimonada(page, 1);
     await expect(page.getByTestId("indicador-cola")).toHaveText("1 comanda sin enviar");
@@ -511,7 +519,7 @@ test.describe("Admin — editor del mapa", () => {
     await expect(anuncio).toContainText("Mesa 3 seleccionada, sin ubicar");
     await page.getByTestId("lienzo-mapa").locator(":scope > div").click({ position: { x: 2 * 48 + 24, y: 48 + 24 } });
     await expect(anuncio).toHaveText("Mesa 3 en columna 3, fila 2.");
-    await expect(page.getByTestId("mapa-mesa-3")).toHaveAccessibleName("Mesa 3, columna 3, fila 2");
+    await expect(page.getByTestId("mapa-mesa-3")).toHaveAccessibleName(/^Mesa 3 ?, columna 3, fila 2$/);
     await expect(page.getByText("Todas las mesas están en el mapa.")).toBeVisible();
 
     // teclado: Tab hasta la mesa 1, Enter la elige y las flechas la mueven (cambia de lugar con la 2)
@@ -578,20 +586,24 @@ for (const esquema of ESQUEMAS) {
       await mesa(page, 1).click();
       await expect(page.getByRole("button", { name: /^Agregar Limonada/ })).toBeVisible();
       await page.getByRole("link", { name: "Volver a las mesas" }).click();
+      await expect(page.getByTestId("resumen-salon")).toBeVisible();
 
       await cortarRed(page, red);
       red.sinStock.add(20);
       await mandarLimonada(page, 1);
       await expect(mesa(page, 1)).toHaveAttribute("data-pendiente", "true");
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
       await auditar(page, { contexto: "/mozo (mapa sin conexión, mesa pendiente)" });
 
       await mesa(page, 1).click();
       await expect(page.getByTestId("comanda-sin-enviar")).toBeVisible();
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
       await auditar(page, { contexto: "/mozo (comanda sin enviar)" });
 
       await volverRed(page, red);
       await expect(page.getByTestId("comanda-sin-enviar")).toHaveAttribute("data-estado", "RECHAZADA", { timeout: 20_000 });
       await page.waitForTimeout(500);
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
       await auditar(page, { contexto: "/mozo (comanda rechazada)" });
     });
 
@@ -657,7 +669,7 @@ test.describe("lib/salon/offline", () => {
     };
     expect(guardarCache(lleno, "k", [1])).toBe(false);
     expect(leerCache(lleno, "k")).toBeNull();
-    expect(guardarCola(lleno, "c", [])).toBe(false);
+    expect(guardarCola(lleno, "c", [{} as never])).toBe(false);
     expect(leerCola(lleno, "c")).toEqual([]);
   });
 

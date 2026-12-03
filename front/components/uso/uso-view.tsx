@@ -338,7 +338,7 @@ function TablaDatos({ titulo, children }: { titulo: string; children: ReactNode 
         <span className="group-open:hidden">Ver datos en tabla</span>
         <span className="hidden group-open:inline">Ocultar tabla</span>
       </summary>
-      <div className="relative mt-3 max-h-80 overflow-auto">
+      <div className="relative mt-3 max-h-80 overflow-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50" tabIndex={0} role="region" aria-label={titulo}>
         <table className="w-full text-sm [&_td]:py-1.5 [&_td]:text-right [&_td]:tabular-nums [&_th]:py-1.5 [&_th]:pr-3 [&_th]:text-left [&_th]:font-medium [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:bg-card [&_thead_th]:text-xs [&_thead_th]:text-muted-foreground [&_thead_th:not(:first-child)]:text-right [&_tr]:border-b [&_tr]:border-border/60">
           <caption className="sr-only">{titulo}</caption>
           {children}

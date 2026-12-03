@@ -82,7 +82,7 @@ export function PropinasSalon({ rango }: { rango: RangoFechas }) {
             </div>
           </dl>
 
-          <div className="mt-5 overflow-x-auto">
+          <div className="mt-5 overflow-x-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50" tabIndex={0} role="region" aria-label="Tabla de propinas por mozo">
             <table className="w-full min-w-[420px] text-sm [&_td]:py-2 [&_td]:text-right [&_td]:tabular-nums [&_th]:py-2 [&_th]:pr-3 [&_th]:text-left [&_tr]:border-b [&_tr]:border-border/60">
               <caption className="sr-only">Propinas por mozo</caption>
               <thead>

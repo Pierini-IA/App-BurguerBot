@@ -217,7 +217,7 @@ for (const esquema of ESQUEMAS) {
     test("con datos y sin actividad", async ({ page }) => {
       await abrir(page, { vacios: [ANTERIOR] });
       await expect(page.getByText("128", { exact: true })).toBeVisible();
-      await page.getByText("Ver datos en tabla").click();
+      await page.getByText("Ver datos en tabla", { exact: true }).click();
       await auditar(page, { contexto: "/admin/uso (con datos)" });
 
       await page.getByRole("button", { name: /^Mes anterior/ }).click();

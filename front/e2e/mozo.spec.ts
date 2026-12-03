@@ -765,7 +765,9 @@ test.describe("Ingreso con PIN", () => {
 
   test("con el PIN bueno entra a la pantalla del mozo; «Cambiar de mozo» vuelve al teclado", async ({ page }) => {
     await abrirPin(page);
-    await page.keyboard.type(PIN_BUENO);
+    // el nombre del local sale de localStorage: recién ahí la página escucha el teclado
+    await expect(page.getByTestId("pin-local")).toBeVisible();
+    await page.keyboard.type(PIN_BUENO, { delay: 60 });
     await page.keyboard.press("Enter");
 
     await expect(page).toHaveURL(/\/mozo$/, { timeout: 15_000 });

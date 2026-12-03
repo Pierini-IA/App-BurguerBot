@@ -39,7 +39,12 @@ export function IngresoPin() {
 
   useEffect(() => {
     setDispositivo(leerLocalDispositivo());
-  }, []);
+    // "Cambiar de mozo" llega con ?cambiar=1: acá sale el mozo anterior y queda el teclado limpio.
+    if (new URLSearchParams(window.location.search).get("cambiar") === "1") {
+      useAuthStore.getState().logout();
+      router.replace("/login/pin");
+    }
+  }, [router]);
 
   const enviar = useCallback(
     async (valor: string) => {

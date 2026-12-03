@@ -319,6 +319,8 @@ for (const esquema of ESQUEMAS) {
       await page.getByLabel("Monto inicial en efectivo").fill("10000");
       await page.getByRole("button", { name: "Abrir caja" }).click();
       await expect(page.getByTestId("caja-abierta")).toBeVisible();
+      // el aviso de "caja abierta" entra con un fundido: a mitad de camino axe mide colores intermedios
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
       await auditar(page, { contexto: "/admin/caja (abierta)" });
 
       await page.getByRole("button", { name: "Cerrar caja" }).click();
@@ -330,10 +332,13 @@ for (const esquema of ESQUEMAS) {
       await auditar(page, { contexto: "/admin/caja (cierre)" });
       await cierre.getByRole("button", { name: "Confirmar cierre" }).click();
       await expect(page.getByTestId("caja-cerrada")).toBeVisible();
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
       await auditar(page, { contexto: "/admin/caja (cerrada)" });
 
       await page.getByRole("tab", { name: "Historial" }).click();
       await expect(page.getByRole("table", { name: "Cajas cerradas" })).toBeVisible();
+      // la pestaña cambia de color con una transición
+      await page.waitForTimeout(400);
       await auditar(page, { contexto: "/admin/caja (historial)" });
     });
   });
