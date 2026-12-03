@@ -378,12 +378,20 @@ Comando de `con-backend` cuando el 3000 está ocupado: `CI=1 E2E_PORT=3199 npx p
 | Bloqueo del PIN (API) | ✅ Cuatro 401 y al quinto intento 429 con `Retry-After: 600` y el mensaje "en este dispositivo"; el login con usuario y contraseña sigue andando y devuelve `dispositivo` |
 | Mesas de demo en el mapa (base local) | ✅ V29 ubicó Centro (4/4) y Palermo (8/8) y no tocó Recoleta, que ya tenía 8 mesas ubicadas a mano |
 
+**En Chrome, después de subir** (mozo de Palermo en `localhost:3199`, admin de Recoleta en
+`127.0.0.1:3199`)
+
+| Qué | Resultado |
+|---|---|
+| Mapa de demo en la pantalla del mozo | ✅ Palermo arranca con el mapa armado: mesas 4–6 cuadradas, 7 y 8 rectangulares, 1–3 redondas. El filtro "Vereda" deja solo 1, 2 y 3. Las filas vacías entre grupos se ven altas en pantalla ancha (cada fila mide una mesa) |
+| Mesa con comanda sin enviar en el mapa | ✅ Con el backend apagado, la comanda de la mesa 5 queda en cola: celda con borde punteado, ícono con "1", "sin enviar", 2 comensales y $ 9.000, sin textos encimados. Al prender el backend sale sola y la mesa pasa a Ocupada. Después se anuló y la mesa quedó libre |
+| PIN desde un dispositivo vinculado | ✅ "Cambiar de mozo" lleva al teclado y el dispositivo guarda su token. Cuatro intentos dan "PIN incorrecto"; el quinto, "Demasiados intentos con PIN en este dispositivo. Esperá 10 minutos o entrá con usuario y contraseña". Al mismo tiempo, un intento desde otro origen contra Palermo sigue recibiendo 401 (no quedó bloqueado) |
+| Derivación del bot en el inbox | ✅ La conversación de "¿tienen pizza de ananá?" aparece "Atendida por una persona", con el aviso "El bot derivó esta conversación…", la nota del sistema y los botones "Tomar conversación" y "Devolver al bot" |
+
 **No probado**
 
 - Mercado Pago con credenciales de prueba reales: el link generado, copiarlo y el webhook.
-- El mapa de Centro y Palermo mirado en la pantalla del mozo (solo se verificó en la base).
-- El freno global del PIN por local y un dispositivo con token: solo por test automático.
-- El ajuste visual de la mesa "sin enviar" en el mapa sigue sin mirarse en pantalla.
+- El freno global del PIN por local: solo por test automático.
 
 **Datos que quedaron en la base local:** conversaciones de prueba de `Ana Prueba` (dos en
 HUMANO), una reserva para el 4 de diciembre a las 21:00, pedidos de prueba cancelados y el
