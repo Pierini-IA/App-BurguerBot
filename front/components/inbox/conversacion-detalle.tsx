@@ -87,6 +87,14 @@ export function ConversacionDetalle({
         : sinVentana
           ? `Pasaron más de 24 h desde el último mensaje del cliente: ${canal} no deja responderle hasta que vuelva a escribir.`
           : null;
+  // Versión corta para el campo: el motivo completo va en el texto de ayuda de abajo (H-A4).
+  const placeholderBloqueo = !humana || sinDueno
+    ? "Tomá la conversación para responder"
+    : !propia
+      ? "Solo quien la tomó puede responder"
+      : sinVentana
+        ? "Esperá a que el cliente vuelva a escribir"
+        : "Escribí tu respuesta…";
 
   return (
     <section aria-labelledby="inbox-detalle-titulo" className="flex min-h-0 flex-1 flex-col" data-testid="inbox-detalle">
@@ -203,6 +211,7 @@ export function ConversacionDetalle({
         key={conversacion.id}
         habilitado={propia && !ocupado && !sinVentana}
         motivoBloqueo={motivoBloqueo}
+        placeholderBloqueo={placeholderBloqueo}
         onEnviar={onResponder}
         textareaRef={composerRef}
       />
@@ -213,11 +222,14 @@ export function ConversacionDetalle({
 function Composer({
   habilitado,
   motivoBloqueo,
+  placeholderBloqueo,
   onEnviar,
   textareaRef,
 }: {
   habilitado: boolean;
   motivoBloqueo: string | null;
+  /** Placeholder del campo cuando no se puede responder (el motivo largo va en la ayuda). */
+  placeholderBloqueo: string;
   onEnviar: (texto: string) => Promise<boolean>;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
 }) {
@@ -261,7 +273,7 @@ function Composer({
           onKeyDown={alTeclear}
           disabled={!habilitado}
           rows={2}
-          placeholder={habilitado ? "Escribí tu respuesta…" : "Tomá la conversación para responder"}
+          placeholder={habilitado ? "Escribí tu respuesta…" : placeholderBloqueo}
           aria-describedby="inbox-respuesta-ayuda"
           aria-invalid={demasiadoLargo || undefined}
           className="max-h-40 min-h-10 flex-1 resize-none"
