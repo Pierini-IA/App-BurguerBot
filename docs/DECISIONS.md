@@ -1109,3 +1109,68 @@ que necesita un arqueo ya hecho.
 usuario; cobro con más de un medio de pago; facturación fiscal; exportar reportes X/Z; guardar
 en el pedido cuándo se pagó o entregó para no depender de `hora_pedido`; reabrir o corregir un
 cierre.
+
+## ADR-021 — Cobro con Mercado Pago dentro del chat
+
+**Contexto.** El bot toma pedidos por WhatsApp, Instagram y Messenger, pero el cobro quedaba
+afuera: "transferencia" o "pagás al retirar". Para que el cliente pague en el momento hace falta
+un link de pago, y que el pedido figure como pagado sin que nadie lo marque a mano.
+
+**Decisión.**
+- **Un link de Checkout Pro por pedido, con las credenciales del local.** Cada local pega su
+  *access token* de producción (Mercado Pago › Tus integraciones › Credenciales de producción)
+  en Configuración › Mercado Pago, y opcionalmente la *clave secreta* de webhooks. La plata va
+  directo a la cuenta de Mercado Pago del restaurante: Platto nunca la recibe ni la retiene.
+- **Guardado como las credenciales de Meta.** Tabla `mercado_pago_cuentas` (una por local):
+  token y secreto en la base, nunca en la API. `GET /api/local/mercado-pago` devuelve
+  `conectado`, `activo`, `tokenUltimos4` y `webhookSecretConfigurado`; `PUT` recibe
+  `accessToken`, `webhookSecret` y `activo` (vacío = no cambiar; la primera vez el token es
+  obligatorio); `DELETE` desconecta. Solo ADMIN y SUPERADMIN.
+- **Medio `MERCADO_PAGO`.** Valor nuevo de `MedioPago` (`pedidos.medio_pago` es `VARCHAR(20)` sin
+  CHECK). No forma parte de "todos los medios" de la personalización: el bot lo ofrece solo si
+  el local tiene la cuenta conectada y activa (`MercadoPagoService.conMediosDelLocal`, aplicado
+  en `AgentEngineService` antes de armar el prompt y las tools). El alta manual del panel no lo
+  ofrece.
+- **Un único ítem por el total.** La preferencia lleva un ítem "Pedido #N — Local" por
+  `pedido.total`, no uno por línea: el total ya incluye extras, promos y envío, y así lo que
+  cobra Mercado Pago es exactamente lo que dice el pedido (y el control de monto del webhook es
+  una comparación directa). El detalle del pedido lo tiene el cliente en el chat.
+- **Referencia imposible de adivinar.** `external_reference` = `platto-` + 32 hex aleatorios,
+  guardada en `pedidos.mp_referencia` (única). El pedido guarda también `mp_preference_id`,
+  `link_pago` (el `init_point`; con credenciales `TEST-` el `sandbox_init_point`),
+  `mp_payment_id` y `pagado_en`. `notification_url` =
+  `${app.public-base-url}/api/webhooks/mercadopago/{telefonoLocal}`.
+- **En el chat.** `crear_pedido` con `MERCADO_PAGO` crea el pedido y después el link; el
+  resultado trae `linkPago` y una `instruccion` para mandarlo tal cual. Si el link falla, el
+  pedido ya quedó creado: el resultado trae `linkPagoError` y la instrucción de avisar y ofrecer
+  otro medio. `consultar_estado_pedido` suma `medioPago`, `estadoPago` y, si sigue pendiente, el
+  `linkPago` ("¿ya pagué?"). En el simulador el link es de prueba y no se llama a la API.
+- **Webhook `POST /api/webhooks/mercadopago/{telefonoLocal}`** (público, solo POST). Acepta el
+  formato de Webhooks (`?data.id=…&type=payment`) y el de IPN (`?topic=payment&id=…`); otros
+  tópicos → 200 sin hacer nada. Si el local cargó la clave secreta se exige `x-signature`
+  (`ts=…,v1=…`, HMAC-SHA256 en hex del manifest `id:{data.id};request-id:{x-request-id};ts:{ts};`,
+  con el id en minúsculas y omitiendo lo que falte); firma mala → 401. Local sin cuenta → 200.
+  Lo demás se procesa en segundo plano y se responde 200 enseguida.
+- **No se confía en el cuerpo.** El pago se consulta con `GET /v1/payments/{id}` y el token del
+  local. Solo si `status = approved`, la referencia es de un pedido de ESE local y el monto (en
+  ARS) es igual al total, se marca `PAGADO` con un `UPDATE … WHERE estado_pago <> 'PAGADO'`: una
+  notificación repetida o simultánea no hace nada. Monto distinto → se loguea y se ignora.
+- **Después del pago.** Se emite el pedido por `/topic/pedidos/{tel}/actualizaciones` (los
+  tableros se refrescan) y se le escribe al cliente por su canal "¡Recibimos tu pago…!" por el
+  mismo camino que los avisos de estado: ventana de 24 h, adapter del canal (respeta
+  `DRY_RUN_META_SEND`) e inbox.
+- **Panel.** Las tarjetas del mostrador y el detalle del pedido muestran "Mercado Pago ·
+  Pagado / Pendiente"; el detalle tiene "Copiar link de pago" mientras está pendiente.
+- **Configuración.** `app.mercadopago.api-base` (`MERCADOPAGO_API_BASE`, para apuntar a un stub)
+  y `app.public-base-url` (`APP_PUBLIC_BASE_URL`, URL pública del backend). Sin esta última los
+  links se crean igual, pero el pago no se marca solo. Migración `V25__mercado_pago.sql`.
+
+**Por qué token pegado y no OAuth.** Es lo más simple que funciona para la entrega: el local
+copia un dato de su panel de Mercado Pago. OAuth (conectar con un botón) exige registrar a Platto
+como aplicación con un *redirect* público y renovar tokens.
+
+**Queda para después.** Conectar con OAuth en vez de pegar el token; cifrar los secretos en la
+base (vale también para Meta); devoluciones y contracargos desde el panel; QR de Mercado Pago en
+el salón; comisión de Platto o split de pagos (modelo marketplace); vencimiento del link y
+reintento automático si el link falla; marcar `RECHAZADO` cuando el pago se rechaza; elegir
+Mercado Pago en el alta manual del panel.

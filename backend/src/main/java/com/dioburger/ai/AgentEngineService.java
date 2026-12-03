@@ -7,9 +7,11 @@ import com.dioburger.config.ZonaHoraria;
 import com.dioburger.event.BotErrorEvent;
 import com.dioburger.model.dto.MenuCompletoDTO;
 import com.dioburger.model.entity.Local;
+import com.dioburger.pagos.MercadoPagoService;
 import com.dioburger.service.CatalogoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -51,6 +53,13 @@ public class AgentEngineService {
     private String model;
 
     /**
+     * Suma (o saca) Mercado Pago de los medios que ofrece el bot según la cuenta del local
+     * (ADR-021). Por campo y opcional: no toca el constructor.
+     */
+    @Autowired(required = false)
+    private MercadoPagoService mercadoPagoService;
+
+    /**
      * Procesa un mensaje ya normalizado y devuelve el texto de respuesta a enviar por el canal.
      *
      * @param message     mensaje normalizado (chat de WhatsApp/Instagram/Messenger o comentario)
@@ -64,7 +73,7 @@ public class AgentEngineService {
             return "No pude leer bien tu mensaje. ¿Podés escribirlo en texto, por favor?";
         }
 
-        PersonalizacionBotDTO personalizacion = personalizacionBotService.obtener(local);
+        PersonalizacionBotDTO personalizacion = conMediosDelLocal(local, personalizacionBotService.obtener(local));
         RouterService.Intent intent = routerService.classify(message.text());
         String systemPrompt = promptManagerService.buildSystemPrompt(
                 local, cargarMenu(local), intent, commentMode, message.postCaption(), personalizacion,
@@ -120,7 +129,7 @@ public class AgentEngineService {
      * @param historial conversación hasta ahora; el último mensaje tiene que ser del cliente
      */
     public Simulacion simular(Local local, PersonalizacionBotDTO borrador, List<ChatMessage> historial) {
-        PersonalizacionBotDTO personalizacion = borrador.conDefaults();
+        PersonalizacionBotDTO personalizacion = conMediosDelLocal(local, borrador.conDefaults());
         String ultimoTexto = historial.isEmpty() ? "" : historial.get(historial.size() - 1).content();
 
         RouterService.Intent intent = routerService.classify(ultimoTexto);
@@ -164,6 +173,10 @@ public class AgentEngineService {
             }
         }
         return new Resultado(null, false, acciones);
+    }
+
+    private PersonalizacionBotDTO conMediosDelLocal(Local local, PersonalizacionBotDTO personalizacion) {
+        return mercadoPagoService != null ? mercadoPagoService.conMediosDelLocal(local, personalizacion) : personalizacion;
     }
 
     private MenuCompletoDTO cargarMenu(Local local) {

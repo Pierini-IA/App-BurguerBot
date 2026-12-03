@@ -37,6 +37,7 @@ const SIN_BACKEND = [
   /[\\/]mozo\.spec\.ts$/,
   /[\\/]admin-uso\.spec\.ts$/,
   /[\\/]caja\.spec\.ts$/,
+  /[\\/]admin-config-mercado-pago\.spec\.ts$/,
 ];
 
 export default defineConfig({

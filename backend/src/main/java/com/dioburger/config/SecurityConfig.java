@@ -33,6 +33,7 @@ import java.util.Arrays;
  * - /api/auth/** - Público (login)
  * - /api/bot/** - Requiere header X-Bot-Api-Key (BOT_API_KEY), ver BotApiKeyFilter
  * - /api/webhooks/meta/** - Público (webhooks de Meta: WhatsApp, comentarios IG/FB)
+ * - /api/webhooks/mercadopago/** - Público, solo POST (pagos de Mercado Pago, ADR-021)
  * - /api/admin/** - Solo ROLE_ADMIN
  * - /api/cocina/** - ROLE_ADMIN, ROLE_COCINA, ROLE_MOSTRADOR o ROLE_SUPERADMIN
  * - /api/salon/** - ROLE_MOZO, ROLE_ADMIN o ROLE_SUPERADMIN
@@ -86,6 +87,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/api/bot/**").permitAll()
                         .requestMatchers("/api/webhooks/meta/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/webhooks/mercadopago/**").permitAll() // ADR-021
                         .requestMatchers("/api", "/api/status", "/api/ping", "/api/health", "/api/locales").permitAll()
                         // Actuator: solo health e info son públicos (health check de Render).
                         // metrics/prometheus exponen datos internos: solo SUPERADMIN.

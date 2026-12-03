@@ -85,6 +85,13 @@ app:
   # Vacío = el formulario responde 200 pero no se manda nada (queda un error en el log).
   contacto:
     destino: ${APP_CONTACTO_DESTINO:}
+  # Mercado Pago (ADR-021): cada local usa su propio access token (se carga en el panel).
+  # api-base es configurable para que los tests apunten a un stub.
+  mercadopago:
+    api-base: ${MERCADOPAGO_API_BASE:https://api.mercadopago.com}
+  # URL pública del backend: arma la notification_url de los links de pago (ADR-021).
+  # Vacía = los links se crean igual, pero el pago no se marca solo.
+  public-base-url: ${APP_PUBLIC_BASE_URL:}
   # URL pública del front: arma los links de los emails (login, restablecer contraseña).
   front-url: ${APP_FRONT_URL:http://localhost:3000}
   auth:

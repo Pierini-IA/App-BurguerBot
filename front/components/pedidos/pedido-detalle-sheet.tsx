@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Bike, Clock, Loader2, MessageCircle, Store, X } from "lucide-react";
+import { Bike, Clock, Copy, Loader2, MessageCircle, Store, X } from "lucide-react";
+import { toast } from "sonner";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   AlertDialog,
@@ -19,6 +20,7 @@ import { EstadoPedido, MedioPago, Modalidad, type Pedido, type PedidoItem } from
 import type { FlujoEstados } from "@/types/estados";
 import { etiquetaModalidad, horaCorta, precioAR, textoHoraProgramada, tiempoRelativo } from "@/lib/pedidos/formato";
 import { NotaItem } from "@/components/pedidos/nota-item";
+import { PagoMercadoPagoBadge, esMercadoPago } from "@/components/pedidos/pago-mercado-pago";
 import { transicionesAdmin, type TransicionAdmin } from "@/lib/pedidos/transiciones";
 import { estaSalteada, faseDe, nombreCanal, nombreEstado } from "@/lib/pedidos/flujo";
 import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
@@ -31,7 +33,18 @@ const ETIQUETA_MEDIO_PAGO: Record<MedioPago, string> = {
   [MedioPago.TARJETA_DEBITO]: "Tarjeta de débito",
   [MedioPago.TARJETA_CREDITO]: "Tarjeta de crédito",
   [MedioPago.QR]: "QR",
+  [MedioPago.MERCADO_PAGO]: "Mercado Pago",
 };
+
+/** Copia el link de Mercado Pago para reenviárselo al cliente a mano (ADR-021). */
+async function copiarLinkPago(link: string) {
+  try {
+    await navigator.clipboard.writeText(link);
+    toast.success("Link de pago copiado");
+  } catch {
+    toast.error("No se pudo copiar el link");
+  }
+}
 
 /** Camino real que recorre un pedido según su modalidad. */
 const CAMINO: Record<Modalidad, EstadoPedido[]> = {
@@ -216,7 +229,17 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
                   {precioAR.format(pedido.total ?? 0)}
                 </span>
               </div>
-              {pedido.medioPago ? (
+              {esMercadoPago(pedido) ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <PagoMercadoPagoBadge pedido={pedido} />
+                  {pedido.estadoPago !== "PAGADO" && pedido.linkPago ? (
+                    <Button type="button" variant="outline" size="sm" onClick={() => void copiarLinkPago(pedido.linkPago!)}>
+                      <Copy aria-hidden="true" />
+                      Copiar link de pago
+                    </Button>
+                  ) : null}
+                </div>
+              ) : pedido.medioPago ? (
                 <p className="mt-1 text-sm text-muted-foreground">
                   {ETIQUETA_MEDIO_PAGO[pedido.medioPago]}
                   {pedido.estadoPago === "PAGADO" && " · Pagado"}

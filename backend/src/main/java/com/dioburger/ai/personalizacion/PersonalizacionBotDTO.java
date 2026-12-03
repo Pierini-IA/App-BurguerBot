@@ -120,8 +120,10 @@ public class PersonalizacionBotDTO {
         Mensajes m = mensajes != null ? mensajes : new Mensajes();
         Negocio n = negocio != null ? negocio : new Negocio();
 
+        // Mercado Pago no entra en "todos": depende de la cuenta conectada del local y lo agrega
+        // (o lo saca) MercadoPagoService.conMediosDelLocal (ADR-021).
         List<MedioPago> medios = n.getMediosPago() == null || n.getMediosPago().isEmpty()
-                ? new ArrayList<>(EnumSet.allOf(MedioPago.class))
+                ? new ArrayList<>(EnumSet.complementOf(EnumSet.of(MedioPago.MERCADO_PAGO)))
                 // sin repetidos, en el orden del enum
                 : new ArrayList<>(EnumSet.copyOf(n.getMediosPago()));
 

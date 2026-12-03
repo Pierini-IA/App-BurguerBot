@@ -195,6 +195,32 @@ public class Pedido {
     @Column(precision = 10, scale = 2)
     private BigDecimal propina;
 
+    // ===== Mercado Pago (ADR-021): link de pago por el chat =====
+
+    /**
+     * external_reference de la preferencia: aleatoria y única (no es el id del pedido). Con ella
+     * el webhook encuentra el pedido. No se serializa.
+     */
+    @Column(name = "mp_referencia", length = 64)
+    @JsonIgnore
+    private String mpReferencia;
+
+    /** Id de la preferencia de Checkout Pro creada para este pedido. */
+    @Column(name = "mp_preference_id", length = 100)
+    private String mpPreferenceId;
+
+    /** Id del pago aprobado en Mercado Pago. Null = todavía no se pagó por Mercado Pago. */
+    @Column(name = "mp_payment_id", length = 50)
+    private String mpPaymentId;
+
+    /** Link de pago (init_point) que el bot le mandó al cliente. */
+    @Column(name = "link_pago", columnDefinition = "TEXT")
+    private String linkPago;
+
+    /** Cuándo Mercado Pago aprobó el pago. */
+    @Column(name = "pagado_en")
+    private LocalDateTime pagadoEn;
+
     /** Número de mesa para los tableros (cocina y mostrador); null si no es de salón. */
     @JsonProperty(value = "mesaNumero", access = JsonProperty.Access.READ_ONLY)
     public Integer getMesaNumero() {

@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Campo, ariaCampo } from "@/components/admin/gestion/piezas";
 import { CostoEnvioBasico } from "@/components/configuracion/costo-envio-basico";
+import { MercadoPagoConexion } from "@/components/configuracion/mercado-pago";
 import { configuracionApi } from "@/lib/api/configuracion";
 import { getErrorMessage } from "@/lib/api/axios";
 import { useLocal } from "@/lib/context/LocalContext";
@@ -198,6 +199,10 @@ export default function ConfiguracionPage() {
     return { whatsapp: url("whatsapp"), messenger: url("messenger"), instagram: url("instagram") };
   }, [telefonoLocal]);
   const webhookUrl = webhookUrls.whatsapp;
+  // Mercado Pago (ADR-021): la notification_url que llevan los links de pago del local.
+  const webhookMercadoPago = telefonoLocal
+    ? `${env.apiUrl.replace(/\/api\/?$/, "")}/api/webhooks/mercadopago/${telefonoLocal}`
+    : "";
 
   const copiar = async (valor: string) => {
     try {
@@ -224,7 +229,7 @@ export default function ConfiguracionPage() {
       eyebrow="Local"
       title="Configuración"
       icon={Settings}
-      description="Horarios, modalidades, reservas, el bot, la conexión con Meta y los emails."
+      description="Horarios, modalidades, reservas, el bot, la conexión con Meta, Mercado Pago y los emails."
     />
   );
 
@@ -618,6 +623,19 @@ export default function ConfiguracionPage() {
               onCopiar={copiar}
             />
           </div>
+        </Seccion>
+
+        <Seccion
+          titulo="Mercado Pago"
+          descripcion="Cobrá los pedidos del chat con un link de pago. La plata va directo a tu cuenta de Mercado Pago: Platto no la toca."
+        >
+          {!conBot ? (
+            <Aviso>
+              El link de pago lo manda el bot, disponible desde el plan Estándar. Podés conectar la cuenta igual: se usa
+              cuando actives el plan.
+            </Aviso>
+          ) : null}
+          <MercadoPagoConexion webhookUrl={webhookMercadoPago} onCopiar={copiar} />
         </Seccion>
 
         <Seccion titulo="Impresión y notificaciones" descripcion="Integración con impresora de comandas y reparto.">
