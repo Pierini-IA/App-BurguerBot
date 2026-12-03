@@ -60,7 +60,7 @@ function TooltipUso({ active, payload }: PropsTooltip) {
   const p = payload[0].payload as PuntoUso;
   return (
     <div className={`min-w-44 rounded-sm border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md ${VARS_SERIES}`}>
-      <p className="font-semibold capitalize">{p.etiquetaLarga}</p>
+      <p className="font-semibold first-letter:uppercase">{p.etiquetaLarga}</p>
       <dl className="mt-1.5 space-y-1">
         <div className="flex items-center justify-between gap-4">
           <dt className="inline-flex items-center gap-1.5 text-muted-foreground">

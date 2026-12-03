@@ -27,7 +27,7 @@ export function SelectorMes({ mes, onChange, disabled = false }: { mes: string; 
       <p
         aria-live="polite"
         data-testid="mes-elegido"
-        className="min-w-36 px-2 text-center text-sm font-semibold capitalize tabular-nums"
+        className="min-w-36 px-2 text-center text-sm font-semibold first-letter:uppercase tabular-nums"
       >
         <span className="hidden sm:inline">{etiquetaMes(mes)}</span>
         <span className="sm:hidden">{etiquetaMesCorta(mes)}</span>

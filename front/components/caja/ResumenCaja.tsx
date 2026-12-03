@@ -67,7 +67,9 @@ export function TilesCaja({ caja }: { caja: Caja }) {
               <dt className="min-w-0">
                 {etiquetaMedio(v.medioPago)}
                 <span className="ml-2 text-xs text-muted-foreground">
-                  {v.cantidad} {Number(v.cantidad) === 1 ? "pedido" : "pedidos"}
+                  {Number(v.cantidad) === 0
+                    ? "parte de cuentas divididas"
+                    : `${v.cantidad} ${Number(v.cantidad) === 1 ? "pedido" : "pedidos"}`}
                 </span>
               </dt>
               <dd className="font-medium tabular-nums">{pesos(v.total)}</dd>

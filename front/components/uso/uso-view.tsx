@@ -177,7 +177,7 @@ function Contenido({ datos }: { datos: UsoResumen }) {
             <tbody>
               {serie.map((p) => (
                 <tr key={p.fecha}>
-                  <th scope="row" className="capitalize">{p.etiquetaLarga}</th>
+                  <th scope="row" className="first-letter:uppercase">{p.etiquetaLarga}</th>
                   <td>{p.conversaciones}</td>
                   <td>{p.pedidosBot}</td>
                 </tr>
@@ -264,8 +264,8 @@ function Comparacion({
           <thead>
             <tr>
               <th scope="col">Métrica</th>
-              <th scope="col" className="capitalize">{mesLabel}</th>
-              <th scope="col" className="capitalize">{anteriorLabel}</th>
+              <th scope="col" className="first-letter:uppercase">{mesLabel}</th>
+              <th scope="col" className="first-letter:uppercase">{anteriorLabel}</th>
             </tr>
           </thead>
           <tbody>

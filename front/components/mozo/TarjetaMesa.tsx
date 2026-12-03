@@ -77,7 +77,8 @@ export function TarjetaMesa({ mesa: m, ahoraMs, cola, enMapa = false }: TarjetaM
                 )}
               >
                 <BellRing className={enMapa ? "size-3" : "size-3.5"} aria-hidden="true" />
-                {m.comandasListas} {m.comandasListas === 1 ? "lista" : "listas"}
+                {m.comandasListas}
+                <span className={enMapa ? "sr-only" : undefined}> {m.comandasListas === 1 ? "lista" : "listas"}</span>
                 <span className="sr-only"> para llevar</span>
               </span>
             ) : null}
@@ -92,7 +93,8 @@ export function TarjetaMesa({ mesa: m, ahoraMs, cola, enMapa = false }: TarjetaM
                 )}
               >
                 <CloudOff className={enMapa ? "size-3" : "size-3.5"} aria-hidden="true" />
-                {sinEnviar} sin enviar
+                {sinEnviar}
+                <span className={enMapa ? "sr-only" : undefined}> sin enviar</span>
                 {rechazadas > 0 ? <span className="sr-only">, {rechazadas} con error</span> : null}
               </span>
             ) : null}
@@ -103,7 +105,14 @@ export function TarjetaMesa({ mesa: m, ahoraMs, cola, enMapa = false }: TarjetaM
       <span className={cn("flex flex-col gap-0.5", enMapa && "w-full items-center")}>
         <span className={cn("flex items-center gap-1 font-semibold", enMapa ? "text-[11px] leading-tight" : "text-sm")}>
           {cuenta && !enMapa ? <Receipt className="size-4" aria-hidden="true" /> : null}
-          {abiertaLocal ? "Ocupada · sin enviar" : ETIQUETA_ESTADO_MESA[m.estado]}
+          {abiertaLocal ? (
+            <span>
+              <span className={enMapa ? "sr-only" : undefined}>Ocupada · </span>
+              sin enviar
+            </span>
+          ) : (
+            ETIQUETA_ESTADO_MESA[m.estado]
+          )}
           {libre && !abiertaLocal ? <span className="sr-only">, tocá para abrirla</span> : null}
         </span>
         {libre && !abiertaLocal ? (

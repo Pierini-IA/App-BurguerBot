@@ -74,7 +74,7 @@ export const TEXTO_DIFERENCIA: Record<TipoDiferencia, string> = {
 
 /** Medios con ventas, en el orden del servidor; si no hubo ventas, solo efectivo. */
 export function mediosConVentas(ventas: VentaPorMedio[]): VentaPorMedio[] {
-  const con = ventas.filter((v) => Number(v.cantidad) > 0);
+  const con = ventas.filter((v) => Number(v.cantidad) > 0 || Number(v.total) !== 0);
   if (con.length) return con;
   return ventas.filter((v) => v.medioPago === "EFECTIVO");
 }

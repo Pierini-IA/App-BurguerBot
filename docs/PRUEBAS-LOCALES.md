@@ -271,3 +271,65 @@ axe en claro y oscuro y la lógica pura de `lib/salon/comanda.ts`. Backend:
 Queda para después (ver ADR-019): dividir la cuenta, unir mesas, ingreso con PIN, mapa del
 salón, propina en reportes y modo sin conexión. No se corrió la suite completa
 del backend ni el proyecto `con-backend`.
+
+## Tanda 1–7: uso, Mercado Pago, caja, mozo v2, mapa y sin conexión (ADR-020 a ADR-024)
+
+Cinco ramas hechas en paralelo y unidas en `claude/integracion-pedidos`. Migraciones V24–V28
+aplicadas en la base local sin errores.
+
+**Automático**
+
+| Qué | Resultado |
+| --- | --- |
+| Backend, suite completa (1372 tests) | 1370 pasan. Los 2 que fallan son de `EmailsP1IntegrationTest` y fallan igual en el commit anterior a esta tanda (`b3b6161`): no los causó la unión. |
+| Front, `sin-backend` (323 tests) | 323 pasan. |
+| `tsc --noEmit` y `eslint` | Sin errores. |
+
+**A mano** (admin en Chrome, mozo en 375 px, contra el backend real con `admin_recoleta` y `mozo_recoleta`)
+
+| Flujo | Resultado |
+| --- | --- |
+| Caja: abrir con $10.000 | OK. Tiles de efectivo esperado, ventas, propinas y movimientos. |
+| Personal: definir PIN del mozo | OK. Queda "Con PIN", con "Cambiar PIN" y "Quitar PIN". |
+| Mesas → Mapa: ubicar 8 mesas con clic, mover una con la flecha, guardar | OK. Las no ubicadas quedan en "Sin ubicar". |
+| Mozo: alternar Lista / Mapa | OK. El mapa muestra las mesas ubicadas y debajo las que faltan. |
+| "Cambiar de mozo" en un celular sin vincular | OK. Explica que alguien tiene que entrar una vez con usuario y contraseña. |
+| Ingreso con PIN: uno incorrecto y después el bueno | OK. "PIN incorrecto. Probá de nuevo." y después entra al salón. |
+| Mesa 2: comanda #14 ($23.500) | OK. Con "Anular" mientras está pendiente. |
+| Unir la mesa 8 a la 2 | OK. La confirmación muestra el total ($38.500) y los 4 comensales; la 8 queda libre. |
+| Anular la comanda #13 | OK. El total baja a $23.500. |
+| Cobrar dividido en 2 partes iguales (efectivo + débito) con 10 % de propina | OK. $25.850; la mesa queda libre. |
+| Caja después del cobro dividido | Efectivo esperado $21.750 (10.000 + 11.750). Ver arreglo 2. |
+| Reportes → Propinas | OK. $2.350 de `mozo_recoleta` y la cuenta vieja como "Sin registrar". |
+| Uso del canal (diciembre) | OK. 1 conversación, 4 mensajes, 1 pedido del bot por $33.700, 10 % de pedidos por el bot. |
+| Configuración → Mercado Pago | La sección carga. Por API: conectar con un token inventado devuelve solo los últimos 4, el webhook responde 200 sin sesión y desconectar limpia todo. |
+| Sin conexión (backend apagado): ver mesas y menú guardados, mandar una comanda | OK. Aviso naranja con la hora de los datos; la comanda queda "sin enviar". |
+| Volver la conexión | OK. La comanda sale sola una vez ("Comanda guardada de la mesa 1 enviada a cocina"). |
+
+**Arreglos hechos al unir y probar**
+
+1. La caja contaba una cuenta dividida entera en el medio del pago más grande: ahora lee
+   `pagos_mesa` y pasa cada parte a su medio (test `cuentaDivididaSeReparteEntreMedios`).
+2. La lista "Ventas por medio de pago" ocultaba un medio que solo tenía partes de cuentas
+   divididas: ahora lo muestra como "parte de cuentas divididas".
+3. La caja suma Mercado Pago como sexto medio de pago.
+4. "Cambiar de mozo" terminaba en `/login` en vez del teclado de PIN: la sesión se cierra ahora
+   al llegar a `/login/pin`.
+5. La cuenta de la mesa deshabilita cobrar, pedir cuenta, entregar y mover cuando no hay conexión.
+6. Tablas con scroll de Uso y Propinas alcanzables con teclado (axe).
+7. Mes del selector de Uso: "Diciembre de 2026" (antes "Diciembre De 2026").
+8. En el mapa, la mesa con comanda sin enviar encimaba los textos: etiquetas compactas.
+   Corregido después de la prueba a mano; no se volvió a mirar en pantalla.
+
+**No probado**
+
+- Mercado Pago de punta a punta (crear el link y recibir el pago): necesita credenciales de una
+  cuenta de prueba y una URL pública para el webhook (`APP_PUBLIC_BASE_URL`).
+- El bloqueo del PIN al quinto intento y el rechazo del servidor a una comanda encolada: solo
+  por test automático.
+- Caja desde el mostrador, cierre con arqueo e historial; uso en superadmin: solo por test
+  automático.
+- Proyecto E2E `con-backend`.
+
+**Datos que quedaron en la base local:** caja de Recoleta abierta, mesa 1 de Recoleta ocupada
+(comanda #15), mapa con 8 mesas ubicadas y PIN definido para `mozo_recoleta`.
