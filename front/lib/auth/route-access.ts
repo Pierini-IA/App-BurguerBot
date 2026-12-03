@@ -20,12 +20,14 @@ export const LOGIN_PATH = "/login";
  * - SUPERADMIN entra al panel de admin porque el backend se lo permite (`/api/admin/**`).
  * - COCINA entra a mostrador porque ya lo hacía antes de existir el rol MOSTRADOR.
  * - MOSTRADOR no entra a cocina ni al panel admin (ADR-004).
+ * - MOZO solo entra al salón (`/mozo`, ADR-019); el ADMIN también, para tomar mesas o mirar.
  */
 export const ROUTE_ROLES = {
   "/superadmin": [Rol.SUPERADMIN],
   "/admin": [Rol.ADMIN, Rol.SUPERADMIN],
   "/cocina": [Rol.COCINA, Rol.ADMIN],
   "/mostrador": [Rol.MOSTRADOR, Rol.ADMIN, Rol.COCINA],
+  "/mozo": [Rol.MOZO, Rol.ADMIN],
 } as const satisfies Record<string, readonly Rol[]>;
 
 export type ProtectedPrefix = keyof typeof ROUTE_ROLES;
@@ -36,6 +38,7 @@ export const HOME_BY_ROLE: Readonly<Record<Rol, string>> = {
   [Rol.ADMIN]: "/admin/dashboard",
   [Rol.COCINA]: "/cocina",
   [Rol.MOSTRADOR]: "/mostrador",
+  [Rol.MOZO]: "/mozo",
 };
 
 const ROLES = new Set<string>(Object.values(Rol));

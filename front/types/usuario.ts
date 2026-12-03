@@ -6,6 +6,7 @@ export enum Rol {
   ADMIN = "ROLE_ADMIN",
   COCINA = "ROLE_COCINA",
   MOSTRADOR = "ROLE_MOSTRADOR",
+  MOZO = "ROLE_MOZO",
 }
 
 /**

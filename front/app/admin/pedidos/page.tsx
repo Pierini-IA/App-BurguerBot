@@ -49,7 +49,7 @@ import { nombreCanal, nombreEstado } from "@/lib/pedidos/flujo";
 import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
 import {
   cantidadItems,
-  ETIQUETA_MODALIDAD,
+  etiquetaModalidad,
   fechaISO,
   hace,
   horaCorta,
@@ -264,7 +264,7 @@ export default function PedidosPage() {
             ) : (
               <Store className="size-4" aria-hidden="true" />
             )}
-            {ETIQUETA_MODALIDAD[row.original.modalidad]}
+            {etiquetaModalidad(row.original)}
           </span>
         ),
       },
@@ -445,6 +445,7 @@ export default function PedidosPage() {
               { value: "TODAS", label: "Todas" },
               { value: Modalidad.RETIRAR, label: "Retirar" },
               { value: Modalidad.DELIVERY, label: "Delivery" },
+              { value: Modalidad.SALON, label: "Salón" },
             ]}
           />
           <div className="relative">

@@ -3,7 +3,7 @@
 import { Modalidad, type Pedido } from "@/types/api";
 import { nombreCanal, nombreEstado } from "@/lib/pedidos/flujo";
 import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
-import { precioAR, horaCorta, ETIQUETA_MODALIDAD, textoHoraProgramada } from "@/lib/pedidos/formato";
+import { precioAR, horaCorta, etiquetaModalidad, textoHoraProgramada } from "@/lib/pedidos/formato";
 import { extrasDeItem, subtotalItem } from "@/lib/cocina/items";
 import { telefonoVisible } from "@/lib/pedidos/nuevo-pedido";
 
@@ -48,7 +48,7 @@ export function TicketComanda({ pedido, nombreLocal, reimpresion }: TicketComand
         </div>
       )}
       <div className="flex justify-between">
-        <span>{ETIQUETA_MODALIDAD[pedido.modalidad]}</span>
+        <span>{etiquetaModalidad(pedido)}</span>
         {canal && <span>{canal}</span>}
       </div>
       <div>Estado: {nombreEstado(flujo, pedido.estado)}</div>

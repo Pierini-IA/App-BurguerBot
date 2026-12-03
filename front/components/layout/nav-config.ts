@@ -120,6 +120,13 @@ const adminSections: AdminNavSection[] = [
         description: "Las mesas del local y su capacidad.",
       },
       {
+        name: "Mozo",
+        href: "/mozo",
+        icon: ConciergeBell,
+        external: true,
+        description: "La pantalla del mozo: abrir mesas, cargar comandas y cobrar.",
+      },
+      {
         name: "Reservas",
         href: "/admin/reservas",
         icon: CalendarDays,

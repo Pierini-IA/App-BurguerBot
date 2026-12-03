@@ -65,6 +65,7 @@ const ROL_CLASES: Record<Rol, string> = {
   [Rol.ADMIN]: "border-transparent bg-primary text-primary-foreground",
   [Rol.COCINA]: "border-border bg-muted text-foreground",
   [Rol.MOSTRADOR]: "border-border bg-card text-foreground",
+  [Rol.MOZO]: "border-border bg-card text-foreground",
 };
 
 export function RolBadge({ rol }: { rol: Rol }) {

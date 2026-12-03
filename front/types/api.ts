@@ -16,6 +16,7 @@ export enum Rol {
   ADMIN = "ROLE_ADMIN",
   COCINA = "ROLE_COCINA",
   MOSTRADOR = "ROLE_MOSTRADOR",
+  MOZO = "ROLE_MOZO",
 }
 
 export enum EstadoPedido {
@@ -31,6 +32,8 @@ export enum EstadoPedido {
 export enum Modalidad {
   DELIVERY = "DELIVERY",
   RETIRAR = "RETIRAR",
+  /** Pedido tomado en una mesa del salón (ADR-019): no lo ofrece el bot ni el alta de mostrador. */
+  SALON = "SALON",
 }
 
 export enum MedioPago {
@@ -284,6 +287,8 @@ export interface Pedido {
   id: number;
   cliente?: Cliente;
   modalidad: Modalidad;
+  /** Número de mesa cuando es una comanda del salón; `null`/ausente en el resto. */
+  mesaNumero?: number | null;
   estado: EstadoPedido;
   items: PedidoItem[];
   /** Total cobrado: ítems (con promo y extras) + `costoEnvio`. */

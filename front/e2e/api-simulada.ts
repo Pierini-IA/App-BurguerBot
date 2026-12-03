@@ -15,7 +15,7 @@ import { fakeJwt } from "./jwt";
 export const API_ORIGIN = process.env.E2E_API_ORIGIN ?? "http://localhost:8080";
 export const TEL_DEMO = "+5491198765432";
 
-export type RolSimulado = "ROLE_SUPERADMIN" | "ROLE_ADMIN" | "ROLE_COCINA" | "ROLE_MOSTRADOR";
+export type RolSimulado = "ROLE_SUPERADMIN" | "ROLE_ADMIN" | "ROLE_COCINA" | "ROLE_MOSTRADOR" | "ROLE_MOZO";
 export type PlanSimulado = "BASICO" | "ESTANDAR" | "PREMIUM";
 
 const FEATURES: Record<PlanSimulado, string[]> = {
@@ -29,6 +29,7 @@ const USUARIO_POR_ROL: Record<RolSimulado, string> = {
   ROLE_ADMIN: "admin_recoleta",
   ROLE_COCINA: "cocina_recoleta",
   ROLE_MOSTRADOR: "mostrador_recoleta",
+  ROLE_MOZO: "mozo_recoleta",
 };
 
 /** Inyecta una sesión del rol pedido antes de navegar (la firma del JWT es falsa: el proxy no la verifica). */

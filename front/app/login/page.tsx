@@ -35,6 +35,7 @@ const inputClass =
  * - ADMIN → /admin/dashboard
  * - COCINA → /cocina
  * - MOSTRADOR → /mostrador
+ * - MOZO → /mozo
  * (la tabla vive en `lib/auth/route-access.ts`)
  */
 export default function LoginPage() {

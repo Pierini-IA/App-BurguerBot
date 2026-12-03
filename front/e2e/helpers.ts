@@ -16,6 +16,8 @@ export const CUENTAS = {
   mostradorCentro: { username: "mostrador_centro", password: "Mostrador123!", tel: "+5491112345678" },
   mostradorPalermo: { username: "mostrador_palermo", password: "Mostrador123!", tel: "+5491187654321" },
   mostradorRecoleta: { username: "mostrador_recoleta", password: "Mostrador123!", tel: "+5491198765432" },
+  // Usuarios MOZO del seed (uno por local; ADR-019)
+  mozoRecoleta: { username: "mozo_recoleta", password: "Mozo123!", tel: "+5491198765432" },
 };
 
 export const uniq = () => Math.random().toString(36).slice(2, 7);

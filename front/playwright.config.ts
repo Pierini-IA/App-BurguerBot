@@ -34,6 +34,7 @@ const SIN_BACKEND = [
   /[\\/]proxy\.spec\.ts$/,
   /[\\/]admin-estados\.spec\.ts$/,
   /[\\/]admin-config-envio\.spec\.ts$/,
+  /[\\/]mozo\.spec\.ts$/,
 ];
 
 export default defineConfig({

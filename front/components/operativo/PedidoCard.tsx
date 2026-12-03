@@ -7,7 +7,7 @@ import type { Rol } from "@/types/usuario";
 import { accionesDisponibles, puedeImprimir, type AccionPedido, type TonoAccion } from "@/lib/cocina/acciones";
 import { extrasDeItem } from "@/lib/cocina/items";
 import { ETIQUETA_NIVEL, minutosDesde, nivelPorEdad, tiempoTranscurrido, type NivelDemora } from "@/lib/cocina/tiempo";
-import { ETIQUETA_MODALIDAD, cantidadItems, precioAR, textoHoraProgramada } from "@/lib/pedidos/formato";
+import { cantidadItems, etiquetaModalidad, precioAR, textoHoraProgramada } from "@/lib/pedidos/formato";
 import { NotaItem } from "@/components/pedidos/nota-item";
 import { nombreCanal } from "@/lib/pedidos/flujo";
 import { cn } from "@/lib/utils";
@@ -109,7 +109,7 @@ export function PedidoCard({
         )}
         <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 font-semibold">
           {esDelivery ? <Bike className="size-4" aria-hidden="true" /> : <Store className="size-4" aria-hidden="true" />}
-          {ETIQUETA_MODALIDAD[pedido.modalidad]}
+          {etiquetaModalidad(pedido)}
         </span>
         {canal && (
           <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-100 px-2 py-1 font-semibold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
@@ -117,7 +117,10 @@ export function PedidoCard({
             {canal}
           </span>
         )}
-        {pedido.cliente?.nombre && <span className="font-medium">{pedido.cliente.nombre}</span>}
+        {/* Una comanda del salón se identifica por la mesa: el cliente es el genérico del local. */}
+        {pedido.cliente?.nombre && pedido.modalidad !== Modalidad.SALON && (
+          <span className="font-medium">{pedido.cliente.nombre}</span>
+        )}
       </div>
 
       {esDelivery && pedido.direccionEnvio && (

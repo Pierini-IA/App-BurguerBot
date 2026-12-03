@@ -236,3 +236,38 @@ de globo de chat.
 | Accesibilidad (axe) | ✅ Dos reglas fallaban y se corrigieron: el `aria-label` del logo no coincidía con su texto, y la hoja de contenido no recibía foco de teclado |
 | Suite `sin-backend` | ✅ 210/210 |
 
+
+## Salón: pantalla de mozo (ADR-019)
+
+Rol nuevo `ROLE_MOZO` y pantalla `/mozo`, pensada para el celular. Cada envío a cocina es una
+comanda (un pedido con modalidad `SALON` atado a la mesa); la cuenta de la mesa es la suma de
+sus comandas abiertas. Probado con el stack local (backend reconstruido, migración V23 aplicada)
+y el usuario `mozo_recoleta`, creado por la API de superadmin porque la base ya tenía datos.
+
+| Qué | Resultado |
+|---|---|
+| Login como `mozo_recoleta` (navegador integrado, 375 px) | ✅ Aterriza en `/mozo`: 13 mesas libres, "en vivo". `GET /api/admin/mesas` con su token → 403 |
+| Abrir la mesa 5 | ✅ Pide "¿Cuántos son?" (3), menú con precios y la promo de Bacon Premium. 2 Bacon + 1 Papas → "Revisar comanda · $ 34.500" |
+| Revisar y enviar | ✅ Extra "Huevo de Campo" y nota "sin cebolla" → comanda #12, total $ 36.900 (2 × ($15.000 promo + $1.200) + $4.500), mesa "Ocupada" |
+| Cocina (Chrome, `cocina_recoleta`) | ✅ La #12 entra en "Nuevos" sin recargar, con "Mesa 5", el extra y la nota. Empezar → Marcar listo |
+| Aviso al mozo | ✅ Sin recargar: la comanda pasa a "Listo" con borde dorado, aviso "Mesa 5: hay una comanda lista para llevar" y botón "Ya la llevé a la mesa" → "Entregado" |
+| Pedir la cuenta | ✅ La mesa pasa a "Pidió la cuenta" y "Cobrar" queda como acción principal |
+| Cobrar | ✅ Transferencia + 10 % de propina: "A cobrar $ 40.590 (con $ 3.690 de propina)" → "Mesa 5 cobrada · $ 40.590", la mesa vuelve a "Libre" |
+| Cambiar de mesa | ✅ Mesa 3 con la comanda #13 ($ 15.000) → "Cambiar de mesa" → mesa 8: la cuenta aparece en la 8 y la 3 queda libre. La mesa 8 quedó ocupada en la base local como dato de demo |
+| Admin | ✅ Subtab "Mozo ↗" en Salón; desde `/mozo` el admin tiene el botón para volver al panel |
+
+Ajustes que salieron de la prueba a mano:
+
+- Los avisos tapaban la barra de acciones de la mesa: en `/mozo` ahora salen arriba.
+- Bacon Premium tiene 11 extras y empujaban la nota fuera de la pantalla: en la revisión los
+  extras van plegados ("Extras · tocá para agregar") y la nota queda primero.
+- En cocina y mostrador la comanda mostraba "Cliente de mostrador" (el cliente genérico): una
+  comanda del salón ahora se identifica solo por "Mesa N".
+
+Automático: `front/e2e/mozo.spec.ts` (API simulada, 390 px): flujo completo, cambio de mesa,
+axe en claro y oscuro y la lógica pura de `lib/salon/comanda.ts`. Backend:
+`SalonServiceIntegrationTest` (15) y `SalonSeguridadTest` (6).
+
+Queda para después (ver ADR-019): dividir la cuenta, unir mesas, ingreso con PIN, mapa del
+salón, propina en reportes y modo sin conexión. No se corrió la suite completa
+del backend ni el proyecto `con-backend`.

@@ -14,7 +14,7 @@ import { fakeJwt } from "./jwt";
  * No usan navegador ni backend: corren con `npx playwright test route-access`.
  */
 
-const TODOS = [Rol.SUPERADMIN, Rol.ADMIN, Rol.COCINA, Rol.MOSTRADOR];
+const TODOS = [Rol.SUPERADMIN, Rol.ADMIN, Rol.COCINA, Rol.MOSTRADOR, Rol.MOZO];
 
 const MATRIZ: Array<[string, Rol[]]> = [
   ["/superadmin", [Rol.SUPERADMIN]],
@@ -24,6 +24,7 @@ const MATRIZ: Array<[string, Rol[]]> = [
   ["/admin/estados", [Rol.ADMIN, Rol.SUPERADMIN]],
   ["/cocina", [Rol.COCINA, Rol.ADMIN]],
   ["/mostrador", [Rol.MOSTRADOR, Rol.ADMIN, Rol.COCINA]],
+  ["/mozo", [Rol.MOZO, Rol.ADMIN]],
 ];
 
 test.describe("matriz de rutas por rol", () => {

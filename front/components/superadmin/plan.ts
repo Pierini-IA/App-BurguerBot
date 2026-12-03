@@ -16,9 +16,10 @@ export const ROLES: Record<Rol, { nombre: string; descripcion: string }> = {
   [Rol.ADMIN]: { nombre: "Admin", descripcion: "Gestiona un local: menú, pedidos y reportes." },
   [Rol.COCINA]: { nombre: "Cocina", descripcion: "Ve y avanza la cola de cocina de su local." },
   [Rol.MOSTRADOR]: { nombre: "Mostrador", descripcion: "Toma y entrega pedidos en el mostrador." },
+  [Rol.MOZO]: { nombre: "Mozo", descripcion: "Atiende las mesas del salón desde el celular." },
 };
 
-export const ROLES_ORDEN = [Rol.SUPERADMIN, Rol.ADMIN, Rol.COCINA, Rol.MOSTRADOR] as const;
+export const ROLES_ORDEN = [Rol.SUPERADMIN, Rol.ADMIN, Rol.COCINA, Rol.MOSTRADOR, Rol.MOZO] as const;
 
 /** Días antes del vencimiento en los que el plan se marca como "vence pronto". */
 export const DIAS_AVISO_VENCIMIENTO = 7;

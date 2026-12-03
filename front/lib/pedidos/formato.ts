@@ -46,7 +46,14 @@ export function tiempoRelativo(iso: string, ahoraMs: number = Date.now()): strin
 export const ETIQUETA_MODALIDAD: Record<Modalidad, string> = {
   [Modalidad.RETIRAR]: "Para retirar",
   [Modalidad.DELIVERY]: "Delivery",
+  [Modalidad.SALON]: "Salón",
 };
+
+/** Modalidad para mostrar: una comanda del salón se lee por su mesa. */
+export function etiquetaModalidad(pedido: Pick<Pedido, "modalidad" | "mesaNumero">): string {
+  if (pedido.modalidad === Modalidad.SALON && pedido.mesaNumero != null) return `Mesa ${pedido.mesaNumero}`;
+  return ETIQUETA_MODALIDAD[pedido.modalidad] ?? String(pedido.modalidad);
+}
 
 export const ETIQUETA_ESTADO: Record<EstadoPedido, string> = {
   [EstadoPedido.PENDIENTE]: "Pendiente",

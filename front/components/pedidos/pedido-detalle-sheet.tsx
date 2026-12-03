@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { EstadoPedidoBadge } from "@/components/pedidos/estado-pedido-badge";
 import { EstadoPedido, MedioPago, Modalidad, type Pedido, type PedidoItem } from "@/types/api";
 import type { FlujoEstados } from "@/types/estados";
-import { ETIQUETA_MODALIDAD, horaCorta, precioAR, textoHoraProgramada, tiempoRelativo } from "@/lib/pedidos/formato";
+import { etiquetaModalidad, horaCorta, precioAR, textoHoraProgramada, tiempoRelativo } from "@/lib/pedidos/formato";
 import { NotaItem } from "@/components/pedidos/nota-item";
 import { transicionesAdmin, type TransicionAdmin } from "@/lib/pedidos/transiciones";
 import { estaSalteada, faseDe, nombreCanal, nombreEstado } from "@/lib/pedidos/flujo";
@@ -46,6 +46,12 @@ const CAMINO: Record<Modalidad, EstadoPedido[]> = {
     EstadoPedido.EN_PREPARACION,
     EstadoPedido.LISTO,
     EstadoPedido.EN_CAMINO,
+    EstadoPedido.ENTREGADO,
+  ],
+  [Modalidad.SALON]: [
+    EstadoPedido.PENDIENTE,
+    EstadoPedido.EN_PREPARACION,
+    EstadoPedido.LISTO,
     EstadoPedido.ENTREGADO,
   ],
 };
@@ -156,7 +162,7 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
                 ) : (
                   <Store className="size-4" aria-hidden="true" />
                 )}
-                {ETIQUETA_MODALIDAD[pedido.modalidad]}
+                {etiquetaModalidad(pedido)}
               </p>
               {pedido.modalidad === Modalidad.DELIVERY && pedido.direccionEnvio ? (
                 <p className="mt-0.5 text-muted-foreground">{pedido.direccionEnvio}</p>
