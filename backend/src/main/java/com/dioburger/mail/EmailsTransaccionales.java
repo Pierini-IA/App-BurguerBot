@@ -323,6 +323,7 @@ public class EmailsTransaccionales {
             case ROLE_ADMIN -> "Administrador";
             case ROLE_COCINA -> "Cocina";
             case ROLE_MOSTRADOR -> "Mostrador";
+            case ROLE_MOZO -> "Mozo";
         };
     }
 }

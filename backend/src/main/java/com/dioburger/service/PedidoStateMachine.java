@@ -39,12 +39,12 @@ import static com.dioburger.service.PedidoStateMachine.Actor.*;
 public class PedidoStateMachine {
 
     /**
-     * Quién ejecuta la transición. Los cuatro primeros salen del {@link Rol} del usuario del
+     * Quién ejecuta la transición. Los cinco primeros salen del {@link Rol} del usuario del
      * panel; {@code BOT} es el agente de WhatsApp / la API del bot (sin usuario).
      * El orden va de más a menos privilegio.
      */
     public enum Actor {
-        SUPERADMIN, ADMIN, COCINA, MOSTRADOR, BOT;
+        SUPERADMIN, ADMIN, COCINA, MOSTRADOR, MOZO, BOT;
 
         public static Actor desde(Rol rol) {
             return switch (rol) {
@@ -52,6 +52,9 @@ public class PedidoStateMachine {
                 case ROLE_ADMIN -> ADMIN;
                 case ROLE_COCINA -> COCINA;
                 case ROLE_MOSTRADOR -> MOSTRADOR;
+                // El mozo no mueve pedidos por el tablero: entrega y cobra sus comandas por
+                // /api/salon (ADR-019), así que no figura en ninguna transición.
+                case ROLE_MOZO -> MOZO;
             };
         }
 

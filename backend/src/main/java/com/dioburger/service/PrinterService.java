@@ -91,6 +91,8 @@ public class PrinterService {
         ticket.put("pedidoId", pedido.getId());
         ticket.put("estado", pedido.getEstado().name());
         ticket.put("modalidad", pedido.getModalidad().name());
+        // Comanda del salón: número de mesa (ADR-019); null en delivery y retiro
+        ticket.put("mesaNumero", pedido.getMesaNumero());
         ticket.put("total", pedido.getTotal());
         // Línea "Envío" del ticket (ADR-015); 0 en RETIRAR o sin costo configurado
         ticket.put("costoEnvio", pedido.getCostoEnvio() != null ? pedido.getCostoEnvio() : java.math.BigDecimal.ZERO);

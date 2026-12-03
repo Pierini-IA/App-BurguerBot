@@ -1,7 +1,9 @@
 package com.dioburger.model.entity;
 
 import com.dioburger.model.enums.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -51,7 +53,7 @@ public class Pedido {
     private Cliente cliente;
 
     /**
-     * Modalidad del pedido (DELIVERY o RETIRAR).
+     * Modalidad del pedido (DELIVERY, RETIRAR o SALON).
      */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -176,4 +178,26 @@ public class Pedido {
     @OneToMany(mappedBy = "pedido", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<PedidoItem> items = new ArrayList<>();
+
+    // ===== Salón (ADR-019): un pedido SALON es una comanda de una mesa =====
+
+    /** Mesa de la comanda. Null = no es un pedido de salón. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "mesa_id")
+    @JsonIgnore
+    private Mesa mesa;
+
+    /** Cuándo se cobró la cuenta de la mesa. Null = comanda abierta (suma a la cuenta). */
+    @Column(name = "cuenta_cerrada_en")
+    private LocalDateTime cuentaCerradaEn;
+
+    /** Propina de la cuenta; se guarda en la comanda más reciente. No forma parte del total. */
+    @Column(precision = 10, scale = 2)
+    private BigDecimal propina;
+
+    /** Número de mesa para los tableros (cocina y mostrador); null si no es de salón. */
+    @JsonProperty(value = "mesaNumero", access = JsonProperty.Access.READ_ONLY)
+    public Integer getMesaNumero() {
+        return mesa != null ? mesa.getNumero() : null;
+    }
 }

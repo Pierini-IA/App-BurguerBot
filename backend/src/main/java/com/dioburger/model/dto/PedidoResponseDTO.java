@@ -57,9 +57,14 @@ public class PedidoResponseDTO {
     private LocalDateTime horaProgramada;
 
     /**
-     * Modalidad del pedido (DELIVERY o RETIRAR).
+     * Modalidad del pedido (DELIVERY, RETIRAR o SALON).
      */
     private String modalidad;
+
+    /**
+     * Número de mesa si el pedido es una comanda del salón (ADR-019); null en el resto.
+     */
+    private Integer mesaNumero;
 
     /**
      * Medio de pago seleccionado.

@@ -55,6 +55,17 @@ public interface MesaRepository extends JpaRepository<Mesa, Long> {
      * @return Optional con la mesa si existe
      */
     Optional<Mesa> findByNumeroAndLocal(Integer numero, Local local);
+
+    /** Mesas habilitadas del local ordenadas por número (pantalla del salón, ADR-019). */
+    List<Mesa> findByLocalAndDisponibleTrueOrderByNumeroAsc(Local local);
+
+    /**
+     * Mesa con lock de escritura ({@code SELECT ... FOR UPDATE}). Serializa las operaciones del
+     * salón sobre una misma mesa: dos mozos no pueden abrirla, cobrarla o moverla a la vez.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM Mesa m WHERE m.id = :id")
+    Optional<Mesa> findByIdForUpdate(@Param("id") Long id);
     
     /**
      * Mesas habilitadas ({@code disponible = true}) del local, tomando un lock de escritura

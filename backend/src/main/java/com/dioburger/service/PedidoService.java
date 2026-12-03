@@ -112,6 +112,25 @@ public class PedidoService {
      */
     @Transactional
     public Pedido crearPedido(PedidoDTO dto, String telefonoLocal, OrigenPedido origen, ChannelName canal) {
+        return crearPedido(dto, telefonoLocal, origen, canal, null);
+    }
+
+    /**
+     * Crea un pedido atado a una mesa del salón (una comanda, ADR-019). Con {@code mesa} la
+     * modalidad tiene que ser SALON, y SALON solo se acepta con mesa: así ni el bot ni el alta
+     * manual del panel pueden crear un pedido de salón suelto. Una comanda no tiene hora
+     * programada ni cupo por franja; stock, promos y extras son los de cualquier pedido.
+     * {@code mesa == null} = pedido común.
+     */
+    @Transactional
+    public Pedido crearPedido(PedidoDTO dto, String telefonoLocal, OrigenPedido origen, ChannelName canal, Mesa mesa) {
+        boolean esSalon = dto.getModalidad() != null && Modalidad.SALON.name().equalsIgnoreCase(dto.getModalidad().trim());
+        if (esSalon != (mesa != null)) {
+            throw new IllegalArgumentException(esSalon
+                    ? "Los pedidos de salón se cargan desde una mesa"
+                    : "Un pedido cargado desde una mesa tiene que ser de modalidad SALON");
+        }
+
         log.info("Creando pedido con requestId: {} para local: {} (origen: {})",
                 dto.getRequestId(), telefonoLocal, origen);
 
@@ -136,7 +155,8 @@ public class PedidoService {
 
         // 5. Hora programada: si el cliente lo pidió "para las 21:30" (solo hoy, ADR-017)
         LocalDateTime horaProgramada = null;
-        if (dto.getHoraPedido() != null && !dto.getHoraPedido().isBlank()) {
+        // Las comandas del salón salen ya: sin hora programada ni cupo por franja (ADR-019).
+        if (mesa == null && dto.getHoraPedido() != null && !dto.getHoraPedido().isBlank()) {
             horaProgramada = validarHorario(dto.getHoraPedido(), local);
         }
 
@@ -179,6 +199,7 @@ public class PedidoService {
                 .horaPedido(LocalDateTime.now())
                 .horaProgramada(horaProgramada)
                 .requestId(dto.getRequestId())
+                .mesa(mesa)
                 .build();
 
         // Asociar items al pedido
@@ -279,11 +300,47 @@ public class PedidoService {
         }
         pedido.setEstado(nuevoEstado);
         Pedido actualizado = pedidoRepository.save(pedido);
+        if (nuevoEstado == EstadoPedido.CANCELADO) {
+            liberarMesaSiQuedoSinComandas(actualizado);
+        }
 
         log.info("✅ Pedido {} actualizado por {}: {} → {}", pedidoId, actor, estadoAnterior, nuevoEstado);
 
         notificarCambioDeEstado(actualizado, estadoAnterior);
         return actualizado;
+    }
+
+    /**
+     * Da por entregada una comanda del salón (ADR-019). Lo usa el salón en dos momentos: cuando
+     * el mozo lleva la comanda a la mesa y cuando se cobra la cuenta.
+     *
+     * <p>No pasa por {@link PedidoStateMachine} a propósito: cerrar la cuenta termina la comanda
+     * esté donde esté (PENDIENTE, EN_PREPARACION o LISTO) y la tabla de transiciones no tiene
+     * ese salto ni al mozo como actor; quién puede hacerlo y desde qué estado lo valida
+     * {@code SalonService}. Los efectos de un ENTREGADO normal sí se disparan (WebSocket a los
+     * tableros y {@link PedidoEstadoCambiadoEvent}); al cliente no se le avisa nada porque una
+     * comanda no tiene canal de conversación.
+     *
+     * @return {@code true} si cambió de estado; {@code false} si ya estaba ENTREGADO
+     */
+    @Transactional
+    public boolean entregarComandaDeSalon(Pedido pedido) {
+        if (pedido.getMesa() == null || pedido.getModalidad() != Modalidad.SALON) {
+            throw new IllegalArgumentException("El pedido " + pedido.getId() + " no es una comanda de salón");
+        }
+        EstadoPedido estadoAnterior = pedido.getEstado();
+        if (estadoAnterior == EstadoPedido.CANCELADO) {
+            throw new EstadoPedidoInvalidoException("La comanda " + pedido.getId() + " está cancelada");
+        }
+        if (estadoAnterior == EstadoPedido.ENTREGADO) {
+            return false;
+        }
+        pedido.setEstado(EstadoPedido.ENTREGADO);
+        Pedido actualizado = pedidoRepository.save(pedido);
+        log.info("✅ Comanda {} de la mesa {} entregada: {} → ENTREGADO",
+                actualizado.getId(), actualizado.getMesa().getNumero(), estadoAnterior);
+        notificarCambioDeEstado(actualizado, estadoAnterior);
+        return true;
     }
 
     /**
@@ -302,12 +359,42 @@ public class PedidoService {
             log.warn("⚠️ Error al emitir actualización WebSocket: {}", e.getMessage());
         }
 
+        // Comanda del salón: la pantalla del mozo se refresca (por ejemplo, ve que está lista).
+        avisarAlSalon(pedido);
+
         try {
             if (eventos != null) {
                 eventos.publishEvent(new PedidoEstadoCambiadoEvent(pedido.getId(), estadoAnterior, pedido.getEstado()));
             }
         } catch (Exception e) {
             log.warn("⚠️ Error al programar el aviso al cliente del pedido {}: {}", pedido.getId(), e.getMessage());
+        }
+    }
+
+    /**
+     * Si se canceló la última comanda abierta de una mesa, la mesa vuelve a estar LIBRE
+     * (ADR-019). Sin esto quedaría ocupada sin nada para cobrar: cobrar exige al menos una
+     * comanda abierta.
+     */
+    private void liberarMesaSiQuedoSinComandas(Pedido pedido) {
+        Mesa mesa = pedido.getMesa();
+        if (mesa == null || pedido.getCuentaCerradaEn() != null || !mesa.estaAbierta()) {
+            return;
+        }
+        if (pedidoRepository.findComandasAbiertas(mesa).isEmpty()) {
+            mesa.liberar();
+            log.info("🍽️ Mesa {} liberada: se canceló su última comanda", mesa.getNumero());
+        }
+    }
+
+    /** Si el pedido es una comanda de salón, avisa a la pantalla del salón que la mesa cambió. */
+    private void avisarAlSalon(Pedido pedido) {
+        try {
+            if (pedido.getMesa() != null) {
+                webSocketService.notificarSalon(pedido.getLocal().getTelefono(), pedido.getMesa().getId());
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ Error al avisar al salón el cambio del pedido {}: {}", pedido.getId(), e.getMessage());
         }
     }
 
@@ -454,8 +541,8 @@ public class PedidoService {
 
     /**
      * Costo de envío que se suma al pedido (ADR-015): para DELIVERY, el {@code costoEnvio} de la
-     * personalización del bot del local (ADR-010); {@code null} o 0 = sin costo. RETIRAR no paga
-     * envío.
+     * personalización del bot del local (ADR-010); {@code null} o 0 = sin costo. RETIRAR y SALON
+     * no pagan envío.
      */
     private BigDecimal calcularCostoEnvio(Modalidad modalidad, Local local) {
         if (modalidad != Modalidad.DELIVERY) {
@@ -599,6 +686,7 @@ public class PedidoService {
 
         // 7. Notificar via WebSocket
         webSocketService.notificarPedidoModificado(pedidoGuardado);
+        avisarAlSalon(pedidoGuardado);
 
         log.info("✅ Pedido {} modificado exitosamente. Nuevo total: ${}",
                 pedidoId, nuevoTotal);
@@ -685,9 +773,11 @@ public class PedidoService {
         // Por ahora solo se registra en los logs
 
         Pedido pedidoGuardado = pedidoRepository.save(pedido);
+        liberarMesaSiQuedoSinComandas(pedidoGuardado);
 
         // 6. Notificar via WebSocket
         webSocketService.notificarPedidoCancelado(pedidoGuardado);
+        avisarAlSalon(pedidoGuardado);
 
         log.info("✅ Pedido {} cancelado exitosamente. Motivo: {}",
                 pedidoId, dto.getMotivo() != null ? dto.getMotivo() : "No especificado");

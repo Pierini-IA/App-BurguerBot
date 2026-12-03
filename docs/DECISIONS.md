@@ -947,3 +947,57 @@ es una decisión del local, no un descuido.
 
 **Alternativa descartada.** Hacer obligatoria la categoría: obliga a migrar datos y a cambiar el
 alta en el panel y por API, y un local chico (un café con cinco productos) no la necesita.
+
+## ADR-019 — Salón: mesas, comandas y rol mozo
+
+**Contexto.** Platto solo tomaba pedidos para delivery o para retirar. Un restaurante o un café
+con mesas no podía cargar lo que se consume en el salón: `Mesa` existía solo para las reservas,
+no había rol de mozo y el pedido no sabía de qué mesa era.
+
+**Decisión.**
+- **Comandas como pedidos.** Cada vez que el mozo manda ítems a cocina se crea un `Pedido` nuevo
+  de modalidad **`SALON`** atado a la mesa (`pedidos.mesa_id`): una *comanda*. La **cuenta** de
+  la mesa es la suma de sus comandas abiertas: las de esa mesa con `cuenta_cerrada_en` en null y
+  que no están canceladas. Una comanda ya entregada sigue en la cuenta hasta que se cobra.
+- **Sesión en la mesa.** `mesas` suma `abierta_en`, `comensales`, `cuenta_pedida_en` y `mozo`
+  (username del que la abrió). Todo en null = **LIBRE**; con `cuenta_pedida_en` =
+  **CUENTA_PEDIDA**; si no, **OCUPADA**. No hay tabla de sesiones: el historial son los pedidos.
+- **`SALON`** sigue el flujo de RETIRAR (sin EN_CAMINO), no paga envío, no tiene hora programada
+  ni cupo por franja, y solo se crea desde una mesa: `PedidoService.crearPedido(..., mesa)`
+  rechaza un `SALON` sin mesa, así que ni el bot ni el alta manual lo pueden generar. El menú
+  público sigue ofreciendo solo DELIVERY/RETIRAR. Stock, promos y extras son los de cualquier
+  pedido. Cliente: el anónimo del mostrador (`mostrador`). Origen `LOCAL`, sin canal, así que
+  nunca se le manda un aviso al cliente. Medio de pago `EFECTIVO` provisorio hasta el cobro.
+- **Rol `ROLE_MOZO`.** Entra a `/api/salon/**` (junto con ADMIN y SUPERADMIN), al menú público
+  y a `/api/local/mi-local`. No entra a `/api/admin/**` ni a `/api/cocina/**`. En la máquina de
+  estados existe como actor `MOZO` pero no figura en ninguna transición.
+- **API `/api/salon`** (`SalonController` + `SalonService`, local por `TenantGuard`, mesa de otro
+  local → 404, estado de mesa que no admite la operación → 409 `MesaOcupadaException`):
+  `GET /mesas`, `GET /mesas/{id}`, `POST /mesas/{id}/comandas` (abre la mesa si está libre),
+  `POST /mesas/{id}/comandas/{pedidoId}/entregar` (LISTO → ENTREGADO), `POST .../pedir-cuenta`,
+  `POST .../cobrar` y `POST .../mover`. Las escrituras toman un lock sobre la mesa.
+- **Cobrar** marca cada comanda abierta como `PAGADO` con el medio de pago real, le pone
+  `cuenta_cerrada_en`, la pasa a ENTREGADO y libera la mesa. La propina va en `pedidos.propina`
+  de la comanda más reciente y no se suma al total. Cerrar la cuenta termina la comanda esté en
+  el estado que esté, por eso ese paso (y el "entregar" del mozo) no pasa por
+  `PedidoStateMachine`: lo hace `PedidoService.entregarComandaDeSalon`, que sí dispara el
+  WebSocket de los tableros y `PedidoEstadoCambiadoEvent`.
+- **Tiempo real.** Topic nuevo `/topic/pedidos/{telefonoLocal}/salon` con `{"mesaId": n}`
+  después de cada operación del salón y cuando una comanda cambia de estado (el mozo ve "lista").
+- **Tableros.** El pedido expone `mesaNumero` (JSON de la entidad, `PedidoResponseDTO` y ticket).
+- **Cuidados.** Una mesa con la cuenta abierta no se puede borrar ni deshabilitar (409); una
+  mesa con comandas en el historial tampoco se borra (se deshabilita). Si se cancela la última
+  comanda abierta de una mesa, la mesa se libera sola.
+- Migración `V23__salon_mesas_y_mozo.sql`. `pedidos.modalidad` y `usuarios.rol` son `VARCHAR`
+  sin CHECK, así que los valores nuevos no necesitan cambios de esquema.
+
+**Por qué comandas como pedidos.** A cocina tiene que viajar solo lo nuevo, no la cuenta entera.
+Con un pedido por envío, los tableros de cocina y mostrador, el descuento de stock, los eventos
+de WebSocket, la máquina de estados y los reportes siguen funcionando sin tocarlos. La
+alternativa (un pedido por mesa al que se le agregan ítems) obligaba a llevar un estado por ítem
+y a rehacer los tableros.
+
+**Queda para después.** Dividir la cuenta (por comensal o por ítem) y pagar con más de un medio;
+unir mesas; tiempos o pasos (entrada, principal, postre) y "marchar" un plato; ingreso rápido del
+mozo con PIN; modo sin conexión; cancelar o corregir una comanda desde la pantalla del mozo (hoy
+la cancela ADMIN desde el tablero); propina en los reportes; gating por plan del salón.

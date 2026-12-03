@@ -157,6 +157,12 @@
           "password": "Mostrador123!",
           "rol": "ROLE_MOSTRADOR",
           "email": "mostrador.centro@example.com"
+        },
+        {
+          "username": "mozo_centro",
+          "password": "Mozo123!",
+          "rol": "ROLE_MOZO",
+          "email": "mozo.centro@example.com"
         }
       ]
     },
@@ -341,6 +347,12 @@
           "password": "Mostrador123!",
           "rol": "ROLE_MOSTRADOR",
           "email": "mostrador.palermo@example.com"
+        },
+        {
+          "username": "mozo_palermo",
+          "password": "Mozo123!",
+          "rol": "ROLE_MOZO",
+          "email": "mozo.palermo@example.com"
         }
       ]
     },
@@ -538,6 +550,12 @@
           "password": "Mostrador123!",
           "rol": "ROLE_MOSTRADOR",
           "email": "mostrador.recoleta@example.com"
+        },
+        {
+          "username": "mozo_recoleta",
+          "password": "Mozo123!",
+          "rol": "ROLE_MOZO",
+          "email": "mozo.recoleta@example.com"
         }
       ]
     }

@@ -27,3 +27,14 @@ Todos con la contraseña `Prueba2026!` y email `<rol>.<rubro>@example.com`.
 
 Los del seed (`superadmin`, `admin_palermo`, `admin_recoleta`, etc.) tienen sus contraseñas en
 `backend/src/main/resources/data/initial-data.json`.
+
+### Mozos (salón, ADR-019)
+
+Los tres locales del seed tienen un MOZO: `mozo_centro`, `mozo_palermo` y `mozo_recoleta`,
+contraseña `Mozo123!` (mismo patrón que `mostrador_<local>` / `Mostrador123!`), email
+`mozo.<local>@example.com`. Entran a `/api/salon/**`; `/api/admin/**` y `/api/cocina/**` les
+responden 403. El seed solo corre con la base vacía: en una base que ya tiene datos hay que
+crearlos por la API de superadmin (`POST /api/superadmin/usuarios`, rol `ROLE_MOZO`).
+
+Los locales por rubro de arriba no tienen mozo: si hace falta, crear `mozo_<rubro>` con
+`Prueba2026!` por la misma API.

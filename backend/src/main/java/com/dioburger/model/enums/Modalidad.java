@@ -16,5 +16,11 @@ public enum Modalidad {
     /**
      * Retiro en el local.
      */
-    RETIRAR
+    RETIRAR,
+
+    /**
+     * Consumo en el salón: comanda de una mesa cargada por el mozo (ADR-019). Sigue el mismo
+     * flujo de estados que RETIRAR (sin EN_CAMINO), no paga envío y el bot no la ofrece.
+     */
+    SALON
 }

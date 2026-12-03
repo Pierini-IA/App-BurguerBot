@@ -1,5 +1,6 @@
 package com.dioburger.controller;
 
+import com.dioburger.exception.MesaOcupadaException;
 import com.dioburger.exception.NotFoundException;
 
 import com.dioburger.model.dto.CategoriaDTO;
@@ -57,6 +58,7 @@ public class AdminController extends BaseController {
     private final ProductoRepository productoRepository;
     private final IngredienteRepository ingredienteRepository;
     private final MesaRepository mesaRepository;
+    private final com.dioburger.repository.PedidoRepository pedidoRepository;
     private final CategoriaRepository categoriaRepository;
     private final ExtraRepository extraRepository;
     private final StockService stockService;
@@ -464,6 +466,12 @@ public class AdminController extends BaseController {
 
         Mesa mesaExistente = buscarMesa(id);
         validarNumeroMesaLibre(mesa.getNumero(), mesaExistente.getLocal(), mesaExistente.getId());
+        // Una mesa con gente sentada no se puede deshabilitar: desaparecería del salón con la
+        // cuenta abierta (ADR-019).
+        if (mesaExistente.estaAbierta() && !Boolean.TRUE.equals(mesa.getDisponible())) {
+            throw new MesaOcupadaException("La mesa " + mesaExistente.getNumero()
+                    + " está abierta en el salón: cobrá o mové la cuenta antes de deshabilitarla");
+        }
 
         mesaExistente.setNumero(mesa.getNumero());
         mesaExistente.setCapacidad(mesa.getCapacidad());
@@ -502,7 +510,18 @@ public class AdminController extends BaseController {
         
         log.info("👨‍💼 Admin elimina mesa ID: {}", id);
 
-                mesaRepository.delete(buscarMesa(id));
+        Mesa mesa = buscarMesa(id);
+        // Mesa abierta en el salón → 409 (ADR-019). Tampoco se borra una mesa con comandas en
+        // el historial: los pedidos la referencian; para sacarla de uso se deshabilita.
+        if (mesa.estaAbierta()) {
+            throw new MesaOcupadaException("La mesa " + mesa.getNumero()
+                    + " está abierta en el salón: cobrá o mové la cuenta antes de eliminarla");
+        }
+        if (pedidoRepository.existsByMesa(mesa)) {
+            throw new MesaOcupadaException("La mesa " + mesa.getNumero()
+                    + " tiene pedidos en el historial y no se puede eliminar: deshabilitala");
+        }
+        mesaRepository.delete(mesa);
 
         log.info("✅ Mesa eliminada");
 

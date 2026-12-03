@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>Reglas (ver docs/DECISIONS.md, ADR-001):
  * <ul>
- *   <li>ADMIN / COCINA / MOSTRADOR operan SIEMPRE sobre su propio local. El parámetro
+ *   <li>ADMIN / COCINA / MOSTRADOR / MOZO operan SIEMPRE sobre su propio local. El parámetro
  *       {@code telefonoLocal} que manda el front se tolera solo si coincide; si apunta a
  *       otro local → 403.</li>
  *   <li>SUPERADMIN elige el local por {@code telefonoLocal} (obligatorio).</li>

@@ -144,6 +144,15 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Mesa del salón en un estado que no admite la operación (ADR-019): 409.
+     */
+    @ExceptionHandler(MesaOcupadaException.class)
+    public ResponseEntity<ErrorResponse> handleMesaOcupada(MesaOcupadaException ex) {
+        log.warn("⚠️ Operación de salón en conflicto: {}", ex.getMessage());
+        return error(HttpStatus.CONFLICT, "Estado De Mesa Inválido", ex.getMessage());
+    }
+
+    /**
      * Reserva en un estado que no admite la operación (ADR-012).
      */
     @ExceptionHandler(EstadoReservaInvalidoException.class)

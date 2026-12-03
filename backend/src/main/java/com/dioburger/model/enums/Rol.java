@@ -28,5 +28,11 @@ public enum Rol {
      * Personal de mostrador: imprime comandas y pasa pedidos a "en camino" / "entregado".
      * Ver docs/DECISIONS.md (ADR-004).
      */
-    ROLE_MOSTRADOR
+    ROLE_MOSTRADOR,
+
+    /**
+     * Mozo: toma pedidos en las mesas del salón ({@code /api/salon/**}). No entra al panel de
+     * administración. Ver docs/DECISIONS.md (ADR-019).
+     */
+    ROLE_MOZO
 }

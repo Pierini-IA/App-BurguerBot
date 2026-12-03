@@ -1,6 +1,7 @@
 package com.dioburger.repository;
 
 import com.dioburger.model.entity.Local;
+import com.dioburger.model.entity.Mesa;
 import com.dioburger.model.entity.Pedido;
 import com.dioburger.model.enums.EstadoPedido;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -108,4 +109,22 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
      * @return lista de pedidos del cliente ordenados por hora descendente
      */
     List<Pedido> findByLocalAndCliente_TelefonoOrderByHoraPedidoDesc(Local local, String telefonoCliente);
+
+    /**
+     * Comandas abiertas de una mesa (ADR-019): pedidos de la mesa con la cuenta sin cerrar y no
+     * cancelados, de la más nueva a la más vieja. Una comanda ENTREGADA sigue abierta hasta que
+     * se cobra.
+     */
+    @Query("SELECT p FROM Pedido p WHERE p.mesa = :mesa AND p.cuentaCerradaEn IS NULL " +
+           "AND p.estado <> com.dioburger.model.enums.EstadoPedido.CANCELADO " +
+           "ORDER BY p.horaPedido DESC, p.id DESC")
+    List<Pedido> findComandasAbiertas(@Param("mesa") Mesa mesa);
+
+    /** Comandas abiertas de todas las mesas de un local (grilla del salón, en una sola consulta). */
+    @Query("SELECT p FROM Pedido p JOIN FETCH p.mesa m WHERE p.local = :local AND p.cuentaCerradaEn IS NULL " +
+           "AND p.estado <> com.dioburger.model.enums.EstadoPedido.CANCELADO")
+    List<Pedido> findComandasAbiertasDelLocal(@Param("local") Local local);
+
+    /** ¿La mesa tiene algún pedido (abierto o histórico)? Si tiene, no se puede borrar. */
+    boolean existsByMesa(Mesa mesa);
 }

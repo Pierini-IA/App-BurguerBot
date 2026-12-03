@@ -283,6 +283,7 @@ public class EstadosLocalService {
                 case ADMIN -> roles.add(Rol.ROLE_ADMIN.name());
                 case COCINA -> roles.add(Rol.ROLE_COCINA.name());
                 case MOSTRADOR -> roles.add(Rol.ROLE_MOSTRADOR.name());
+                case MOZO -> roles.add(Rol.ROLE_MOZO.name());
                 case BOT -> { /* el bot no usa el panel */ }
             }
         }

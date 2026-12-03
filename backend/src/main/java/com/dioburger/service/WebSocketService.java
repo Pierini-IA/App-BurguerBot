@@ -116,6 +116,22 @@ public class WebSocketService {
     }
 
     /**
+     * Avisa a la pantalla del salón que una mesa cambió (comanda nueva, cuenta pedida, cobro,
+     * mudanza o cambio de estado de una comanda): vuelve a pedir {@code GET /api/salon/mesas}.
+     * ADR-019.
+     *
+     * Canal: /topic/pedidos/{telefonoLocal}/salon — payload {@code {"mesaId": 1}}
+     */
+    public void notificarSalon(String telefonoLocal, Long mesaId) {
+        String topic = "/topic/pedidos/" + telefonoLocal + "/salon";
+        try {
+            messagingTemplate.convertAndSend(topic, java.util.Map.of("mesaId", mesaId));
+        } catch (Exception e) {
+            log.error("❌ Error al notificar al salón: {}", e.getMessage(), e);
+        }
+    }
+
+    /**
      * Notifica que se asignó un repartidor a un pedido DELIVERY.
      * El panel del empleado recibirá la actualización en tiempo real.
      *
