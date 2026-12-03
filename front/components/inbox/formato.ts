@@ -45,18 +45,27 @@ export const ETIQUETA_ESTADO: Record<EstadoConversacion, string> = {
   HUMANO: "Atendida",
 };
 
-/** Nombre visible del cliente: el que informó Meta o, si no hay, su teléfono / id. */
-export function nombreCliente(c: Pick<ConversacionInbox, "clienteNombre" | "clienteId">): string {
-  return c.clienteNombre?.trim() || c.clienteId;
+/**
+ * Nombre visible del cliente: el que informó Meta o, si no hay, su teléfono (WhatsApp). En
+ * Instagram y Messenger el id es un número largo sin sentido para el local (PSID/IGSID), así que
+ * se muestra "Cliente de Instagram ···4821" (los últimos 4 alcanzan para distinguirlos).
+ */
+export function nombreCliente(c: Pick<ConversacionInbox, "clienteNombre" | "clienteId" | "canal">): string {
+  const nombre = c.clienteNombre?.trim();
+  if (nombre) return nombre;
+  if (c.canal === "WHATSAPP") return c.clienteId;
+  return `Cliente de ${NOMBRE_CANAL[c.canal]} ···${c.clienteId.slice(-4)}`;
 }
 
-/** Iniciales para el avatar ("Ana Pérez" → "AP"). */
+const CONECTORES = new Set(["de", "del", "la", "las", "los", "y"]);
+
+/** Iniciales para el avatar ("Ana Pérez" → "AP", "Cliente de Instagram ···4821" → "CI"). */
 export function iniciales(nombre: string): string {
   const partes = nombre
     .replace(/[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ ]/g, " ")
     .trim()
     .split(/\s+/)
-    .filter(Boolean);
+    .filter((p) => p && !CONECTORES.has(p));
   if (partes.length === 0) return "?";
   if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
   return (partes[0][0] + partes[1][0]).toUpperCase();

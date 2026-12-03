@@ -82,7 +82,7 @@ function escenarioBase() {
     {
       id: 3,
       canal: "FACEBOOK_COMMENT",
-      clienteId: "fb-123",
+      clienteId: "17841400001234",
       clienteNombre: null,
       estado: "BOT",
       tomadaPorId: null,
@@ -262,8 +262,9 @@ test.describe("Admin — Inbox (API simulada)", () => {
     await expect(lu).toContainText("Instagram");
     await expect(lu).toContainText("Atendida por otro_admin");
 
-    // Sin nombre: se muestra el id del cliente; más de un día → "ayer"
-    const fb = items.filter({ hasText: "fb-123" });
+    // Sin nombre: "Cliente de Facebook ···1234" (no el id largo de Meta); más de un día → "ayer"
+    const fb = items.filter({ hasText: "Cliente de Facebook ···1234" });
+    await expect(fb).not.toContainText("17841400001234");
     await expect(fb).toContainText("Facebook");
     await expect(fb).toContainText("ayer");
     await expect(fb).toContainText("Bot: ¡Gracias por tu comentario!");
@@ -288,7 +289,7 @@ test.describe("Admin — Inbox (API simulada)", () => {
 
     await page.getByLabel("Canal").selectOption("FACEBOOK_COMMENT");
     await expect(items).toHaveCount(1);
-    await expect(items.first()).toContainText("fb-123");
+    await expect(items.first()).toContainText("Cliente de Facebook ···1234");
     await page.getByLabel("Canal").selectOption("TODOS");
 
     await page.getByLabel("Buscar conversaciones").fill("tacc");

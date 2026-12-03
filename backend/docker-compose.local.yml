@@ -43,5 +43,7 @@ services:
       DRY_RUN_META_SEND: "true"
       OPENAI_API_KEY: ""
       GOOGLE_AI_API_KEY: ""
+      # Sin SMTP los emails solo se loguean; con destino vacío el formulario de contacto daba ERROR.
+      APP_CONTACTO_DESTINO: contacto@example.com
     ports:
       - "8080:8080"

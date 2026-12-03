@@ -22,6 +22,7 @@ import {
   Campo,
   ConfirmarEliminar,
   ariaCampo,
+  cantidadAR,
   nf,
   normalizar,
 } from "@/components/admin/gestion/piezas";
@@ -192,7 +193,7 @@ export default function IngredientesPage() {
       header: "Stock",
       render: (i) => (
         <span className="inline-flex items-baseline gap-1.5">
-          <span className="font-semibold tabular-nums">{nf(Number(i.stockActual ?? 0))}</span>
+          <span className="font-semibold tabular-nums">{cantidadAR(Number(i.stockActual ?? 0))}</span>
           <span className="text-xs text-muted-foreground">{unidad(i)}</span>
         </span>
       ),
@@ -210,7 +211,7 @@ export default function IngredientesPage() {
       ocultarEnMovil: true,
       render: (i) =>
         i.stockMinimo != null ? (
-          <span className="tabular-nums">{nf(Number(i.stockMinimo))}</span>
+          <span className="tabular-nums">{cantidadAR(Number(i.stockMinimo))}</span>
         ) : (
           <span className="text-muted-foreground">Sin mínimo</span>
         ),

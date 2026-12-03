@@ -57,7 +57,7 @@ export function BotActivoSwitch() {
             : cargando
               ? "Cargando…"
               : activo
-                ? "Responde en WhatsApp"
+                ? "Responde en tus canales"
                 : "Pausado: no responde"}
         </p>
       </div>

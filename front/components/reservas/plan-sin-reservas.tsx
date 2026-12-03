@@ -33,7 +33,7 @@ export function PlanSinReservas({ planActual }: { planActual?: string | null }) 
               Tu local está en el plan <strong className="font-semibold text-frame-foreground">{planActual}</strong>.{" "}
             </>
           ) : null}
-          Con reservas, tus clientes eligen turno y el sistema les asigna mesa sola, desde el panel o por WhatsApp. Para
+          Con reservas, tus clientes eligen turno y el sistema les asigna mesa sola, desde el panel o por chat con el bot. Para
           habilitarlas, pedile el cambio de plan al administrador de Platto.
         </p>
         <ul className="mt-8 grid w-full gap-3 text-left sm:grid-cols-2">

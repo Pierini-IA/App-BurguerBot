@@ -51,9 +51,11 @@ function sumarDias(fecha: string, dias: number): string {
   return fechaISO(new Date(y, m - 1, d + dias));
 }
 
+/** "Miércoles, 2 de diciembre": solo la primera letra en mayúscula (con `capitalize` de CSS quedaba "2 De Diciembre"). */
 function fechaLarga(fecha: string): string {
   const [y, m, d] = fecha.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" });
+  const texto = new Date(y, m - 1, d).toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" });
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
 /** "19:00:00" → minutos desde medianoche. */
@@ -143,7 +145,15 @@ export default function ReservasPage() {
       .catch(() => setConfig(null));
   }, []);
 
-  const turnos = useMemo(() => turnosDelLocal(config), [config]);
+  const todosLosTurnos = useMemo(() => turnosDelLocal(config), [config]);
+  // Hoy no se ofrecen los turnos que ya pasaron: el backend los rechaza ("una hora que ya pasó").
+  // La reserva se guarda como `${fecha}T${hora}`, así que un turno de madrugada (00:30) es de esta fecha.
+  const turnos = (() => {
+    if (fecha !== fechaISO(new Date())) return todosLosTurnos;
+    const ahora = new Date();
+    const minutosAhora = ahora.getHours() * 60 + ahora.getMinutes();
+    return todosLosTurnos.filter((t) => aMinutos(t) > minutosAhora);
+  })();
 
   const resumen = useMemo(() => {
     const activas = reservas.filter((r) => ABIERTAS.has(r.estado));
@@ -244,7 +254,7 @@ export default function ReservasPage() {
           eyebrow="Local"
           title="Reservas"
           icon={CalendarDays}
-          description="Turnos, mesas y gasto por reserva, desde el panel o por WhatsApp."
+          description="Turnos, mesas y gasto por reserva, desde el panel o por chat con el bot."
         />
         <PlanSinReservas planActual={miLocal?.planNombre ?? planSuscripcion} />
       </>
@@ -296,7 +306,7 @@ export default function ReservasPage() {
             Hoy
           </Button>
         ) : null}
-        <span className="text-sm capitalize text-muted-foreground">{fechaLarga(fecha)}</span>
+        <span className="text-sm text-muted-foreground">{fechaLarga(fecha)}</span>
         <Button variant="ghost" size="icon" aria-label="Actualizar" className="ml-auto" onClick={() => void cargar()}>
           <RefreshCw className={cargando ? "animate-spin" : undefined} />
         </Button>
@@ -351,7 +361,7 @@ export default function ReservasPage() {
               <CalendarDays />
             </EmptyMedia>
             <EmptyTitle>Sin reservas para este día</EmptyTitle>
-            <EmptyDescription>Las reservas que entren por el panel o por WhatsApp van a aparecer acá.</EmptyDescription>
+            <EmptyDescription>Las reservas que entren por el panel o por el bot van a aparecer acá.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" onClick={abrirNueva}>
@@ -438,7 +448,7 @@ export default function ReservasPage() {
           <form onSubmit={crear} className="flex min-h-full flex-col">
             <SheetHeader>
               <SheetTitle>Nueva reserva</SheetTitle>
-              <SheetDescription className="capitalize">{fechaLarga(fecha)}</SheetDescription>
+              <SheetDescription>{fechaLarga(fecha)}</SheetDescription>
             </SheetHeader>
             <FieldGroup className="px-4">
               <Field>
@@ -466,7 +476,11 @@ export default function ReservasPage() {
               <div className="grid grid-cols-2 gap-4">
                 <Field>
                   <FieldLabel htmlFor="res-hora">Horario</FieldLabel>
-                  {turnos.length > 0 ? (
+                  {todosLosTurnos.length > 0 && turnos.length === 0 ? (
+                    <p className="flex h-8 items-center text-sm text-muted-foreground">
+                      No quedan turnos hoy. Elegí otro día.
+                    </p>
+                  ) : turnos.length > 0 ? (
                     <select
                       id="res-hora"
                       value={form.hora}

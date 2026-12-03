@@ -2,7 +2,7 @@ import { Lock, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const INCLUYE = [
-  "Toma pedidos y reservas por WhatsApp",
+  "Toma pedidos y reservas por WhatsApp, Instagram y Messenger",
   "Responde con la voz de tu local",
   "Probalo en el simulador antes de activarlo",
 ];
@@ -47,7 +47,7 @@ export function PlanSinBot({
               incluye el bot (o el plan está vencido).{" "}
             </>
           ) : (
-            <>Tu plan no incluye el bot de WhatsApp (o está vencido). </>
+            <>Tu plan no incluye el bot (o está vencido). </>
           )}
           {puedeEditar ? "Igual podés dejar la personalización lista: se usa apenas lo habilites. " : null}
           Para habilitarlo, pedile el cambio de plan al administrador de Platto.

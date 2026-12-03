@@ -204,6 +204,7 @@ test.describe("flujo del local (ADR-017)", () => {
       [EstadoPedido.LISTO]: { nombre: "Listo para retirar" },
     });
     expect(columnasCocina(heladeria, []).map((c) => c.titulo)).toEqual(["Nuevos", "Armando tu pote", "Listo para retirar"]);
+    expect(columnasMostrador(heladeria, []).map((c) => c.titulo)).toEqual(["Armando tu pote", "Listo para retirar", "En camino"]);
     expect(accionesDisponibles(Rol.ADMIN, EstadoPedido.PENDIENTE, Modalidad.RETIRAR, heladeria).map((a) => a.label)).toEqual([
       "Pasar a Armando tu pote",
       "Cancelar pedido",
