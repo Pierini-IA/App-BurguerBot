@@ -16,6 +16,7 @@ import {
   Tags,
   UsersRound,
   UtensilsCrossed,
+  Wallet,
 } from "lucide-react";
 import type { ShellNavItem, ShellNavSection } from "./app-shell";
 import { canAccess } from "@/lib/auth/route-access";
@@ -147,6 +148,12 @@ const adminSections: AdminNavSection[] = [
         badge: "PREMIUM",
         requiredFeature: "REPORTES_AVANZADOS",
         description: "Ventas por período, productos más vendidos y horas pico.",
+      },
+      {
+        name: "Caja",
+        href: "/admin/caja",
+        icon: Wallet,
+        description: "Abrir y cerrar la caja del turno, ingresos y egresos de efectivo y arqueo.",
       },
       {
         name: "Bot",
