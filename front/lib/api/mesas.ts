@@ -7,7 +7,7 @@
  */
 
 import { apiClient } from "./axios";
-import { Mesa, CreateMesaDTO, UpdateMesaDTO } from "@/types/api";
+import { Mesa, CreateMesaDTO, UpdateMesaDTO, PosicionMesaDTO } from "@/types/api";
 
 export const mesasApi = {
   /**
@@ -31,6 +31,15 @@ export const mesasApi = {
    */
   update: async (id: number, mesa: UpdateMesaDTO): Promise<Mesa> => {
     const { data } = await apiClient.put<Mesa>(`/admin/mesas/${id}`, mesa);
+    return data;
+  },
+
+  /**
+   * Guarda el mapa del salón de una (ADR-024): posición, forma y sector de cada mesa.
+   * Devuelve todas las mesas del local. Dos mesas en la misma celda → 400.
+   */
+  guardarMapa: async (posiciones: PosicionMesaDTO[]): Promise<Mesa[]> => {
+    const { data } = await apiClient.put<Mesa[]>("/admin/mesas/mapa", posiciones);
     return data;
   },
 

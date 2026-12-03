@@ -1,12 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { BellRing, Receipt, Users } from "lucide-react";
+import { useMemo, useState } from "react";
+import { BellRing, LayoutGrid, Map as MapaIcono } from "lucide-react";
 import type { MesaSalon } from "@/lib/api/salon";
-import { ETIQUETA_ESTADO_MESA, resumenSalon, tiempoAbierta } from "@/lib/salon/comanda";
-import { precioAR } from "@/lib/pedidos/formato";
+import { resumenSalon } from "@/lib/salon/comanda";
+import { estaUbicada, hayMapa, sectoresDe } from "@/lib/salon/mapa";
+import type { ColaDeMesa } from "@/lib/salon/offline";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { TarjetaMesa } from "./TarjetaMesa";
+import { MapaSalon } from "./MapaSalon";
 
 interface MesasGridProps {
   mesas: MesaSalon[];
@@ -15,14 +19,59 @@ interface MesasGridProps {
   ahoraMs: number;
   esAdmin: boolean;
   onReintentar: () => void;
+  /** Comandas sin enviar por mesa (ADR-024). */
+  cola?: Map<number, ColaDeMesa>;
 }
 
+type Vista = "lista" | "mapa";
+
+/** Preferencia de vista del mozo en este celular. */
+const CLAVE_VISTA = "platto:mozo:vista";
+
+function leerVista(): Vista {
+  try {
+    return typeof window !== "undefined" && window.localStorage.getItem(CLAVE_VISTA) === "mapa" ? "mapa" : "lista";
+  } catch {
+    return "lista";
+  }
+}
+
+function guardarVista(v: Vista) {
+  try {
+    window.localStorage.setItem(CLAVE_VISTA, v);
+  } catch {
+    // Sin almacenamiento la elección dura lo que la pantalla abierta.
+  }
+}
+
+const SIN_COLA = new Map<number, ColaDeMesa>();
+
+const chip = (activo: boolean) =>
+  cn(
+    "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-4",
+    activo
+      ? "border-secondary bg-secondary text-secondary-foreground dark:border-foreground/40"
+      : "border-border text-muted-foreground hover:bg-muted"
+  );
+
 /**
- * Las mesas del salón. El estado se lee por el texto y, de lejos, por el color:
- * libre (contorno), ocupada (carbón) y pidió la cuenta (dorado).
+ * Las mesas del salón, en lista o en el mapa (ADR-024). El estado se lee por el texto y, de
+ * lejos, por el color: libre (contorno), ocupada (carbón) y pidió la cuenta (dorado).
  */
-export function MesasGrid({ mesas, cargando, error, ahoraMs, esAdmin, onReintentar }: MesasGridProps) {
+export function MesasGrid({ mesas, cargando, error, ahoraMs, esAdmin, onReintentar, cola = SIN_COLA }: MesasGridProps) {
   const r = resumenSalon(mesas);
+  const [vistaElegida, setVistaElegida] = useState<Vista>(leerVista);
+  const [sector, setSector] = useState<string | null>(null);
+
+  const conMapa = hayMapa(mesas);
+  const vista: Vista = conMapa ? vistaElegida : "lista";
+  const sectores = useMemo(() => sectoresDe(mesas), [mesas]);
+  const sectorActivo = sector && sectores.includes(sector) ? sector : null;
+
+  const elegirVista = (v: Vista) => {
+    setVistaElegida(v);
+    guardarVista(v);
+  };
 
   if (cargando) {
     return (
@@ -68,93 +117,96 @@ export function MesasGrid({ mesas, cargando, error, ahoraMs, esAdmin, onReintent
     );
   }
 
+  const delSector = sectorActivo ? mesas.filter((m) => (m.sector?.trim() ?? "") === sectorActivo) : mesas;
+  const enMapa = delSector.filter(estaUbicada);
+  const sinUbicar = delSector.filter((m) => !estaUbicada(m));
+
+  const listaDeTarjetas = (lista: MesaSalon[], etiqueta: string) => (
+    <ul aria-label={etiqueta} className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+      {lista.map((m) => (
+        <li key={m.id}>
+          <TarjetaMesa mesa={m} ahoraMs={ahoraMs} cola={cola.get(m.id)} />
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
     <main className="min-h-0 flex-1 overflow-y-auto">
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2 text-sm" data-testid="resumen-salon">
-        <span>
-          <strong className="tabular-nums">{r.ocupadas + r.cuenta}</strong> ocupadas
-        </span>
-        <span>
-          <strong className="tabular-nums">{r.libres}</strong> libres
-        </span>
-        {r.cuenta > 0 ? (
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-2">
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" data-testid="resumen-salon">
           <span>
-            <strong className="tabular-nums">{r.cuenta}</strong> {r.cuenta === 1 ? "pidió" : "pidieron"} la cuenta
+            <strong className="tabular-nums">{r.ocupadas + r.cuenta}</strong> ocupadas
           </span>
-        ) : null}
-        {r.listas > 0 ? (
-          <span className="inline-flex items-center gap-1 font-medium">
-            <BellRing className="size-4 text-brand-ink" aria-hidden="true" />
-            <span className="tabular-nums">{r.listas}</span> para llevar
+          <span>
+            <strong className="tabular-nums">{r.libres}</strong> libres
           </span>
+          {r.cuenta > 0 ? (
+            <span>
+              <strong className="tabular-nums">{r.cuenta}</strong> {r.cuenta === 1 ? "pidió" : "pidieron"} la cuenta
+            </span>
+          ) : null}
+          {r.listas > 0 ? (
+            <span className="inline-flex items-center gap-1 font-medium">
+              <BellRing className="size-4 text-brand-ink" aria-hidden="true" />
+              <span className="tabular-nums">{r.listas}</span> para llevar
+            </span>
+          ) : null}
+        </p>
+        {conMapa ? (
+          <div role="group" aria-label="Ver las mesas como" className="flex gap-1">
+            <button type="button" aria-pressed={vista === "lista"} onClick={() => elegirVista("lista")} className={chip(vista === "lista")}>
+              <LayoutGrid aria-hidden="true" />
+              Lista
+            </button>
+            <button type="button" aria-pressed={vista === "mapa"} onClick={() => elegirVista("mapa")} className={chip(vista === "mapa")}>
+              <MapaIcono aria-hidden="true" />
+              Mapa
+            </button>
+          </div>
         ) : null}
-      </p>
+      </div>
 
-      <ul aria-label="Mesas del salón" className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-        {mesas.map((m) => {
-          const abierta = tiempoAbierta(m.abiertaEn, ahoraMs);
-          const libre = m.estado === "LIBRE";
-          const cuenta = m.estado === "CUENTA_PEDIDA";
-          return (
-            <li key={m.id}>
-              <Link
-                href={libre ? `/mozo?mesa=${m.id}&cargar=1` : `/mozo?mesa=${m.id}`}
-                data-testid={`mesa-${m.numero}`}
-                data-estado={m.estado}
-                className={cn(
-                  "relative flex h-32 flex-col justify-between rounded-md border-2 p-3 text-left transition-colors outline-none focus-visible:ring-4 focus-visible:ring-ring/50",
-                  libre && "border-border bg-card hover:border-foreground/40",
-                  m.estado === "OCUPADA" && "border-secondary bg-secondary text-secondary-foreground dark:border-foreground/60 dark:bg-accent",
-                  cuenta && "border-primary bg-primary text-primary-foreground"
-                )}
-              >
-                <span className="flex items-start justify-between gap-2">
-                  <span className="font-condensed text-4xl leading-none font-bold tabular-nums">
-                    <span className="sr-only">Mesa </span>
-                    {m.numero}
-                  </span>
-                  {m.comandasListas > 0 ? (
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-semibold",
-                        cuenta ? "bg-primary-foreground text-primary" : "bg-primary text-primary-foreground"
-                      )}
-                    >
-                      <BellRing className="size-3.5" aria-hidden="true" />
-                      {m.comandasListas} {m.comandasListas === 1 ? "lista" : "listas"}
-                      <span className="sr-only"> para llevar</span>
-                    </span>
-                  ) : null}
-                </span>
-
-                <span className="flex flex-col gap-0.5">
-                  <span className="flex items-center gap-1 text-sm font-semibold">
-                    {cuenta ? <Receipt className="size-4" aria-hidden="true" /> : null}
-                    {ETIQUETA_ESTADO_MESA[m.estado]}
-                    {libre ? <span className="sr-only">, tocá para abrirla</span> : null}
-                  </span>
-                  {libre ? (
-                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Users className="size-3.5" aria-hidden="true" />
-                      para {m.capacidad}
-                    </span>
-                  ) : (
-                    <span className="flex items-center justify-between gap-2 text-xs opacity-90">
-                      <span className="flex items-center gap-1">
-                        <Users className="size-3.5" aria-hidden="true" />
-                        {m.comensales ?? "–"}
-                        <span className="sr-only"> {m.comensales === 1 ? "persona" : "personas"}</span>
-                        {abierta ? ` · ${abierta}` : ""}
-                      </span>
-                      <span className="font-mono font-semibold tabular-nums">{precioAR.format(Number(m.total ?? 0))}</span>
-                    </span>
-                  )}
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      {vista === "lista" ? (
+        listaDeTarjetas(mesas, "Mesas del salón")
+      ) : (
+        <>
+          {sectores.length > 1 ? (
+            <div
+              role="group"
+              aria-label="Filtrar por sector"
+              className="flex gap-2 overflow-x-auto px-4 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {[null, ...sectores].map((s) => (
+                <button
+                  key={s ?? "todos"}
+                  type="button"
+                  aria-pressed={sectorActivo === s}
+                  onClick={() => setSector(s)}
+                  className={chip(sectorActivo === s)}
+                >
+                  {s ?? "Todos"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="p-4">
+            {enMapa.length > 0 ? (
+              <MapaSalon mesas={enMapa} ahoraMs={ahoraMs} cola={cola} />
+            ) : (
+              <p className="text-sm text-muted-foreground">No hay mesas ubicadas en este sector.</p>
+            )}
+          </div>
+          {sinUbicar.length > 0 ? (
+            <section aria-labelledby="mozo-sin-ubicar">
+              <h2 id="mozo-sin-ubicar" className="px-4 font-mono text-xs tracking-widest text-muted-foreground uppercase">
+                Sin ubicar en el mapa
+              </h2>
+              {listaDeTarjetas(sinUbicar, "Mesas sin ubicar")}
+            </section>
+          ) : null}
+        </>
+      )}
 
       <p className="px-4 pb-6 text-xs text-muted-foreground">
         Tocá una mesa libre para abrirla y cargar la primera comanda. Las ocupadas muestran la cuenta.

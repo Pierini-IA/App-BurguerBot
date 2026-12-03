@@ -137,6 +137,24 @@ export interface Mesa {
   ocupada?: boolean;
   localId?: number;
   reservaActual?: Reserva;
+  /** Mapa del salón (ADR-024): columna y fila; `null` = sin ubicar. Solo los cambia `PUT /admin/mesas/mapa`. */
+  posX?: number | null;
+  posY?: number | null;
+  forma?: FormaMesa;
+  /** "Salón", "Vereda"…; `null` = sin sector. */
+  sector?: string | null;
+}
+
+/** Cómo se dibuja la mesa en el mapa del salón. */
+export type FormaMesa = "CUADRADA" | "REDONDA" | "RECTANGULAR";
+
+/** Un elemento de `PUT /api/admin/mesas/mapa`. */
+export interface PosicionMesaDTO {
+  id: number;
+  posX: number | null;
+  posY: number | null;
+  forma: FormaMesa;
+  sector: string | null;
 }
 
 export interface CreateMesaDTO {

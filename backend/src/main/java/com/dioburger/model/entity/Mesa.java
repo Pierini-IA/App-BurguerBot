@@ -1,5 +1,6 @@
 package com.dioburger.model.entity;
 
+import com.dioburger.model.enums.FormaMesa;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -82,6 +83,51 @@ public class Mesa {
     @Column(length = 100)
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private String mozo;
+
+    // ===== Mapa del salón (ADR-024). Solo los escribe PUT /api/admin/mesas/mapa: en el resto del
+    // JSON de /api/admin/mesas son de solo lectura. pos_x y pos_y en null = "sin ubicar". =====
+
+    /** Columnas de la grilla lógica del mapa (pos_x va de 0 a COLUMNAS - 1). */
+    public static final int MAPA_COLUMNAS = 24;
+    /** Filas de la grilla lógica del mapa (pos_y va de 0 a FILAS - 1). */
+    public static final int MAPA_FILAS = 16;
+
+    /** Columna en el mapa. */
+    @Column(name = "pos_x")
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private Integer posX;
+
+    /** Fila en el mapa. */
+    @Column(name = "pos_y")
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private Integer posY;
+
+    /** Forma con la que se dibuja. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private FormaMesa forma = FormaMesa.CUADRADA;
+
+    /** Sector del salón ("Salón", "Vereda", "Patio"...). Null = sin sector. */
+    @Column(length = 40)
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private String sector;
+
+    /** Una mesa sin forma (alta por JSON, builder viejo) se guarda CUADRADA. */
+    @PrePersist
+    @PreUpdate
+    void formaPorDefecto() {
+        if (forma == null) {
+            forma = FormaMesa.CUADRADA;
+        }
+    }
+
+    /** ¿Está ubicada en el mapa? */
+    @JsonIgnore
+    public boolean estaUbicada() {
+        return posX != null && posY != null;
+    }
 
     /** ¿Tiene una sesión de salón abierta (OCUPADA o CUENTA_PEDIDA)? */
     @JsonIgnore

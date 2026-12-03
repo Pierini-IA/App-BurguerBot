@@ -132,8 +132,23 @@ public class SalonService {
         if (comensales != null && comensales < 1) {
             throw new IllegalArgumentException("La cantidad de comensales debe ser al menos 1");
         }
+        // Idempotencia (ADR-024): la clave va con el local para que dos locales no choquen.
+        String requestId = null;
+        if (pedido.requestId() != null && !pedido.requestId().isBlank()) {
+            if (pedido.requestId().length() > 100) {
+                throw new IllegalArgumentException("El requestId no puede tener más de 100 caracteres");
+            }
+            requestId = "salon-" + local.getId() + "-" + pedido.requestId().trim();
+        }
 
         Mesa mesa = buscarMesaParaEscribir(local, mesaId);
+        // Con el lock tomado: un reintento de la misma comanda no crea otra ni toca la mesa.
+        Pedido repetida = requestId != null ? pedidoRepository.findByRequestId(requestId).orElse(null) : null;
+        if (repetida != null) {
+            log.info("🍽️ Comanda {} repetida (requestId {}): no se crea otra", repetida.getId(), requestId);
+            Mesa actual = repetida.getMesa() != null ? repetida.getMesa() : mesa;
+            return detalle(actual, local);
+        }
         if (!mesa.estaAbierta()) {
             if (!Boolean.TRUE.equals(mesa.getDisponible())) {
                 throw new MesaOcupadaException("La mesa " + mesa.getNumero() + " está deshabilitada");
@@ -153,7 +168,7 @@ public class SalonService {
 
         // Medio de pago EFECTIVO y pago PENDIENTE son provisorios: el real se carga al cobrar.
         PedidoDTO dto = PedidoDTO.builder()
-                .requestId("salon-" + UUID.randomUUID())
+                .requestId(requestId != null ? requestId : "salon-" + UUID.randomUUID())
                 .cliente(ClienteDTO.builder()
                         .nombre(NOMBRE_CLIENTE_ANONIMO)
                         .telefono(TELEFONO_CLIENTE_ANONIMO)
@@ -370,7 +385,8 @@ public class SalonService {
     private SalonDTO.Mesa resumen(Mesa mesa, List<Pedido> comandas, List<SalonDTO.Comanda> detalle) {
         if (!mesa.estaAbierta()) {
             return new SalonDTO.Mesa(mesa.getId(), mesa.getNumero(), mesa.getCapacidad(), EstadoMesa.LIBRE,
-                    null, null, null, BigDecimal.ZERO, 0, 0, detalle);
+                    null, null, null, BigDecimal.ZERO, 0, 0, detalle,
+                    mesa.getPosX(), mesa.getPosY(), forma(mesa), mesa.getSector());
         }
         BigDecimal total = comandas.stream()
                 .map(c -> c.getTotal() != null ? c.getTotal() : BigDecimal.ZERO)
@@ -378,7 +394,13 @@ public class SalonService {
         int listas = (int) comandas.stream().filter(c -> c.getEstado() == EstadoPedido.LISTO).count();
         EstadoMesa estado = mesa.getCuentaPedidaEn() != null ? EstadoMesa.CUENTA_PEDIDA : EstadoMesa.OCUPADA;
         return new SalonDTO.Mesa(mesa.getId(), mesa.getNumero(), mesa.getCapacidad(), estado, mesa.getComensales(),
-                mesa.getAbiertaEn(), mesa.getMozo(), total, comandas.size(), listas, detalle);
+                mesa.getAbiertaEn(), mesa.getMozo(), total, comandas.size(), listas, detalle,
+                mesa.getPosX(), mesa.getPosY(), forma(mesa), mesa.getSector());
+    }
+
+    /** Forma del mapa (ADR-024); una mesa vieja sin forma se dibuja cuadrada. */
+    private static String forma(Mesa mesa) {
+        return mesa.getForma() != null ? mesa.getForma().name() : "CUADRADA";
     }
 
     private SalonDTO.Comanda comanda(Pedido pedido, Map<EstadoPedido, ConfigFase> estados) {

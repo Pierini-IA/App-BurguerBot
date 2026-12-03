@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -17,6 +17,14 @@ import { AccionesFila, Campo, ConfirmarEliminar, ariaCampo } from "@/components/
 import { mesasApi } from "@/lib/api/mesas";
 import { getErrorMessage } from "@/lib/api/axios";
 import type { Mesa } from "@/types/api";
+import { cn } from "@/lib/utils";
+import { EditorMapa } from "./editor-mapa";
+
+type Pestana = "lista" | "mapa";
+const PESTANAS: Array<{ valor: Pestana; nombre: string }> = [
+  { valor: "lista", nombre: "Lista" },
+  { valor: "mapa", nombre: "Mapa" },
+];
 
 const entero = (min: number, max: number, msg: string) =>
   z.string().refine((v) => {
@@ -43,6 +51,22 @@ export default function MesasPage() {
   const [editando, setEditando] = useState<Mesa | null>(null);
   const [aEliminar, setAEliminar] = useState<Mesa | null>(null);
   const [alternando, setAlternando] = useState<number | null>(null);
+  const [pestana, setPestana] = useState<Pestana>("lista");
+  const pestanas = useRef(new Map<Pestana, HTMLButtonElement>());
+
+  // Pestañas con el patrón de WAI-ARIA: flechas para moverse entre "Lista" y "Mapa".
+  const alTeclearPestana = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const i = PESTANAS.findIndex((p) => p.valor === pestana);
+    let j = i;
+    if (e.key === "ArrowRight") j = (i + 1) % PESTANAS.length;
+    else if (e.key === "ArrowLeft") j = (i - 1 + PESTANAS.length) % PESTANAS.length;
+    else if (e.key === "Home") j = 0;
+    else if (e.key === "End") j = PESTANAS.length - 1;
+    else return;
+    e.preventDefault();
+    setPestana(PESTANAS[j].valor);
+    pestanas.current.get(PESTANAS[j].valor)?.focus();
+  };
 
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: VACIO });
   const errors = form.formState.errors;
@@ -197,30 +221,78 @@ export default function MesasPage() {
         actions={botonNueva}
       />
 
-      {mesas.length > 0 ? (
-        <p className="mb-4 text-sm text-muted-foreground">
-          <span className="font-semibold text-foreground tabular-nums">{mesas.filter(disponibleDe).length}</span> de{" "}
-          <span className="tabular-nums">{mesas.length}</span> mesas habilitadas ·{" "}
-          <span className="font-semibold text-foreground tabular-nums">{capacidadTotal}</span> lugares para reservar
-        </p>
-      ) : null}
+      <div role="tablist" aria-label="Ver las mesas" className="mb-4 flex gap-1 border-b border-border">
+        {PESTANAS.map((p) => {
+          const activa = pestana === p.valor;
+          return (
+            <button
+              key={p.valor}
+              ref={(el) => {
+                if (el) pestanas.current.set(p.valor, el);
+              }}
+              type="button"
+              role="tab"
+              id={`mesas-tab-${p.valor}`}
+              aria-selected={activa}
+              aria-controls={`mesas-panel-${p.valor}`}
+              tabIndex={activa ? 0 : -1}
+              onClick={() => setPestana(p.valor)}
+              onKeyDown={alTeclearPestana}
+              className={cn(
+                "-mb-px h-11 border-b-2 px-4 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                activa ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {p.nombre}
+            </button>
+          );
+        })}
+      </div>
 
-      <GestionTabla
-        label="Mesas"
-        columns={columnas}
-        rows={filas}
-        getRowId={(m) => m.id}
-        loading={cargando}
-        error={error}
-        onRetry={cargar}
-        onRowClick={abrirEdicion}
-        empty={{
-          icon: Armchair,
-          title: "Todavía no hay mesas",
-          description: "Cargá las mesas del salón para poder tomar reservas.",
-          action: botonNueva,
-        }}
-      />
+      {pestana === "mapa" ? (
+        <div role="tabpanel" id="mesas-panel-mapa" aria-labelledby="mesas-tab-mapa">
+          {cargando ? (
+            <p className="text-sm text-muted-foreground" role="status">
+              Cargando las mesas…
+            </p>
+          ) : error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : mesas.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Primero cargá las mesas en la pestaña Lista.</p>
+          ) : (
+            <EditorMapa mesas={mesas} onGuardado={setMesas} />
+          )}
+        </div>
+      ) : (
+        <div role="tabpanel" id="mesas-panel-lista" aria-labelledby="mesas-tab-lista">
+          {mesas.length > 0 ? (
+            <p className="mb-4 text-sm text-muted-foreground">
+              <span className="font-semibold text-foreground tabular-nums">{mesas.filter(disponibleDe).length}</span> de{" "}
+              <span className="tabular-nums">{mesas.length}</span> mesas habilitadas ·{" "}
+              <span className="font-semibold text-foreground tabular-nums">{capacidadTotal}</span> lugares para reservar
+            </p>
+          ) : null}
+
+          <GestionTabla
+            label="Mesas"
+            columns={columnas}
+            rows={filas}
+            getRowId={(m) => m.id}
+            loading={cargando}
+            error={error}
+            onRetry={cargar}
+            onRowClick={abrirEdicion}
+            empty={{
+              icon: Armchair,
+              title: "Todavía no hay mesas",
+              description: "Cargá las mesas del salón para poder tomar reservas.",
+              action: botonNueva,
+            }}
+          />
+        </div>
+      )}
 
       <FormularioDialog
         open={dialogAbierto}
