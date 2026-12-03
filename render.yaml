@@ -34,7 +34,7 @@ services:
     autoDeployTrigger: commit
     # Sin esto, un cambio que solo toca el frontend reinicia igual el backend.
     # Ademas de ser trabajo al vacio, es riesgoso: el buffer de mensajes de Meta
-    # vive en memoria, asi que un reinicio dentro de su ventana de 12 segundos
+    # vive en memoria, asi que un reinicio dentro de su ventana (unos segundos)
     # descarta el mensaje del cliente sin dejar rastro.
     buildFilter:
       paths:

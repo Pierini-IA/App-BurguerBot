@@ -36,6 +36,12 @@ app:
       # Tope de mensajes del simulador del panel por local y por día argentino (ADR-015).
       # Cada pedido de simulación consume tokens de OpenAI; al superarlo responde 429.
       max-por-dia: ${BOT_SIMULACION_MAX_POR_DIA:50}
+    buffer:
+      # Agrupación de mensajes seguidos del mismo cliente en chats privados antes de llamar al
+      # modelo. Cada mensaje nuevo reinicia la espera; el tope corta el grupo aunque el cliente
+      # siga escribiendo (desde su primer mensaje). Respuesta ≈ espera + lo que tarde el modelo.
+      espera-ms: ${BOT_BUFFER_ESPERA_MS:2000}
+      maximo-ms: ${BOT_BUFFER_MAXIMO_MS:8000}
   inbox:
     # Minutos sin actividad del local (toma o respuesta a mano) tras los que una conversación
     # en HUMANO vuelve sola al bot (ADR-015). 0 = apagado.

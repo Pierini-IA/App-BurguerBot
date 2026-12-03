@@ -70,7 +70,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Inbox con toma de control humana (ADR-013), con JWT y Postgres reales.
  *
  * <p>El buffer de WhatsApp está mockeado para que entregue el mensaje en el acto (en
- * producción espera 12 s) y el motor de IA devuelve una respuesta fija. Los adapters de Meta
+ * producción espera unos segundos, ver {@code MessageBufferServiceTest}) y el motor de IA devuelve una respuesta fija. Los adapters de Meta
  * están espiados y el {@link WebClient} mockeado: con {@code app.meta.dry-run-send=true} nada
  * sale hacia Graph API.</p>
  *
