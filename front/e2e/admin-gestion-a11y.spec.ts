@@ -3,8 +3,12 @@ import { auditar as auditarAxe } from "./axe";
 import { CUENTAS, login } from "./helpers";
 import type { Page } from "@playwright/test";
 
-/** Se audita el contenido de la sección y los diálogos; el shell entero lo cubre `a11y-completo.spec.ts`. */
-const auditar = (page: Page, contexto: string) => auditarAxe(page, { contexto, exclude: "aside" });
+/**
+ * Se audita la página entera con los diálogos. Antes se excluía el `aside` del sidebar; con la
+ * navegación horizontal ya no hay `aside`, y la barra superior (que también audita
+ * `a11y-completo.spec.ts`) entra en la auditoría tal cual.
+ */
+const auditar = (page: Page, contexto: string) => auditarAxe(page, { contexto });
 
 /**
  * Accesibilidad (WCAG 2.1 AA) de las pantallas de gestión del admin, en claro y oscuro:

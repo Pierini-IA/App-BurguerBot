@@ -10,7 +10,10 @@ test.describe("Smoke", () => {
     await assertSinErrores(errores);
   });
 
+  // Recoleta es PREMIUM: tiene todas las pantallas del panel (con la navegación de subtabs).
   test("admin recorre todas las secciones sin errores de consola", async ({ page }) => {
+    // 16 pantallas: con `next dev` cada una compila la primera vez
+    test.setTimeout(180_000);
     const errores = vigilarConsola(page);
     await login(page, CUENTAS.adminRecoleta, /\/admin\/dashboard/);
     for (const ruta of [
@@ -21,6 +24,13 @@ test.describe("Smoke", () => {
       "/admin/categorias",
       "/admin/extras",
       "/admin/mesas",
+      "/admin/personal",
+      "/admin/reservas",
+      "/admin/inbox",
+      "/admin/caja",
+      "/admin/bot",
+      "/admin/uso",
+      "/admin/estados",
       "/admin/configuracion",
       "/admin/reportes",
     ]) {
@@ -34,7 +44,7 @@ test.describe("Smoke", () => {
   test("superadmin recorre sus secciones sin errores", async ({ page }) => {
     const errores = vigilarConsola(page);
     await login(page, CUENTAS.superadmin, /\/superadmin/);
-    for (const ruta of ["/superadmin", "/superadmin/locales", "/superadmin/usuarios"]) {
+    for (const ruta of ["/superadmin", "/superadmin/locales", "/superadmin/usuarios", "/superadmin/uso"]) {
       await page.goto(ruta);
       await expect(page.locator("h1, h2, h4, h6").first()).toBeVisible({ timeout: 15_000 });
       await page.waitForTimeout(300);

@@ -1,7 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { CUENTAS, login, seedPedido, vigilarConsola, assertSinErrores } from "./helpers";
+import { CUENTAS, limpiarPedidos, login, seedPedido, vigilarConsola, assertSinErrores } from "./helpers";
 
 /** Requiere el backend en :8080 (ver playwright.config.ts). */
+// Cancela el pedido sembrado: no queda activo en los tableros para la próxima corrida.
+test.afterEach(async ({ request }) => {
+  await limpiarPedidos(request);
+});
+
 test.describe("Admin — Pedidos", () => {
   test("lista, filtros, detalle, avance de estado y cancelación", async ({ page, request }) => {
     const errores = vigilarConsola(page);

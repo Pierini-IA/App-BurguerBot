@@ -1,6 +1,17 @@
 import { test, expect, type Page } from "@playwright/test";
 import { auditar as auditarAxe } from "./axe";
-import { API, CUENTAS, login, seedPedido, tokenApi, vigilarConsola, assertSinErrores } from "./helpers";
+import {
+  API,
+  CUENTAS,
+  limpiarPedidos,
+  login,
+  seccionNav,
+  seedPedido,
+  subtabNav,
+  tokenApi,
+  vigilarConsola,
+  assertSinErrores,
+} from "./helpers";
 
 /**
  * Admin → Reportes (L8). Requiere el backend en :8080 con el seed de los locales demo:
@@ -10,6 +21,11 @@ import { API, CUENTAS, login, seedPedido, tokenApi, vigilarConsola, assertSinErr
 
 /** Audita el contenido de la sección (el shell del panel tiene su propia cobertura). */
 const auditar = (page: Page) => auditarAxe(page, { include: "main" });
+
+// Cancela el pedido sembrado al terminar (no queda activo en los tableros).
+test.afterEach(async ({ request }) => {
+  await limpiarPedidos(request);
+});
 
 async function esperarReportes(page: Page) {
   await expect(page.getByRole("heading", { level: 1, name: "Reportes" })).toBeVisible({ timeout: 15_000 });
@@ -29,8 +45,9 @@ test.describe("Admin — Reportes (PREMIUM)", () => {
 
     await login(page, CUENTAS.adminRecoleta, /\/admin\/dashboard/);
 
-    // el ítem del sidebar existe para un local PREMIUM
-    await page.getByRole("link", { name: /reportes/i }).first().click();
+    // navegación horizontal: Reportes es un subtab de "Negocio" para un local PREMIUM
+    await seccionNav(page, "Negocio").click();
+    await subtabNav(page, "Reportes").click();
     await expect(page).toHaveURL(/\/admin\/reportes/);
     await esperarReportes(page);
 
@@ -79,8 +96,10 @@ test.describe("Admin — Reportes sin plan Premium (402)", () => {
     const respuesta402 = page.waitForResponse((r) => r.url().includes("/api/reportes/") && r.status() === 402);
 
     await login(page, CUENTAS.adminPalermo, /\/admin\/dashboard/);
-    // sin la feature, el sidebar no ofrece Reportes
-    await expect(page.getByRole("link", { name: /reportes/i })).toHaveCount(0);
+    // sin la feature, "Negocio" no ofrece Reportes (sí sus otras pantallas, ej. Configuración)
+    await seccionNav(page, "Negocio").click();
+    await expect(subtabNav(page, "Configuración")).toBeVisible({ timeout: 15_000 });
+    await expect(subtabNav(page, "Reportes")).toHaveCount(0);
 
     await page.goto("/admin/reportes");
     await respuesta402;

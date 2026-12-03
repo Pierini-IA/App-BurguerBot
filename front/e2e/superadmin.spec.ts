@@ -1,10 +1,41 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type APIRequestContext } from "@playwright/test";
 import { auditar } from "./axe";
-import { CUENTAS, login, uniq, vigilarConsola, assertSinErrores } from "./helpers";
+import { API, CUENTAS, authHeaders, login, uniq, vigilarConsola, assertSinErrores } from "./helpers";
+
+/** Lo que crean los tests, para borrarlo por API al final (no se acumula entre corridas). */
+const creados: { locales: string[]; usuarios: string[] } = { locales: [], usuarios: [] };
+
+async function borrarCreados(request: APIRequestContext) {
+  const headers = await authHeaders(request, CUENTAS.superadmin);
+  const telefonos = creados.locales.splice(0);
+  if (telefonos.length) {
+    const locales = (await (await request.get(`${API}/superadmin/locales`, { headers })).json()) as Array<{
+      id: number;
+      telefono: string;
+    }>;
+    for (const l of locales.filter((x) => telefonos.includes(x.telefono))) {
+      await request.delete(`${API}/superadmin/locales/${l.id}`, { headers }).catch(() => undefined);
+    }
+  }
+  const usernames = creados.usuarios.splice(0);
+  if (usernames.length) {
+    const usuarios = (await (await request.get(`${API}/superadmin/usuarios`, { headers })).json()) as Array<{
+      id: number;
+      username: string;
+    }>;
+    for (const u of usuarios.filter((x) => usernames.includes(x.username))) {
+      await request.delete(`${API}/superadmin/usuarios/${u.id}`, { headers }).catch(() => undefined);
+    }
+  }
+}
 
 test.describe("SuperAdmin", () => {
   test.beforeEach(async ({ page }) => {
     await login(page, CUENTAS.superadmin, /\/superadmin/);
+  });
+
+  test.afterEach(async ({ request }) => {
+    await borrarCreados(request);
   });
 
   test("resumen muestra los totales", async ({ page }) => {
@@ -19,6 +50,7 @@ test.describe("SuperAdmin", () => {
   test("crea un local con plan y vencimiento, y se ve vencido", async ({ page }) => {
     const nombre = `Local E2E ${uniq()}`;
     const tel = "+54911" + String(Date.now()).slice(-8);
+    creados.locales.push(tel);
     await page.goto("/superadmin/locales");
 
     await page.getByRole("button", { name: /nuevo local/i }).click();
@@ -51,6 +83,7 @@ test.describe("SuperAdmin", () => {
 
   test("crea un usuario de cocina para un local", async ({ page }) => {
     const username = `coci_${uniq()}`;
+    creados.usuarios.push(username);
     await page.goto("/superadmin/usuarios");
 
     await page.getByRole("button", { name: /nuevo usuario/i }).click();

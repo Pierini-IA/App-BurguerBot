@@ -1,7 +1,13 @@
 import { test, expect } from "@playwright/test";
-import { CUENTAS, login } from "./helpers";
+import { CUENTAS, asegurarUsuario, login, seccionNav as seccion, subtabNav as subtab } from "./helpers";
 
 test.describe("Auth y roles", () => {
+  // MOSTRADOR y MOZO vienen en el seed; una base anterior a ese seed no los tiene.
+  test.beforeAll(async ({ request }) => {
+    await asegurarUsuario(request, CUENTAS.mostradorRecoleta, "ROLE_MOSTRADOR");
+    await asegurarUsuario(request, CUENTAS.mozoRecoleta, "ROLE_MOZO");
+  });
+
   test("login inválido muestra error y no redirige", async ({ page }) => {
     await page.goto("/login");
     await page.getByLabel("Usuario", { exact: true }).fill("noexiste");
@@ -15,6 +21,8 @@ test.describe("Auth y roles", () => {
     ["superadmin", CUENTAS.superadmin, /\/superadmin/],
     ["admin", CUENTAS.adminRecoleta, /\/admin\/dashboard/],
     ["cocina", CUENTAS.cocinaRecoleta, /\/cocina/],
+    ["mostrador", CUENTAS.mostradorRecoleta, /\/mostrador/],
+    ["mozo", CUENTAS.mozoRecoleta, /\/mozo/],
   ] as const) {
     test(`rol ${rol} aterriza en su panel`, async ({ page }) => {
       await login(page, cuenta, url);
@@ -42,19 +50,7 @@ test.describe("Auth y roles", () => {
     await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
   });
 
-  // Navegación horizontal: las secciones van en la barra y las pantallas, en los subtabs de la
-  // sección abierta. Reportes es un subtab de "Negocio".
-  const seccion = (page: import("@playwright/test").Page, nombre: string) =>
-    page
-      .getByRole("navigation", { name: "Navegación principal" })
-      .filter({ visible: true })
-      .getByRole("link", { name: nombre, exact: true });
-  const subtab = (page: import("@playwright/test").Page, nombre: string) =>
-    page
-      .getByRole("navigation", { name: /^Pantallas de / })
-      // el nombre puede incluir un badge (ej. "Reportes PREMIUM"), así que se matchea el comienzo
-      .getByRole("link", { name: new RegExp(`^${nombre}(\\s|$)`) });
-
+  // Navegación horizontal (helpers `seccionNav` y `subtabNav`): Reportes es un subtab de "Negocio".
   test("plan BÁSICO: Negocio no muestra Reportes", async ({ page }) => {
     await login(page, CUENTAS.adminCentro, /\/admin\/dashboard/);
     await seccion(page, "Negocio").click();

@@ -1,5 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
-import { API, CUENTAS, login, tokenApi, uniq, vigilarConsola, assertSinErrores } from "./helpers";
+import {
+  CUENTAS,
+  asegurarUsuario,
+  limpiarPedidos,
+  login,
+  registrarPedido,
+  uniq,
+  vigilarConsola,
+  assertSinErrores,
+} from "./helpers";
 
 /**
  * Alta manual de pedidos desde el panel (H-B1 de docs/PRUEBAS-LOCALES.md): sin bot ni API,
@@ -13,19 +22,14 @@ function columna(page: Page, nombre: RegExp) {
   return page.getByRole("region", { name: nombre });
 }
 
-/** El usuario MOSTRADOR viene en el seed; si la base es anterior, se crea (400 = ya existe). */
+/** El usuario MOSTRADOR viene en el seed; si la base es anterior, se crea. */
 test.beforeAll(async ({ request }) => {
-  const token = await tokenApi(request, CUENTAS.superadmin);
-  const res = await request.post(`${API}/superadmin/usuarios`, {
-    headers: { Authorization: `Bearer ${token}` },
-    data: {
-      username: MOSTRADOR.username,
-      password: MOSTRADOR.password,
-      rol: "ROLE_MOSTRADOR",
-      telefonoLocal: MOSTRADOR.tel,
-    },
-  });
-  expect([200, 201, 400]).toContain(res.status());
+  await asegurarUsuario(request, MOSTRADOR, "ROLE_MOSTRADOR");
+});
+
+// El pedido cargado a mano se cancela al final: no queda activo en los tableros.
+test.afterEach(async ({ request }) => {
+  await limpiarPedidos(request);
 });
 
 test("MOSTRADOR carga un pedido a mano y la cocina lo ve aparecer sin recargar", async ({ page, browser }) => {
@@ -68,6 +72,7 @@ test("MOSTRADOR carga un pedido a mano y la cocina lo ve aparecer sin recargar",
   await expect(toast).toBeVisible({ timeout: 15_000 });
   await expect(dialogo).toHaveCount(0);
   const id = Number((await toast.textContent())!.match(/#(\d+)/)![1]);
+  registrarPedido(id, MOSTRADOR.tel);
 
   // Mostrador: entra en "En cocina" por WebSocket.
   await expect(columna(page, /en cocina/i).getByTestId(`pedido-${id}`)).toBeVisible({ timeout: 15_000 });
