@@ -1,15 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { aviso } from "@/lib/salon/aviso";
-import { ArrowLeftRight, BellRing, Check, Plus, Receipt, Users, Wallet } from "lucide-react";
+import { ArrowLeftRight, Ban, BellRing, Check, Plus, Receipt, Users, Wallet } from "lucide-react";
 import { salonApi, type ComandaSalon, type MesaDetalle, type MesaSalon } from "@/lib/api/salon";
 import { getErrorMessage } from "@/lib/api/axios";
 import { ETIQUETA_ESTADO_MESA, tiempoAbierta } from "@/lib/salon/comanda";
 import { horaCorta, precioAR } from "@/lib/pedidos/formato";
 import { EstadoPedido } from "@/types/api";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { NotaItem } from "@/components/pedidos/nota-item";
 import { cn } from "@/lib/utils";
 import { CobrarDialog } from "./CobrarDialog";
@@ -17,7 +27,7 @@ import { MoverMesaDialog } from "./MoverMesaDialog";
 
 interface MesaVistaProps {
   mesa: MesaSalon;
-  /** Todas las mesas: para elegir a cuál mover la cuenta. */
+  /** Todas las mesas: para elegir a cuál mover la cuenta o con cuál unirla. */
   mesas: MesaSalon[];
   /** Cambia con cada aviso del salón: vuelve a pedir el detalle. */
   version: number;
@@ -32,10 +42,13 @@ const accion =
 
 /**
  * La cuenta de una mesa abierta: sus comandas con el estado de cocina, el total y las acciones
- * del mozo (agregar, marcar entregada, pedir la cuenta, cobrar y cambiar de mesa).
+ * del mozo (agregar, marcar entregada, anular una que la cocina no empezó, pedir la cuenta,
+ * cobrar y cambiar o unir la mesa).
  */
 export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, onMovida }: MesaVistaProps) {
+  const router = useRouter();
   const [detalle, setDetalle] = useState<MesaDetalle | null>(null);
+  const [aAnular, setAAnular] = useState<ComandaSalon | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [procesando, setProcesando] = useState<string | null>(null);
   const [cobrar, setCobrar] = useState(false);
@@ -65,14 +78,22 @@ export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, 
   const ejecutar = async (clave: string, tarea: () => Promise<MesaDetalle>, ok: string) => {
     setProcesando(clave);
     try {
-      setDetalle(await tarea());
+      const resultado = await tarea();
+      setDetalle(resultado);
       aviso.ok(ok);
       onCambio();
+      // Anular la última comanda libera la mesa: no queda cuenta que mostrar.
+      if (resultado.estado === "LIBRE") router.replace("/mozo");
     } catch (e) {
       aviso.error(getErrorMessage(e));
     } finally {
       setProcesando(null);
     }
+  };
+
+  const anular = (comanda: ComandaSalon) => {
+    setAAnular(null);
+    void ejecutar(`anular-${comanda.id}`, () => salonApi.cancelarComanda(mesa.id, comanda.id), `Comanda #${comanda.id} anulada`);
   };
 
   return (
@@ -128,7 +149,8 @@ export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, 
                 <Comanda
                   key={c.id}
                   comanda={c}
-                  procesando={procesando === `entregar-${c.id}`}
+                  procesando={procesando === `entregar-${c.id}` || procesando === `anular-${c.id}`}
+                  onAnular={() => setAAnular(c)}
                   onEntregar={() =>
                     void ejecutar(
                       `entregar-${c.id}`,
@@ -147,7 +169,7 @@ export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, 
             className="inline-flex h-11 w-fit items-center gap-2 self-center rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <ArrowLeftRight className="size-4" aria-hidden="true" />
-            Cambiar de mesa
+            Cambiar o unir mesa
           </button>
         </div>
       </main>
@@ -205,17 +227,53 @@ export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, 
         onOpenChange={setMover}
         mesa={actual}
         libres={mesas.filter((m) => m.estado === "LIBRE")}
+        ocupadas={mesas.filter((m) => m.estado !== "LIBRE" && m.id !== mesa.id)}
         onMovida={(destino) => {
           aviso.ok(`La cuenta pasó a la mesa ${destino.numero}`);
           onMovida(destino.id);
         }}
+        onUnida={(unida, origen) => {
+          setDetalle(unida);
+          aviso.ok(`La mesa ${origen.numero} se unió a la mesa ${unida.numero}`);
+          onCambio();
+        }}
       />
+      <AlertDialog open={aAnular !== null} onOpenChange={(o) => !o && setAAnular(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Anular la comanda #{aAnular?.id}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              La cocina todavía no la empezó. Se saca de la cuenta y el stock vuelve. No se puede deshacer: si hace
+              falta, se carga de nuevo.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="h-11">Volver</AlertDialogCancel>
+            <Button type="button" variant="destructive" className="h-11" onClick={() => aAnular && anular(aAnular)}>
+              <Ban aria-hidden="true" />
+              Anular comanda
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
 
-function Comanda({ comanda, procesando, onEntregar }: { comanda: ComandaSalon; procesando: boolean; onEntregar: () => void }) {
+function Comanda({
+  comanda,
+  procesando,
+  onEntregar,
+  onAnular,
+}: {
+  comanda: ComandaSalon;
+  procesando: boolean;
+  onEntregar: () => void;
+  onAnular: () => void;
+}) {
   const lista = comanda.estado === EstadoPedido.LISTO;
+  // Solo mientras la cocina no la empezó (ADR-023). CONFIRMADO es un PENDIENTE de datos viejos.
+  const anulable = comanda.estado === EstadoPedido.PENDIENTE || comanda.estado === EstadoPedido.CONFIRMADO;
   const entregada = comanda.estado === EstadoPedido.ENTREGADO;
   return (
     <li
@@ -261,6 +319,19 @@ function Comanda({ comanda, procesando, onEntregar }: { comanda: ComandaSalon; p
             <Check aria-hidden="true" />
             {procesando ? "Marcando…" : "Ya la llevé a la mesa"}
           </Button>
+        </div>
+      ) : anulable ? (
+        <div className="flex justify-end border-t border-border px-2 py-1">
+          <button
+            type="button"
+            disabled={procesando}
+            onClick={onAnular}
+            aria-label={`Anular la comanda #${comanda.id}`}
+            className="inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
+          >
+            <Ban className="size-4" aria-hidden="true" />
+            {procesando ? "Anulando…" : "Anular"}
+          </button>
         </div>
       ) : null}
     </li>

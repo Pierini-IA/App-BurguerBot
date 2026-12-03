@@ -43,4 +43,10 @@ public class JwtResponseDTO {
      * Teléfono del local al que pertenece el usuario.
      */
     private String telefonoLocal;
+
+    /**
+     * Nombre del local (null para SUPERADMIN). El front lo guarda en el dispositivo para el
+     * ingreso con PIN (ADR-023).
+     */
+    private String nombreLocal;
 }

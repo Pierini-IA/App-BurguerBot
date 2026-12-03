@@ -65,4 +65,12 @@ public class Usuario {
      */
     @Column(length = 255)
     private String email;
+
+    /**
+     * Hash BCrypt del PIN para entrar rápido desde el celular del salón (ADR-023). Solo MOZO y
+     * MOSTRADOR; null = sin PIN. Nunca se serializa.
+     */
+    @Column(name = "pin_hash", length = 100)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String pinHash;
 }

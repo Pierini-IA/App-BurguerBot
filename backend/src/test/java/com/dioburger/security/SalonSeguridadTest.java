@@ -3,9 +3,11 @@ package com.dioburger.security;
 import com.dioburger.model.entity.Local;
 import com.dioburger.model.entity.Mesa;
 import com.dioburger.model.entity.Producto;
+import com.dioburger.model.entity.Usuario;
 import com.dioburger.repository.LocalRepository;
 import com.dioburger.repository.MesaRepository;
 import com.dioburger.repository.ProductoRepository;
+import com.dioburger.repository.UsuarioRepository;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * ADR-019 — seguridad del salón y del rol MOZO, por HTTP con JWT real y el seed demo
+ * ADR-019 / ADR-023 — seguridad del salón, del rol MOZO y del ingreso con PIN, por HTTP con JWT real y el seed demo
  * ({@code mozo_palermo}, {@code mozo_recoleta}). Cada test corre en una transacción que se revierte.
  */
 @SpringBootTest
@@ -54,6 +56,8 @@ class SalonSeguridadTest {
     @Autowired LocalRepository localRepository;
     @Autowired MesaRepository mesaRepository;
     @Autowired ProductoRepository productoRepository;
+    @Autowired UsuarioRepository usuarioRepository;
+    @Autowired PinAttemptService pinAttemptService;
 
     Local palermo;
     Mesa mesaPalermo;
@@ -266,5 +270,183 @@ class SalonSeguridadTest {
                 .isInstanceOf(MessageDeliveryException.class);
         assertThatThrownBy(() -> stomp.autorizarSuscripcion(mozo, "/topic/inbox/" + TEL_PALERMO))
                 .isInstanceOf(MessageDeliveryException.class);
+    }
+
+    // ---------- ADR-023: PIN, personal, cuenta dividida, unir, anular y propinas ----------
+
+    @Test
+    @DisplayName("PIN: el admin lo define por /api/admin/personal y el mozo entra por /api/auth/pin con el mismo JWT del login")
+    void ingresoConPinPorHttp() throws Exception {
+        Usuario mozo = usuarioRepository.findByUsername("mozo_palermo").orElseThrow();
+        pinAttemptService.registrarExito(TEL_PALERMO);
+
+        mvc.perform(como("admin_palermo", get("/api/admin/personal")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.username == 'mozo_palermo')].puedePin").value(hasItem(true)))
+                .andExpect(jsonPath("$[?(@.username == 'admin_palermo')]").isEmpty());
+        mvc.perform(como("admin_palermo", json(put("/api/admin/personal/" + mozo.getId() + "/pin"), "{\"pin\":\"7319\"}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("mozo_palermo"))
+                .andExpect(jsonPath("$.tienePin").value(true))
+                .andExpect(jsonPath("$.pin").doesNotExist());
+
+        String respuesta = mvc.perform(json(post("/api/auth/pin"),
+                        "{\"telefonoLocal\":\"" + TEL_PALERMO + "\",\"pin\":\"7319\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("mozo_palermo"))
+                .andExpect(jsonPath("$.rol").value("ROLE_MOZO"))
+                .andExpect(jsonPath("$.telefonoLocal").value(TEL_PALERMO))
+                .andExpect(jsonPath("$.nombreLocal").isNotEmpty())
+                .andExpect(jsonPath("$.type").value("Bearer"))
+                .andReturn().getResponse().getContentAsString();
+        String token = JsonPath.read(respuesta, "$.token");
+        // El token sirve para el salón
+        mvc.perform(get("/api/salon/mesas").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+
+        // PIN incorrecto → 401 con el mensaje genérico
+        mvc.perform(json(post("/api/auth/pin"), "{\"telefonoLocal\":\"" + TEL_PALERMO + "\",\"pin\":\"0000\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("PIN incorrecto"));
+        pinAttemptService.registrarExito(TEL_PALERMO);
+    }
+
+    @Test
+    @DisplayName("PIN: 5 intentos fallidos contra un local → 429 aunque después venga un PIN válido")
+    void ingresoConPinSeBloquea() throws Exception {
+        String telCentro = "+5491112345678";
+        pinAttemptService.registrarExito(telCentro);
+        String cuerpo = "{\"telefonoLocal\":\"" + telCentro + "\",\"pin\":\"1234\"}";
+        try {
+            for (int i = 0; i < 4; i++) {
+                mvc.perform(json(post("/api/auth/pin"), cuerpo)).andExpect(status().isUnauthorized());
+            }
+            mvc.perform(json(post("/api/auth/pin"), cuerpo))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("10 minutos")));
+            mvc.perform(json(post("/api/auth/pin"), cuerpo)).andExpect(status().isTooManyRequests());
+            // Un local inexistente responde igual que un PIN incorrecto (no revela nada)
+            mvc.perform(json(post("/api/auth/pin"), "{\"telefonoLocal\":\"+5490000000001\",\"pin\":\"1234\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.message").value("PIN incorrecto"));
+        } finally {
+            pinAttemptService.registrarExito(telCentro);
+            pinAttemptService.registrarExito("+5490000000001");
+        }
+    }
+
+    @Test
+    @DisplayName("Personal: MOZO/COCINA 403; PIN repetido 409; usuario de otro local 404; formato inválido 400")
+    void personalPorHttp() throws Exception {
+        Usuario mozo = usuarioRepository.findByUsername("mozo_palermo").orElseThrow();
+        Usuario mostrador = usuarioRepository.findByUsername("mostrador_palermo").orElseThrow();
+        Usuario mozoRecoleta = usuarioRepository.findByUsername("mozo_recoleta").orElseThrow();
+
+        mvc.perform(como("mozo_palermo", get("/api/admin/personal"))).andExpect(status().isForbidden());
+        mvc.perform(como("cocina_palermo", get("/api/admin/personal"))).andExpect(status().isForbidden());
+        mvc.perform(como("mozo_palermo", json(put("/api/admin/personal/" + mozo.getId() + "/pin"), "{\"pin\":\"1111\"}")))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(como("admin_palermo", json(put("/api/admin/personal/" + mozo.getId() + "/pin"), "{\"pin\":\"12\"}")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(como("admin_palermo", json(put("/api/admin/personal/" + mozo.getId() + "/pin"), "{\"pin\":\"8642\"}")))
+                .andExpect(status().isOk());
+        mvc.perform(como("admin_palermo", json(put("/api/admin/personal/" + mostrador.getId() + "/pin"), "{\"pin\":\"8642\"}")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("otra persona")));
+        mvc.perform(como("admin_palermo", json(put("/api/admin/personal/" + mozoRecoleta.getId() + "/pin"), "{\"pin\":\"1111\"}")))
+                .andExpect(status().isNotFound());
+        mvc.perform(como("admin_palermo", delete("/api/admin/personal/" + mozo.getId() + "/pin")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tienePin").value(false));
+        mvc.perform(como("superadmin", get("/api/admin/personal").param("telefonoLocal", TEL_RECOLETA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].username", hasItem("mozo_recoleta")));
+    }
+
+    @Test
+    @DisplayName("Cuenta dividida por HTTP: si no suma el total 400 con el faltante; si suma, 200 con los pagos")
+    void cobrarDivididoPorHttp() throws Exception {
+        String mesa = "/api/salon/mesas/" + mesaPalermo.getId();
+        mvc.perform(como("mozo_palermo", json(post(mesa + "/comandas"), comanda(2)))).andExpect(status().isCreated());
+
+        mvc.perform(como("mozo_palermo", json(post(mesa + "/cobrar"),
+                        "{\"pagos\":[{\"medioPago\":\"EFECTIVO\",\"monto\":10000},{\"medioPago\":\"QR\",\"monto\":5000}]}")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("falta asignar")));
+
+        mvc.perform(como("mozo_palermo", json(post(mesa + "/cobrar"),
+                        "{\"pagos\":[{\"medioPago\":\"EFECTIVO\",\"monto\":8000},{\"medioPago\":\"QR\",\"monto\":12000}],\"propina\":2000}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(20000.0))
+                .andExpect(jsonPath("$.propina").value(2000))
+                .andExpect(jsonPath("$.medioPago").value("QR"))
+                .andExpect(jsonPath("$.pagos.length()").value(2))
+                .andExpect(jsonPath("$.pagos[0].medioPago").value("EFECTIVO"))
+                .andExpect(jsonPath("$.pagos[0].monto").value(8000))
+                .andExpect(jsonPath("$.pagos[1].medioPago").value("QR"));
+        mvc.perform(como("mozo_palermo", get(mesa))).andExpect(jsonPath("$.estado").value("LIBRE"));
+    }
+
+    @Test
+    @DisplayName("Unir y anular por HTTP: 200 en el local propio, 409 si la cocina ya empezó, 404 contra otro local")
+    void unirYAnularPorHttp() throws Exception {
+        String mesa = "/api/salon/mesas/" + mesaPalermo.getId();
+        String otra = "/api/salon/mesas/" + otraMesaPalermo.getId();
+
+        // Unir con la otra mesa libre → 409
+        mvc.perform(como("mozo_palermo", json(post(mesa + "/comandas"), comanda(2)))).andExpect(status().isCreated());
+        mvc.perform(como("mozo_palermo", json(post(mesa + "/unir"), "{\"origenMesaId\":" + otraMesaPalermo.getId() + "}")))
+                .andExpect(status().isConflict());
+        String creada = mvc.perform(como("mozo_palermo", json(post(otra + "/comandas"), comanda(3))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        Number comandaOtra = JsonPath.read(creada, "$.comandasDetalle[0].id");
+
+        mvc.perform(como("mozo_palermo", json(post(mesa + "/unir"), "{\"origenMesaId\":" + mesaRecoleta.getId() + "}")))
+                .andExpect(status().isNotFound());
+        mvc.perform(como("mozo_palermo", json(post(mesa + "/unir"), "{\"origenMesaId\":" + otraMesaPalermo.getId() + "}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(mesaPalermo.getId()))
+                .andExpect(jsonPath("$.comensales").value(5))
+                .andExpect(jsonPath("$.comandas").value(2))
+                .andExpect(jsonPath("$.total").value(40000.0));
+        mvc.perform(como("mozo_palermo", get(otra))).andExpect(jsonPath("$.estado").value("LIBRE"));
+
+        // Anular: de otro local 404; ya en cocina 409; PENDIENTE 200
+        mvc.perform(como("mozo_palermo", post("/api/salon/mesas/" + mesaRecoleta.getId() + "/comandas/" + comandaOtra + "/cancelar")))
+                .andExpect(status().isNotFound());
+        mvc.perform(como("cocina_palermo", post("/api/cocina/pedidos/" + comandaOtra + "/iniciar-preparacion")))
+                .andExpect(status().isOk());
+        mvc.perform(como("mozo_palermo", post(mesa + "/comandas/" + comandaOtra + "/cancelar")))
+                .andExpect(status().isConflict());
+        String detalle = mvc.perform(como("mozo_palermo", get(mesa))).andReturn().getResponse().getContentAsString();
+        List<Number> pendientes = JsonPath.read(detalle, "$.comandasDetalle[?(@.estado == 'PENDIENTE')].id");
+        Number pendiente = pendientes.get(0);
+        mvc.perform(como("mozo_palermo", post(mesa + "/comandas/" + pendiente + "/cancelar")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.comandas").value(1))
+                .andExpect(jsonPath("$.total").value(20000.0));
+        // COCINA no entra al salón
+        mvc.perform(como("cocina_palermo", post(mesa + "/comandas/" + comandaOtra + "/cancelar")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Propinas: plan sin reportes (Palermo, ESTANDAR) 402; Recoleta PREMIUM 200; MOZO 403")
+    void propinasPorHttp() throws Exception {
+        String hoy = java.time.LocalDate.now().toString();
+        mvc.perform(como("admin_palermo", get("/api/reportes/propinas").param("desde", hoy).param("hasta", hoy)))
+                .andExpect(status().isPaymentRequired());
+        mvc.perform(como("mozo_recoleta", get("/api/reportes/propinas").param("desde", hoy).param("hasta", hoy)))
+                .andExpect(status().isForbidden());
+        mvc.perform(como("admin_recoleta", get("/api/reportes/propinas").param("desde", hoy).param("hasta", hoy)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalPropinas").isNumber())
+                .andExpect(jsonPath("$.mesasCobradas").isNumber())
+                .andExpect(jsonPath("$.mesasConPropina").isNumber())
+                .andExpect(jsonPath("$.porcentajePromedio").isNumber())
+                .andExpect(jsonPath("$.porMozo").isArray());
+        mvc.perform(como("admin_recoleta", get("/api/reportes/propinas").param("desde", hoy)))
+                .andExpect(status().isBadRequest());
     }
 }

@@ -39,6 +39,8 @@ export interface LoginResponse {
   username: string;
   rol: string; // "ROLE_SUPERADMIN", "ROLE_ADMIN", "ROLE_COCINA", "ROLE_MOSTRADOR"
   telefonoLocal?: string;
+  /** Nombre del local (ADR-023): se guarda en el dispositivo para el ingreso con PIN. */
+  nombreLocal?: string | null;
 }
 
 /**

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { aviso } from "@/lib/salon/aviso";
-import { ArrowLeft, LayoutDashboard, LogOut } from "lucide-react";
+import { ArrowLeft, LayoutDashboard, LogOut, UsersRound } from "lucide-react";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { useLocal } from "@/lib/context/LocalContext";
 import { useSalon } from "@/lib/salon/useSalon";
@@ -50,6 +50,12 @@ export function MozoApp() {
     router.push("/login");
   };
 
+  // Dispositivo compartido (ADR-023): sale este mozo y entra el siguiente con su PIN.
+  const cambiarDeMozo = () => {
+    logout();
+    router.push("/login/pin");
+  };
+
   const titulo = mesa ? `Mesa ${mesa.numero}` : (nombreLocal ?? "Salón");
   const volverA = mesa ? (cargar && mesa.estado !== "LIBRE" ? `/mozo?mesa=${mesa.id}` : "/mozo") : null;
 
@@ -77,6 +83,11 @@ export function MozoApp() {
           </Link>
         ) : null}
         <ThemeToggle className={botonBarra} />
+        {!esAdmin ? (
+          <button type="button" onClick={cambiarDeMozo} aria-label="Cambiar de mozo" className={botonBarra}>
+            <UsersRound aria-hidden="true" />
+          </button>
+        ) : null}
         <button type="button" onClick={cerrarSesion} aria-label="Cerrar sesión" className={botonBarra}>
           <LogOut aria-hidden="true" />
         </button>

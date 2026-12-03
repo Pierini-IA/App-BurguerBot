@@ -1,5 +1,6 @@
 package com.dioburger.salon;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.math.BigDecimal;
@@ -53,16 +54,56 @@ public final class SalonDTO {
     public record ItemNuevo(Long productoId, Integer cantidad, List<Long> extrasIds, String observaciones) {
     }
 
-    /** Cuerpo de {@code POST /mesas/{id}/cobrar}. La propina es opcional. */
-    public record Cobrar(String medioPago, BigDecimal propina) {
+    /**
+     * Cuerpo de {@code POST /mesas/{id}/cobrar}. La propina es opcional y es de la mesa entera.
+     *
+     * <ul>
+     *   <li>Un solo pago: {@code {"medioPago": "EFECTIVO", "propina": 1500}}.</li>
+     *   <li>Cuenta dividida (ADR-023): {@code {"pagos": [{"medioPago": "EFECTIVO", "monto": 10000},
+     *       {"medioPago": "QR", "monto": 15000}], "propina": 1500}}. Los montos tienen que sumar
+     *       exactamente el total de la mesa; con {@code pagos} se ignora {@code medioPago}.</li>
+     * </ul>
+     */
+    public record Cobrar(String medioPago, BigDecimal propina, List<PagoNuevo> pagos) {
+
+        @JsonCreator
+        public Cobrar {
+        }
+
+        /** Un solo pago (el cuerpo de siempre). */
+        public Cobrar(String medioPago, BigDecimal propina) {
+            this(medioPago, propina, null);
+        }
+
+        /** ¿Viene la cuenta dividida? */
+        public boolean dividida() {
+            return pagos != null && !pagos.isEmpty();
+        }
+    }
+
+    /** Una parte de la cuenta dividida. */
+    public record PagoNuevo(String medioPago, BigDecimal monto) {
     }
 
     /** Cuerpo de {@code POST /mesas/{id}/mover}. */
     public record Mover(Long destinoMesaId) {
     }
 
-    /** Respuesta de cobrar: lo que se cobró y cuántas comandas se cerraron. */
+    /** Cuerpo de {@code POST /mesas/{id}/unir}: la mesa que se suma a esta (ADR-023). */
+    public record Unir(Long origenMesaId) {
+    }
+
+    /**
+     * Respuesta de cobrar: lo que se cobró y cuántas comandas se cerraron.
+     *
+     * @param medioPago el del pago más grande (es el que queda en las comandas)
+     * @param pagos     los pagos de la cuenta; uno solo si no se dividió
+     */
     public record Cobro(Long mesaId, Integer numero, BigDecimal total, BigDecimal propina, String medioPago,
-                        int comandas) {
+                        int comandas, List<Pago> pagos) {
+    }
+
+    /** Un pago registrado de la cuenta. */
+    public record Pago(String medioPago, BigDecimal monto) {
     }
 }

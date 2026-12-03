@@ -1001,3 +1001,64 @@ y a rehacer los tableros.
 unir mesas; tiempos o pasos (entrada, principal, postre) y "marchar" un plato; ingreso rápido del
 mozo con PIN; modo sin conexión; cancelar o corregir una comanda desde la pantalla del mozo (hoy
 la cancela ADMIN desde el tablero); propina en los reportes; gating por plan del salón.
+
+## ADR-023 — Salón v2: PIN del mozo, cuenta dividida, unir mesas, propinas y anular comandas
+
+**Contexto.** El salón (ADR-019) funcionaba, pero en un servicio real faltaban cosas: el celular o
+la tablet del local lo comparten varios mozos y escribir usuario y contraseña cada vez es lento;
+las mesas piden pagar en partes; se juntan mesas; el dueño quiere ver las propinas; y una comanda
+mandada por error solo la podía cancelar el admin desde el tablero.
+
+**Decisión.**
+- **Ingreso con PIN.** `usuarios.pin_hash` (BCrypt, nullable). El admin lo define o lo quita en
+  Salón → Personal (`GET /api/admin/personal`, `PUT /api/admin/personal/{id}/pin {pin}`,
+  `DELETE /api/admin/personal/{id}/pin`). De 4 a 6 números, único dentro del local (409 si otra
+  persona ya lo usa). Solo **MOZO y MOSTRADOR** pueden tener PIN: cocina no lo necesita y un
+  admin con PIN abriría el panel completo con 4 números.
+- **`POST /api/auth/pin {telefonoLocal, pin}`** devuelve el mismo JWT que el login normal (más
+  `nombreLocal`). Cualquier falla (local que no existe, PIN de nadie, rol sin PIN) responde
+  igual: 401 "PIN incorrecto". Nunca dice si un PIN existe.
+- **Límite de intentos por local:** 5 fallos en 10 minutos bloquean el PIN de ese local por 10
+  minutos (429). Es por local y no por IP porque los mozos comparten el wifi del local y el
+  espacio de PINs es chico: lo que hay que frenar es probar PINs contra un local. Costo
+  aceptado: alguien de afuera puede bloquear el PIN de un local 10 minutos; el login con usuario
+  y contraseña sigue andando. En memoria, como `LoginAttemptService` (una sola instancia).
+- **Dispositivo vinculado.** El front guarda `telefonoLocal` y el nombre del local en
+  localStorage en cada login de alguien del local. `/login/pin` es pública y usa ese local; sin
+  vínculo manda al login normal. El teclado se manda solo al llegar a 6 números; con 4 o 5 se
+  confirma con "Entrar" (el dispositivo no sabe de qué largo es cada PIN). En la pantalla del
+  mozo, "Cambiar de mozo" cierra la sesión y vuelve al teclado.
+- **Cuenta dividida por monto.** `cobrar` acepta `{pagos: [{medioPago, monto}], propina?}` (hasta
+  20 partes, montos mayores a cero con hasta 2 decimales) además del `{medioPago, propina?}` de
+  siempre. La suma tiene que dar exacto el total de la cuenta (sin propina): si no, 400 con lo
+  que falta o sobra. Cada parte queda en la tabla nueva `pagos_mesa` (local, cuenta, mesa,
+  cierre, medio, monto, propina, total, mozo, quién cobró). Las comandas guardan el medio del
+  pago más grande, así los reportes por medio de pago siguen andando sin cambios. La propina va
+  en la fila del pago más grande y, como antes, en la comanda más reciente. La respuesta
+  (`Cobro`) suma `pagos`. El cobro simple también escribe su fila, así `pagos_mesa` tiene todas
+  las cuentas; la migración copia las cuentas ya cerradas (sin mozo, que antes no quedaba).
+- **Por qué por monto y no por ítem.** Es lo que se hace en la mesa ("pagamos en 3", "yo pongo
+  20.000 con tarjeta y el resto en efectivo") y no obliga a llevar un estado de pago por ítem ni
+  a partir ítems compartidos. El diálogo ofrece partes iguales (2 a 10, en pesos enteros, la
+  última absorbe el redondeo) o montos distintos, muestra en vivo lo que falta o sobra y no deja
+  confirmar hasta que cierre.
+- **Unir mesas.** `POST /api/salon/mesas/{mesaId}/unir {origenMesaId}`: las dos abiertas (409 si
+  no), de otro local 404. Las comandas de la origen pasan a la destino, se suman los comensales,
+  la destino conserva su hora de apertura, la origen queda libre y se limpia la cuenta pedida.
+  Lock sobre las dos mesas en orden de id. En el front, "Cambiar de mesa" pasa a "Cambiar o unir
+  mesa", con la confirmación del total que queda.
+- **Propinas en reportes.** `GET /api/reportes/propinas?desde&hasta` con el mismo plan que los
+  demás reportes (`REPORTES_AVANZADOS`, si no 402), para ADMIN: total, mesas cobradas, mesas con
+  propina, % promedio (solo de las mesas que dejaron propina) y el detalle por mozo. Sale de
+  `pagos_mesa`; el mozo es el que abrió la mesa.
+- **Anular una comanda.** `POST /api/salon/mesas/{mesaId}/comandas/{pedidoId}/cancelar`, solo
+  mientras la cocina no la empezó (PENDIENTE; CONFIRMADO de datos viejos); si no, 409. Devuelve
+  el stock, la pasa a CANCELADO y, si era la única, libera la mesa. Va por
+  `PedidoService.cancelarComandaDeSalon` (WebSocket y eventos como cualquier cambio de estado),
+  sin tocar `PedidoStateMachine`.
+- Migración `V27__mozo_pin_y_cuentas.sql`.
+
+**Queda para después.** Dividir por ítem o por comensal; tiempos o pasos (entrada, principal,
+postre); caja por mozo y propinas repartidas entre el equipo; largo de PIN fijo por local (para
+mandar solo con 4); bloqueo de PIN compartido entre instancias (hoy en memoria); que el mozo de
+la propina sea el que cobró y no el que abrió la mesa; deshacer una unión de mesas.

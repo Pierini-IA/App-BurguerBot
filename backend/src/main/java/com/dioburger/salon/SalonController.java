@@ -28,8 +28,10 @@ import java.util.List;
  *   <li>POST /api/salon/mesas/{mesaId}/comandas — manda ítems a cocina (abre la mesa si está libre)</li>
  *   <li>POST /api/salon/mesas/{mesaId}/comandas/{pedidoId}/entregar — comanda llevada a la mesa</li>
  *   <li>POST /api/salon/mesas/{mesaId}/pedir-cuenta</li>
- *   <li>POST /api/salon/mesas/{mesaId}/cobrar — cierra la cuenta y libera la mesa</li>
+ *   <li>POST /api/salon/mesas/{mesaId}/comandas/{pedidoId}/cancelar — anula una comanda PENDIENTE (ADR-023)</li>
+ *   <li>POST /api/salon/mesas/{mesaId}/cobrar — cierra la cuenta (de una vez o dividida) y libera la mesa</li>
  *   <li>POST /api/salon/mesas/{mesaId}/mover — pasa la cuenta a otra mesa libre</li>
+ *   <li>POST /api/salon/mesas/{mesaId}/unir — suma a esta mesa la cuenta de otra mesa abierta (ADR-023)</li>
  * </ul>
  */
 @RestController
@@ -76,7 +78,8 @@ public class SalonController extends BaseController {
     public ResponseEntity<SalonDTO.Cobro> cobrar(@PathVariable Long mesaId,
                                                  @RequestParam(required = false) String telefonoLocal,
                                                  @RequestBody SalonDTO.Cobrar cobro) {
-        return ResponseEntity.ok(salonService.cobrar(obtenerLocal(telefonoLocal), mesaId, cobro));
+        return ResponseEntity.ok(salonService.cobrar(obtenerLocal(telefonoLocal), mesaId, cobro,
+                tenantGuard.usuarioActual().username()));
     }
 
     @PostMapping("/mesas/{mesaId}/mover")
@@ -84,5 +87,19 @@ public class SalonController extends BaseController {
                                                @RequestParam(required = false) String telefonoLocal,
                                                @RequestBody SalonDTO.Mover destino) {
         return ResponseEntity.ok(salonService.mover(obtenerLocal(telefonoLocal), mesaId, destino.destinoMesaId()));
+    }
+
+    @PostMapping("/mesas/{mesaId}/unir")
+    public ResponseEntity<SalonDTO.Mesa> unir(@PathVariable Long mesaId,
+                                              @RequestParam(required = false) String telefonoLocal,
+                                              @RequestBody SalonDTO.Unir origen) {
+        return ResponseEntity.ok(salonService.unir(obtenerLocal(telefonoLocal), mesaId, origen.origenMesaId()));
+    }
+
+    @PostMapping("/mesas/{mesaId}/comandas/{pedidoId}/cancelar")
+    public ResponseEntity<SalonDTO.Mesa> cancelarComanda(@PathVariable Long mesaId, @PathVariable Long pedidoId,
+                                                         @RequestParam(required = false) String telefonoLocal) {
+        return ResponseEntity.ok(salonService.cancelarComanda(obtenerLocal(telefonoLocal), mesaId, pedidoId,
+                tenantGuard.usuarioActual().username()));
     }
 }
