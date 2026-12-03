@@ -36,6 +36,7 @@ import java.util.Arrays;
  * - /api/admin/** - Solo ROLE_ADMIN
  * - /api/cocina/** - ROLE_ADMIN, ROLE_COCINA, ROLE_MOSTRADOR o ROLE_SUPERADMIN
  * - /api/salon/** - ROLE_MOZO, ROLE_ADMIN o ROLE_SUPERADMIN
+ * - /api/caja/** - ROLE_ADMIN, ROLE_MOSTRADOR o ROLE_SUPERADMIN (historial: sin MOSTRADOR)
  * - /api/local/** - Autenticado (cualquier rol)
  * 
  * @author Dio Burger Team
@@ -113,6 +114,9 @@ public class SecurityConfig {
                         
                         // Salón: mozo y gestión (ADR-019). El mozo no entra a /api/admin ni a /api/cocina.
                         .requestMatchers("/api/salon/**").hasAnyRole("MOZO", "ADMIN", "SUPERADMIN")
+
+                        // Caja (ADR-022): mostrador y gestión. El historial es solo de gestión (@PreAuthorize).
+                        .requestMatchers("/api/caja/**").hasAnyRole("ADMIN", "MOSTRADOR", "SUPERADMIN")
 
                         // Endpoints del local (cualquier usuario autenticado)
                         .requestMatchers("/api/local/**").authenticated()

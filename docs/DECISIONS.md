@@ -1048,3 +1048,64 @@ Messenger): las conversaciones y los pedidos que toma. La gestión (panel, cocin
 avisos de consumo, facturas o cobro. Tampoco se mide el consumo de tokens de OpenAI: el cliente no
 expone el `usage` de la respuesta y agregarlo toca el contrato de `ChatCompletionResult` que usan
 el agente y sus tests; queda para cuando se defina el precio.
+
+## ADR-022 — Caja: apertura, movimientos y cierre con arqueo
+
+**Contexto.** El local cobra durante el turno por distintos medios (efectivo, transferencia,
+tarjetas, QR), pero no tenía cómo abrir la caja con un monto inicial, anotar el efectivo que
+entra o sale a mano ni contar al final y ver si falta o sobra plata. Los sistemas de
+restaurante conocidos (Fudo y similares) lo tienen.
+
+**Decisión.**
+- **Tabla `cajas`** (un turno de caja): local, `abierta_en`, `abierta_por` (username),
+  `monto_inicial`, y al cerrar `cerrada_en`, `cerrada_por`, `efectivo_contado`, `diferencia` y
+  `observaciones`. **Como mucho una abierta por local**: índice único parcial
+  `(local_id) WHERE cerrada_en IS NULL`. Abrir con otra abierta → 409 (si dos aperturas
+  compiten, salta el índice y también es 409).
+- **Tabla `caja_movimientos`**: caja, tipo `INGRESO | EGRESO`, `monto` (> 0), `concepto`,
+  `creado_en`, `creado_por`. Solo para efectivo cargado a mano: cambio, pago a proveedor,
+  retiro. Las ventas no son movimientos.
+- **Las ventas se calculan, no se copian.** El resumen sale de los pedidos del local en la
+  ventana del turno (`abierta_en` → `cerrada_en`, o ahora si sigue abierta), agrupados por
+  `medioPago`. Cuenta un pedido si **no está CANCELADO**, **su pago no está RECHAZADO** y su
+  momento de pago cae en la ventana:
+  - `SALON`: `cuenta_cerrada_en` (cuando se cobró la mesa). Una comanda con la cuenta abierta
+    no cuenta todavía, aunque se haya pedido antes de abrir la caja.
+  - `DELIVERY` y `RETIRAR`: `hora_pedido`. El pedido no guarda cuándo se entregó ni cuándo se
+    pagó (el `estado_pago` solo lo marca el salón), así que la venta se toma en el momento en
+    que se registra. Un pedido que se cancela después deja de contar mientras la caja siga
+    abierta.
+  - Las propinas (`pedidos.propina`) se muestran aparte y no suman al total ni al esperado (en
+    general se las lleva el mozo).
+- **Cuentas.** `efectivoEsperado = montoInicial + ventas en EFECTIVO + ingresos − egresos`.
+  `diferencia = efectivoContado − efectivoEsperado` (negativa = faltante, positiva = sobrante).
+- **Cierre congelado.** Al cerrar se guardan en la fila `total_ventas`, `propinas`, `ingresos`,
+  `egresos`, `efectivo_esperado`, `pedidos` y `ventas_por_medio` (JSON). Una caja cerrada se
+  lee de ahí: cancelar o editar un pedido después no cambia un turno ya cerrado.
+- **API `/api/caja`** (`CajaController` + `CajaService`, local por `TenantGuard`, caja de otro
+  local → 404, estado que no admite la operación → 409 `CajaEstadoInvalidoException`):
+  `GET /actual` (200 con el resumen en vivo, o 204), `POST /abrir` `{montoInicial}` (201),
+  `POST /movimientos` `{tipo, monto, concepto}` (201, devuelve la caja), `POST /cerrar`
+  `{efectivoContado, observaciones?}` (200 con el resumen final), `GET /historial?desde&hasta`
+  (cerradas por fecha de apertura, la más nueva primero; sin fechas, los últimos 30 días) y
+  `GET /{id}` (detalle con movimientos). Resumen: `ventasPorMedio [{medioPago, cantidad, total}]`
+  (siempre los cinco medios), `totalVentas`, `propinas`, `ingresos`, `egresos`,
+  `efectivoEsperado`, `pedidos`, `abierta` y los campos de la caja. Montos `BigDecimal` con dos
+  decimales.
+- **Roles.** ADMIN y MOSTRADOR del local operan la caja; SUPERADMIN con `telefonoLocal`. El
+  historial y el detalle por id son solo de ADMIN y SUPERADMIN. COCINA y MOZO no entran.
+- **Front.** `/admin/caja` (subtab "Caja" en Negocio) con pestañas Turno actual / Historial, y un
+  botón "Caja" en la barra del mostrador que abre el mismo componente en una hoja, sin
+  historial. Los montos aceptan "1.500,50".
+- Migración `V26__caja.sql`.
+
+**Por qué calcular y no copiar.** Copiar cada venta a la caja obligaba a engancharse en todos
+los lugares donde un pedido se crea, se cobra o se cancela (bot, mostrador, salón, Mercado
+Pago) y a mantener las dos cosas sincronizadas. Calculando sobre los pedidos, la caja no toca
+ese código y coincide con lo que muestran los tableros; congelar al cierre da la estabilidad
+que necesita un arqueo ya hecho.
+
+**Queda para después.** Varias cajas por local (barra, salón, mostrador); caja por mozo o por
+usuario; cobro con más de un medio de pago; facturación fiscal; exportar reportes X/Z; guardar
+en el pedido cuándo se pagó o entregó para no depender de `hora_pedido`; reabrir o corregir un
+cierre.
