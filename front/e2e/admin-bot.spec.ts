@@ -206,11 +206,14 @@ async function abrir(page: Page, esc: Escenario) {
 }
 
 test.describe("Admin — Bot (API simulada)", () => {
-  test("carga: datos guardados, plantilla en uso, interruptor y entrada en el sidebar", async ({ page }) => {
+  test("carga: datos guardados, plantilla en uso, interruptor y subtab «Bot» en la navegación", async ({ page }) => {
     const esc = escenario();
     await abrir(page, esc);
 
-    await expect(page.getByRole("link", { name: "Bot", exact: true })).toBeVisible();
+    // navegación horizontal: "Bot" es un subtab de la sección "Negocio"
+    await expect(
+      page.getByRole("navigation", { name: "Pantallas de Negocio" }).getByRole("link", { name: "Bot", exact: true })
+    ).toBeVisible();
     await expect(page.getByTestId("plantilla-CLASICA")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByLabel("Tono")).toHaveValue("AMABLE");
     await expect(page.getByLabel("Costo de envío (opcional)")).toHaveValue("1500");
@@ -405,7 +408,7 @@ test.describe("Admin — Bot (API simulada)", () => {
     await expect(page.getByLabel("Mensaje del cliente")).toHaveCount(0);
   });
 
-  test("sin la feature BOT_WHATSAPP: sin entrada en el sidebar y la página bloqueada con el upsell", async ({ page }) => {
+  test("sin la feature BOT_WHATSAPP: sin subtab «Bot» y la página bloqueada con el upsell", async ({ page }) => {
     const esc = escenario({ features: ["SISTEMA_RESERVAS"] });
     await abrir(page, esc);
     await expect(page.getByRole("link", { name: "Bot", exact: true })).toHaveCount(0);

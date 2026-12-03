@@ -1,30 +1,31 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { auditar } from "./axe";
-import { API, CUENTAS, login, seedPedido, tokenApi, vigilarConsola, assertSinErrores } from "./helpers";
+import {
+  API,
+  CUENTAS,
+  asegurarUsuario,
+  limpiarPedidos,
+  login,
+  seedPedido,
+  tokenApi,
+  vigilarConsola,
+  assertSinErrores,
+} from "./helpers";
 
 /** Espía de `window.print` que instala el test para capturar la comanda impresa. */
 type PrintSpy = { __print: { calls: number; comanda: string } };
 
-/**
- * Usuario MOSTRADOR del local Recoleta. Viene en el seed; si la base es anterior al seed que
- * lo agregó, se crea por API (un 400 = ya existe).
- */
+/** Usuario MOSTRADOR del local Recoleta (viene en el seed; en una base anterior se crea). */
 const MOSTRADOR_RECOLETA = CUENTAS.mostradorRecoleta;
 
 async function asegurarMostrador(request: APIRequestContext) {
-  const token = await tokenApi(request, CUENTAS.superadmin);
-  const res = await request.post(`${API}/superadmin/usuarios`, {
-    headers: { Authorization: `Bearer ${token}` },
-    data: {
-      username: MOSTRADOR_RECOLETA.username,
-      password: MOSTRADOR_RECOLETA.password,
-      rol: "ROLE_MOSTRADOR",
-      telefonoLocal: MOSTRADOR_RECOLETA.tel,
-    },
-  });
-  // 400 = ya existe (corrida anterior contra la misma base)
-  expect([200, 201, 400], `crear usuario mostrador (status ${res.status()})`).toContain(res.status());
+  await asegurarUsuario(request, MOSTRADOR_RECOLETA, "ROLE_MOSTRADOR");
 }
+
+// Cancela los pedidos que sembró cada test: el tablero no acumula pedidos de corridas viejas.
+test.afterEach(async ({ request }) => {
+  await limpiarPedidos(request);
+});
 
 /** Avanza un pedido por API como ADMIN del local (para preparar el escenario). */
 async function avanzarComoAdmin(request: APIRequestContext, id: number, pasos: string[]) {
