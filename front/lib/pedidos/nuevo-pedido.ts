@@ -44,6 +44,14 @@ export const MEDIOS_PAGO: Array<{ valor: string; etiqueta: string }> = [
   { valor: "QR", etiqueta: "QR" },
 ];
 
+/** Mercado Pago (ADR-021): se ofrece solo si el local lo tiene conectado y activo. */
+export const MEDIO_MERCADO_PAGO = { valor: "MERCADO_PAGO", etiqueta: "Mercado Pago (link de pago)" };
+
+/** Medios del alta manual: los de siempre, más Mercado Pago si el local puede cobrar con él. */
+export function mediosPagoDisponibles(conMercadoPago: boolean): Array<{ valor: string; etiqueta: string }> {
+  return conMercadoPago ? [...MEDIOS_PAGO, MEDIO_MERCADO_PAGO] : MEDIOS_PAGO;
+}
+
 /** `null` si el teléfono es el de relleno de un pedido de mostrador. */
 export function telefonoVisible(telefono?: string | null): string | null {
   if (!telefono) return null;

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Bike, ChevronDown, Minus, Plus, Search, Store, Trash2 } from "lucide-react";
+import { Bike, Check, ChevronDown, Copy, Minus, Plus, RefreshCw, Search, Store, Trash2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -18,12 +18,15 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { menuApi, type MenuLocal, type ProductoMenu } from "@/lib/api/menu";
 import { pedidosApi } from "@/lib/api/pedidos";
+import { mercadoPagoApi } from "@/lib/api/mercado-pago";
+import { PagoMercadoPagoBadge, esMercadoPago } from "@/components/pedidos/pago-mercado-pago";
 import { getErrorMessage } from "@/lib/api/axios";
 import { precioAR } from "@/lib/pedidos/formato";
 import {
   armarPedido,
   extrasActivos,
-  MEDIOS_PAGO,
+  MEDIO_MERCADO_PAGO,
+  mediosPagoDisponibles,
   nuevoRequestId,
   precioVigente,
   promoVigente,
@@ -45,10 +48,20 @@ interface NuevoPedidoDialogProps {
   onCreado?: (pedido: Pedido) => void;
 }
 
+/** Pedido recién cargado con Mercado Pago: el diálogo queda abierto mostrando el link. */
+interface CobroMercadoPago {
+  pedido: Pedido;
+  link: string | null;
+}
+
 /**
  * Alta manual de un pedido desde el panel (mostrador o admin): productos del menú con
  * cantidad y extras, modalidad, medio de pago y cliente (opcional). El total es estimado;
  * el servidor lo recalcula. Al crearse, el pedido entra a cocina y mostrador por WebSocket.
+ *
+ * Mercado Pago (ADR-021) se ofrece solo si el local lo tiene conectado y activo. Con ese
+ * medio, el servidor genera el link de pago al crear el pedido y el diálogo lo muestra para
+ * copiarlo y pasárselo al cliente; el cobro queda pendiente hasta que llega el webhook.
  */
 export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado }: NuevoPedidoDialogProps) {
 
@@ -68,6 +81,9 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
   const [enviando, setEnviando] = useState(false);
   /** Línea con la lista de extras desplegada (una a la vez, así el formulario entra en pantalla). */
   const [extrasAbiertos, setExtrasAbiertos] = useState<string | null>(null);
+  /** El local puede cobrar con Mercado Pago (conectado y activo). Ante la duda, no. */
+  const [conMercadoPago, setConMercadoPago] = useState(false);
+  const [cobro, setCobro] = useState<CobroMercadoPago | null>(null);
 
   // Menú y costo de envío cada vez que se abre: refleja agotados recientes.
   useEffect(() => {
@@ -87,8 +103,19 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
       .catch((e) => {
         if (!ctrl.signal.aborted) setErrorMenu(getErrorMessage(e));
       });
+    // Si no se puede saber (error, sin permiso), Mercado Pago no se ofrece.
+    mercadoPagoApi
+      .disponible(telefonoLocal, { signal: ctrl.signal })
+      .catch(() => false)
+      .then((activo) => {
+        if (ctrl.signal.aborted) return;
+        setConMercadoPago(activo);
+        if (!activo) setMedioPago((m) => (m === MEDIO_MERCADO_PAGO.valor ? "EFECTIVO" : m));
+      });
     return () => ctrl.abort();
   }, [open, telefonoLocal]);
+
+  const medios = mediosPagoDisponibles(conMercadoPago);
 
   const permitidas = menu?.modalidadesPermitidas ?? [];
 
@@ -184,7 +211,12 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
       );
       onCreado?.(pedido);
       reiniciar();
-      onOpenChange(false);
+      if (esMercadoPago(pedido)) {
+        // Queda abierto con el link, para pasárselo al cliente.
+        setCobro({ pedido, link: pedido.linkPago ?? null });
+      } else {
+        onOpenChange(false);
+      }
     } catch (err) {
       setErrorForm(getErrorMessage(err));
     } finally {
@@ -192,8 +224,29 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
     }
   };
 
+  const cambiarAbierto = (o: boolean) => {
+    if (enviando) return;
+    if (!o) setCobro(null);
+    onOpenChange(o);
+  };
+
+  if (cobro) {
+    return (
+      <Dialog open={open} onOpenChange={cambiarAbierto}>
+        <DialogContent className="gap-0 p-0 sm:max-w-lg">
+          <CobroMercadoPagoPanel
+            cobro={cobro}
+            telefonoLocal={telefonoLocal}
+            onLink={(link) => setCobro((c) => (c ? { ...c, link } : c))}
+            onCerrar={() => cambiarAbierto(false)}
+          />
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
-    <Dialog open={open} onOpenChange={(o) => !enviando && onOpenChange(o)}>
+    <Dialog open={open} onOpenChange={cambiarAbierto}>
       <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
         <form onSubmit={confirmar} className="flex min-h-0 flex-1 flex-col">
           <DialogHeader className="flex-none border-b border-border px-6 pt-5 pb-3">
@@ -444,13 +497,24 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
 
               <Field>
                 <FieldLabel htmlFor="np-medio">Medio de pago</FieldLabel>
-                <NativeSelect id="np-medio" value={medioPago} onChange={(e) => setMedioPago(e.target.value)}>
-                  {MEDIOS_PAGO.map((m) => (
+                <NativeSelect
+                  id="np-medio"
+                  value={medioPago}
+                  onChange={(e) => setMedioPago(e.target.value)}
+                  aria-describedby={medioPago === MEDIO_MERCADO_PAGO.valor ? "np-medio-mp" : undefined}
+                >
+                  {medios.map((m) => (
                     <option key={m.valor} value={m.valor}>
                       {m.etiqueta}
                     </option>
                   ))}
                 </NativeSelect>
+                {medioPago === MEDIO_MERCADO_PAGO.valor ? (
+                  <FieldDescription id="np-medio-mp" className="text-xs">
+                    Al confirmar se genera un link de Mercado Pago para pasarle al cliente. El cobro queda pendiente
+                    hasta que Mercado Pago avise que se acreditó.
+                  </FieldDescription>
+                ) : null}
               </Field>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -512,7 +576,7 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
               )}
             </dl>
             <div className="flex flex-none gap-2">
-              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={enviando}>
+              <Button type="button" variant="ghost" onClick={() => cambiarAbierto(false)} disabled={enviando}>
                 Cancelar
               </Button>
               <Button type="submit" size="lg" disabled={enviando || !menu || permitidas.length === 0}>
@@ -523,5 +587,121 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Paso final del alta con Mercado Pago: el link para copiar y el aviso de que el cobro queda
+ * pendiente hasta el webhook. Si el servidor no pudo crear el link, el pedido ya quedó
+ * cargado: se puede reintentar sin duplicar nada (el backend devuelve siempre el mismo link).
+ */
+function CobroMercadoPagoPanel({
+  cobro,
+  telefonoLocal,
+  onLink,
+  onCerrar,
+}: {
+  cobro: CobroMercadoPago;
+  telefonoLocal: string | null;
+  onLink: (link: string) => void;
+  onCerrar: () => void;
+}) {
+  const { pedido, link } = cobro;
+  const [copiado, setCopiado] = useState(false);
+  const [reintentando, setReintentando] = useState(false);
+  const [errorLink, setErrorLink] = useState<string | null>(null);
+
+  const copiar = async () => {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiado(true);
+      window.setTimeout(() => setCopiado(false), 2500);
+      toast.success("Link de pago copiado");
+    } catch {
+      // Sin permiso de portapapeles: queda seleccionado para copiarlo a mano.
+      const campo = document.getElementById("np-link-pago") as HTMLInputElement | null;
+      campo?.focus();
+      campo?.select();
+      toast.error("No se pudo copiar: el link quedó seleccionado para copiarlo a mano");
+    }
+  };
+
+  const reintentar = async () => {
+    setReintentando(true);
+    setErrorLink(null);
+    try {
+      onLink(await pedidosApi.generarLinkPago(pedido.id, telefonoLocal));
+    } catch (e) {
+      setErrorLink(getErrorMessage(e));
+    } finally {
+      setReintentando(false);
+    }
+  };
+
+  return (
+    <>
+      <DialogHeader className="border-b border-border px-6 pt-5 pb-3">
+        <DialogTitle className="font-condensed text-2xl tracking-wide">Nuevo pedido</DialogTitle>
+        <DialogDescription>
+          Pedido #{pedido.id} cargado
+          {pedido.total != null ? ` por ${precioAR.format(Number(pedido.total))}` : ""}. Pasale el link de pago
+          al cliente.
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="flex flex-col gap-4 px-6 py-5">
+        <PagoMercadoPagoBadge pedido={pedido} className="self-start" />
+
+        {link ? (
+          <Field>
+            <FieldLabel htmlFor="np-link-pago">Link de pago</FieldLabel>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Input
+                id="np-link-pago"
+                readOnly
+                value={link}
+                onFocus={(e) => e.currentTarget.select()}
+                className="min-w-0 font-mono text-[13px]"
+              />
+              <Button type="button" onClick={() => void copiar()} autoFocus className="shrink-0">
+                {copiado ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                {copiado ? "Link copiado" : "Copiar link de pago"}
+              </Button>
+            </div>
+          </Field>
+        ) : (
+          <div role="alert" className="flex flex-col gap-3 rounded-md border border-destructive/50 px-3 py-3 text-sm">
+            <p>
+              <span className="font-medium text-destructive">No se pudo generar el link de pago.</span> El pedido
+              quedó cargado igual: probá de nuevo o cobrale con otro medio.
+            </p>
+            {errorLink ? <p className="text-muted-foreground">{errorLink}</p> : null}
+            <Button
+              type="button"
+              variant="outline"
+              className="self-start"
+              onClick={() => void reintentar()}
+              disabled={reintentando}
+              autoFocus
+            >
+              <RefreshCw aria-hidden="true" className={cn(reintentando && "animate-spin")} />
+              {reintentando ? "Generando…" : "Reintentar link de pago"}
+            </Button>
+          </div>
+        )}
+
+        <p className="text-sm text-muted-foreground">
+          El cobro queda <span className="font-medium text-foreground">pendiente</span> hasta que Mercado Pago avise
+          que se acreditó; ahí el pedido se marca como pagado solo.
+        </p>
+      </div>
+
+      <DialogFooter className="border-t border-border px-6 py-3">
+        <Button type="button" variant="ghost" onClick={onCerrar}>
+          Listo
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

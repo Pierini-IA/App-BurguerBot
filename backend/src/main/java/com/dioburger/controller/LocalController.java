@@ -12,6 +12,8 @@ import com.dioburger.model.entity.Pedido;
 import com.dioburger.model.entity.Reserva;
 import com.dioburger.model.entity.Usuario;
 import com.dioburger.model.enums.Feature;
+import com.dioburger.model.enums.MedioPago;
+import com.dioburger.pagos.MercadoPagoService;
 import com.dioburger.model.enums.PlanFeatureMatrix;
 import com.dioburger.model.enums.PlanSuscripcion;
 import com.dioburger.repository.LocalRepository;
@@ -38,6 +40,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Controlador REST para operaciones del panel web del local.
@@ -65,6 +68,7 @@ public class LocalController extends BaseController {
     private final UsuarioRepository usuarioRepository;
     private final LocalRepository localRepository;
     private final ReportesService reportesService;
+    private final MercadoPagoService mercadoPagoService;
 
     // ========== PEDIDOS ==========
 
@@ -80,13 +84,28 @@ public class LocalController extends BaseController {
     public ResponseEntity<Pedido> crearPedido(
             @RequestParam(required = false) String telefonoLocal,
             @Valid @RequestBody PedidoDTO pedidoDTO) {
-        
+
         logOperacionInicio("Panel web crea pedido", telefonoLocal);
-        
-        telefonoLocal = obtenerLocal(telefonoLocal).getTelefono(); // ADR-001: siempre el del tenant
+
+        Local local = obtenerLocal(telefonoLocal);
+        telefonoLocal = local.getTelefono(); // ADR-001: siempre el del tenant
+
+        // Mercado Pago solo si el local lo tiene conectado y prendido (como el bot, ADR-021).
+        boolean conMercadoPago = pedidoDTO.getMedioPago() != null
+                && MedioPago.MERCADO_PAGO.name().equalsIgnoreCase(pedidoDTO.getMedioPago().trim());
+        if (conMercadoPago && !mercadoPagoService.estaActivo(local)) {
+            throw new IllegalArgumentException(
+                    "Este local no tiene Mercado Pago conectado y activo: elegí otro medio de pago");
+        }
 
         Pedido pedido = pedidoService.crearPedido(
                 pedidoDTO, telefonoLocal, com.dioburger.model.enums.OrigenPedido.LOCAL);
+
+        // Fuera de la transacción del alta (ya confirmada): el link se crea con el mismo
+        // servicio que usa el bot. Si falla, el pedido queda igual y el panel ofrece reintentar.
+        if (pedido.getMedioPago() == MedioPago.MERCADO_PAGO) {
+            agregarLinkDePago(pedido);
+        }
 
         logOperacionExito("Pedido creado desde panel web",
                 String.format("ID: %d, Total: $%s", pedido.getId(), pedido.getTotal()));
@@ -94,6 +113,44 @@ public class LocalController extends BaseController {
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(pedido);
+    }
+
+    /**
+     * Genera (o devuelve, si ya existía) el link de Mercado Pago de un pedido del local con
+     * {@code medioPago = MERCADO_PAGO}. Sirve para reintentar cuando el alta manual no pudo
+     * crearlo. 200 {@code {linkPago}}; 422 {@code {message}} si no se pudo.
+     */
+    @PostMapping("/pedidos/{id}/link-pago")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MOSTRADOR', 'SUPERADMIN')")
+    public ResponseEntity<Map<String, Object>> generarLinkDePago(
+            @PathVariable Long id,
+            @RequestParam(required = false) String telefonoLocal) {
+
+        obtenerLocal(telefonoLocal); // valida que el teléfono enviado sea el propio
+        Pedido pedido = pedidoRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Pedido no encontrado"));
+        verificarPertenencia(pedido.getLocal(), "Pedido " + id);
+
+        MercadoPagoService.LinkDePago link = mercadoPagoService.crearLinkDePago(id);
+        if (!link.ok()) {
+            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                    .body(Map.of("message", link.error()));
+        }
+        return ResponseEntity.ok(Map.of("linkPago", link.link()));
+    }
+
+    /** Nunca lanza: un fallo de Mercado Pago no puede perder un pedido ya cargado. */
+    private void agregarLinkDePago(Pedido pedido) {
+        try {
+            MercadoPagoService.LinkDePago link = mercadoPagoService.crearLinkDePago(pedido.getId());
+            if (link.ok()) {
+                pedido.setLinkPago(link.link());
+            } else {
+                logAdvertencia("Link de Mercado Pago del pedido " + pedido.getId(), link.error());
+            }
+        } catch (Exception e) {
+            logAdvertencia("Link de Mercado Pago del pedido " + pedido.getId(), e.getMessage());
+        }
     }
 
     /**
