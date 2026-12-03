@@ -32,6 +32,16 @@ import {
   type LineaComanda,
 } from "@/lib/salon/comanda";
 import { precioAR } from "@/lib/pedidos/formato";
+import {
+  almacenDelNavegador,
+  claveCacheMenu,
+  esErrorDeRed,
+  guardarCache,
+  horaDeCache,
+  leerCache,
+  nuevaEnCola,
+  type ComandaEnCola,
+} from "@/lib/salon/offline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -48,6 +58,13 @@ interface CargarComandaProps {
   telefonoLocal: string | null;
   /** La comanda ya está en cocina. */
   onEnviada: () => void | Promise<void>;
+  /**
+   * Sin red (ADR-024): la comanda no salió y queda guardada en el celular para mandarse sola.
+   * Sin esta prop, un corte se muestra como error.
+   */
+  onEncolada?: (comanda: ComandaEnCola) => void;
+  /** La mesa está libre en el servidor pero ya la abre una comanda guardada: no se vuelve a preguntar cuántos son. */
+  comensalesEnCola?: number | null;
 }
 
 const paso =
@@ -61,11 +78,17 @@ export function CargarComanda({
   mesa,
   telefonoLocal,
   onEnviada,
+  onEncolada,
+  comensalesEnCola = null,
 }: CargarComandaProps) {
-  const libre = mesa.estado === "LIBRE";
+  const libreEnServidor = mesa.estado === "LIBRE";
+  // Abierta por una comanda guardada: para la pantalla ya no está libre.
+  const libre = libreEnServidor && comensalesEnCola == null;
 
   const [menu, setMenu] = useState<MenuLocal | null>(null);
   const [errorMenu, setErrorMenu] = useState<string | null>(null);
+  /** Epoch ms del menú guardado que se está mostrando sin conexión (ADR-024). */
+  const [menuDesde, setMenuDesde] = useState<number | null>(null);
   const [busqueda, setBusqueda] = useState("");
   const [categoria, setCategoria] = useState<string | null>(null);
 
@@ -87,9 +110,19 @@ export function CargarComanda({
       .then((m) => {
         setMenu(m);
         setErrorMenu(null);
+        setMenuDesde(null);
+        guardarCache(almacenDelNavegador(), claveCacheMenu(telefonoLocal), m);
       })
       .catch((e) => {
-        if (!ctrl.signal.aborted) setErrorMenu(getErrorMessage(e));
+        if (ctrl.signal.aborted) return;
+        // Sin red: el menú de la última vez que hubo conexión.
+        const cache = esErrorDeRed(e) ? leerCache<MenuLocal>(almacenDelNavegador(), claveCacheMenu(telefonoLocal)) : null;
+        if (cache) {
+          setMenu(cache.datos);
+          setMenuDesde(cache.guardadoEn);
+        } else {
+          setErrorMenu(getErrorMessage(e));
+        }
       });
     return () => ctrl.abort();
   }, [telefonoLocal]);
@@ -143,17 +176,51 @@ export function CargarComanda({
     if (lineas.length === 0) return;
     setEnviando(true);
     setError(null);
-    try {
-      const detalle = await salonApi.enviarComanda(
-        mesa.id,
-        armarComanda(lineas, libre ? comensales : undefined),
+    // El requestId va siempre: si se pierde la respuesta y se reintenta, no se duplica (ADR-024).
+    const requestId = nuevoRequestId();
+    const cuerpo = {
+      ...armarComanda(
+        lineas,
+        libre ? comensales : libreEnServidor ? (comensalesEnCola ?? undefined) : undefined,
+      ),
+      requestId,
+    };
+    const guardar = () => {
+      onEncolada?.(
+        nuevaEnCola({
+          id: requestId,
+          mesaId: mesa.id,
+          mesaNumero: mesa.numero,
+          cuerpo,
+          resumen: lineas.map((l) => ({
+            cantidad: l.cantidad,
+            producto: l.producto.nombre,
+          })),
+          total: totalComanda(lineas),
+        }),
       );
+      aviso.info(
+        `Sin conexión: la comanda de la mesa ${mesa.numero} quedó guardada y sale sola cuando vuelva la señal`,
+        { duration: 8_000 },
+      );
+      setRevisar(false);
+      setLineas([]);
+    };
+    try {
+      // El navegador ya sabe que no hay red: ni se intenta.
+      if (onEncolada && typeof navigator !== "undefined" && navigator.onLine === false) {
+        guardar();
+        return;
+      }
+      const detalle = await salonApi.enviarComanda(mesa.id, cuerpo);
       aviso.ok(`Comanda de la mesa ${detalle.numero} enviada a cocina`);
       setRevisar(false);
       setLineas([]);
       await onEnviada();
     } catch (e) {
-      setError(getErrorMessage(e));
+      // Solo la falta de red va a la cola: un 4xx/5xx es un error de verdad y se muestra.
+      if (onEncolada && esErrorDeRed(e)) guardar();
+      else setError(getErrorMessage(e));
     } finally {
       setEnviando(false);
     }
@@ -260,6 +327,13 @@ export function CargarComanda({
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-2xl px-4 py-3">
+            {menuDesde != null ? (
+              <p className="mb-3 text-xs text-muted-foreground" data-testid="menu-guardado">
+                Sin conexión: menú guardado de las {horaDeCache(menuDesde)}.
+                Los precios finales los confirma el local al recibir la
+                comanda.
+              </p>
+            ) : null}
             {errorMenu ? (
               <p role="alert" className="text-sm text-destructive">
                 No pudimos traer el menú: {errorMenu}

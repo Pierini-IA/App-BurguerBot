@@ -1,5 +1,6 @@
 package com.dioburger.salon;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.math.BigDecimal;
@@ -27,10 +28,15 @@ public final class SalonDTO {
      * @param total          suma de las comandas abiertas (0 si está libre)
      * @param comandas       cantidad de comandas abiertas
      * @param comandasListas comandas abiertas en LISTO: para llevar a la mesa
+     * @param posX           columna en el mapa del salón (ADR-024); null = sin ubicar
+     * @param posY           fila en el mapa del salón; null = sin ubicar
+     * @param forma          CUADRADA, REDONDA o RECTANGULAR
+     * @param sector         "Salón", "Vereda"...; null = sin sector
      */
     public record Mesa(Long id, Integer numero, Integer capacidad, EstadoMesa estado, Integer comensales,
                        LocalDateTime abiertaEn, String mozo, BigDecimal total, int comandas, int comandasListas,
-                       @JsonInclude(JsonInclude.Include.NON_NULL) List<Comanda> comandasDetalle) {
+                       @JsonInclude(JsonInclude.Include.NON_NULL) List<Comanda> comandasDetalle,
+                       Integer posX, Integer posY, String forma, String sector) {
     }
 
     /**
@@ -46,8 +52,23 @@ public final class SalonDTO {
                        BigDecimal subtotal) {
     }
 
-    /** Cuerpo de {@code POST /mesas/{id}/comandas}. {@code comensales} es obligatorio si la mesa está libre. */
-    public record NuevaComanda(Integer comensales, List<ItemNuevo> items) {
+    /**
+     * Cuerpo de {@code POST /mesas/{id}/comandas}. {@code comensales} es obligatorio si la mesa está libre.
+     *
+     * @param requestId opcional: id que genera el celular del mozo para no duplicar la comanda si
+     *                  reintenta después de perder la respuesta (ADR-024). Repetido = no se crea
+     *                  nada y se devuelve la mesa.
+     */
+    public record NuevaComanda(Integer comensales, List<ItemNuevo> items, String requestId) {
+
+        @JsonCreator
+        public NuevaComanda {
+        }
+
+        /** Comanda sin requestId (cada envío es una comanda nueva). */
+        public NuevaComanda(Integer comensales, List<ItemNuevo> items) {
+            this(comensales, items, null);
+        }
     }
 
     public record ItemNuevo(Long productoId, Integer cantidad, List<Long> extrasIds, String observaciones) {

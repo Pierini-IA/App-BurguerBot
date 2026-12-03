@@ -1174,3 +1174,66 @@ base (vale también para Meta); devoluciones y contracargos desde el panel; QR d
 el salón; comisión de Platto o split de pagos (modelo marketplace); vencimiento del link y
 reintento automático si el link falla; marcar `RECHAZADO` cuando el pago se rechaza; elegir
 Mercado Pago en el alta manual del panel.
+
+## ADR-024 — Mapa del salón y modo sin conexión del mozo
+
+**Contexto.** El mozo veía las mesas en una grilla ordenada por número y todo necesitaba conexión
+en vivo. En un salón real las mesas se reconocen por dónde están, no por el número, y el Wi-Fi
+del fondo o de la vereda se corta: una comanda que el mozo tipeó no se puede perder.
+
+**Decisión — mapa.**
+- `mesas` suma `pos_x`, `pos_y` (celda en una grilla lógica de 24 columnas x 16 filas; las dos en
+  null = "sin ubicar"), `forma` (`CUADRADA`, `REDONDA`, `RECTANGULAR`; default CUADRADA) y
+  `sector` (texto libre de hasta 40, null = sin sector). Migración `V28__mesas_posicion.sql`, con
+  CHECK de límites y de forma, y `UNIQUE (local_id, pos_x, pos_y)` DEFERRABLE (los null no chocan
+  y un intercambio de dos mesas en el mismo guardado no falla fila por fila).
+- `GET /api/salon/mesas`, el detalle de la mesa y `GET /api/admin/mesas` devuelven `posX`, `posY`,
+  `forma` y `sector`. Solo los escribe `PUT /api/admin/mesas/mapa` con
+  `[{id, posX, posY, forma, sector}]` (`MapaSalonService`): valida todo antes de tocar nada; mesa
+  de otro local → 404; repetida, fuera de la grilla, posición a medias, forma inválida o dos mesas
+  en la misma celda (contando las que no vinieron en la lista) → 400. En el resto del JSON de
+  `/api/admin/mesas` son de solo lectura: editar una mesa no le borra el lugar.
+- Admin: pestañas "Lista" | "Mapa" en `/admin/mesas`. Se elige una mesa (clic, toque o Tab +
+  Enter) y se toca una celda, o se mueve con las flechas (si la celda está ocupada, las dos
+  cambian de lugar); Suprimir la manda a la bandeja "Sin ubicar". Un panel cambia forma y sector.
+  Cada movimiento se anuncia por `aria-live`. "Guardar mapa" manda todas las mesas en un pedido.
+  En el celular el lienzo scrollea adentro de su caja.
+- Mozo: botón "Lista | Mapa" (recordado en el celular) si al menos una mesa está ubicada. El mapa
+  dibuja solo el rectángulo que ocupan las mesas, con la misma tarjeta (texto, colores, links y
+  nombre accesible) que la lista; la celda se ajusta al ancho entre 72 y 120 px (blanco táctil de
+  44 px o más) y si no entra, scrollea el mapa y no la página. Con más de un sector hay filtro.
+
+**Por qué una grilla lógica y sin librería de arrastrar.** Una grilla de celdas enteras se valida
+fácil en el servidor (límites y choques son comparaciones de enteros), se escala a cualquier
+pantalla y no depende de píxeles. Arrastrar y soltar anda mal con el dedo en una pantalla que
+también scrollea, no sirve con teclado ni con lector de pantalla y suma una dependencia; "elegir y
+tocar dónde va" funciona igual con mouse, dedo y teclado.
+
+**Decisión — sin conexión (solo la pantalla del mozo).**
+- **Caché de lectura.** Después de cada carga buena se guardan las mesas y el menú en
+  localStorage, por local y con la hora (tope de tamaño; todo en try/catch). Si una carga falla
+  por la red (error de axios sin respuesta, o el navegador avisa `offline`) se muestra lo guardado
+  con el aviso "Sin conexión · datos de las HH:MM" y se reintenta cada 8 s y al volver `online`.
+  Un 4xx/5xx no es "sin conexión": se muestra como error.
+- **Cola de comandas.** Si el `POST /comandas` falla por la red, la comanda queda en una cola en
+  localStorage con un id generado en el celular, se ve en la mesa como "Comanda sin enviar"
+  (borde punteado) y en la cabecera "N comandas sin enviar". Una mesa libre se puede abrir así
+  (la comanda lleva `comensales`; la mesa se ve "Ocupada · sin enviar"). Al volver la red salen
+  solas, de a una y en orden; también se pueden reintentar o descartar (con confirmación). Si el
+  servidor la rechaza (sin stock, mesa deshabilitada) queda en la cola marcada con el motivo:
+  nunca se borra sola.
+- **Idempotencia.** El front manda siempre `requestId` en `POST /api/salon/mesas/{id}/comandas`.
+  `SalonService` lo usa como `requestId` del pedido (`salon-{localId}-{requestId}`, el mismo
+  mecanismo de `PedidoService.crearPedido`) y, con el lock de la mesa tomado, si ya existe no crea
+  nada y devuelve la mesa. Un reintento después de perder la respuesta no duplica la comanda.
+  Sin `requestId` funciona como antes.
+- **No se encola** lo que mueve plata o estado de la cuenta: pedir la cuenta, cobrar, mover y
+  entregar necesitan conexión (el aviso lo dice).
+- Sin service worker ni dependencias nuevas: la app tiene que haberse abierto con conexión al
+  menos una vez y la pestaña tiene que seguir cargada (o el navegador tenerla en caché). La
+  pantalla del mozo ya no bloquea hasta cargar `mi-local`, para poder arrancar sin red.
+
+**Queda para después.** App instalable (PWA con service worker y el shell offline); cobros en la
+cola; conflictos cuando dos mozos tocan la misma mesa sin conexión (hoy gana el orden de llegada
+y un rechazo queda a la vista); la cola es por celular y por navegador, no se sincroniza entre
+dispositivos; mesas que ocupen más de una celda.

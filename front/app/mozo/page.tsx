@@ -16,7 +16,8 @@ import { ROUTE_ROLES } from "@/lib/auth/route-access";
 export default function MozoPage() {
   return (
     <ProtectedRoute allowedRoles={ROUTE_ROLES["/mozo"]}>
-      <LocalProvider>
+      {/* Sin bloquear: sin conexión la pantalla arranca igual con lo guardado (ADR-024). */}
+      <LocalProvider bloquearHastaCargar={false}>
         {/* useSearchParams necesita un límite de Suspense para el build estático. */}
         <Suspense fallback={null}>
           <MozoApp />

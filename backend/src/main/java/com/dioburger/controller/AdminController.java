@@ -9,6 +9,7 @@ import com.dioburger.model.dto.ProductoExtraAsignacionDTO;
 import com.dioburger.model.dto.ProductoUpdateDTO;
 import com.dioburger.model.entity.*;
 import com.dioburger.repository.*;
+import com.dioburger.salon.MapaSalonService;
 import com.dioburger.service.StockService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -62,6 +63,7 @@ public class AdminController extends BaseController {
     private final CategoriaRepository categoriaRepository;
     private final ExtraRepository extraRepository;
     private final StockService stockService;
+    private final MapaSalonService mapaSalonService;
 
     // ==================== PRODUCTOS ====================
 
@@ -423,8 +425,26 @@ public class AdminController extends BaseController {
     }
 
     /**
+     * Guarda el mapa del salón (ADR-024): posición, forma y sector de las mesas, todo junto.
+     * Cuerpo: {@code [{id, posX, posY, forma, sector}]}; posX/posY en null = sin ubicar.
+     * Mesa de otro local → 404; dos mesas en la misma celda o fuera de la grilla → 400.
+     *
+     * @return todas las mesas del local, por número
+     */
+    @PutMapping("/mesas/mapa")
+    public ResponseEntity<List<Mesa>> guardarMapaSalon(
+            @RequestParam(required = false) String telefonoLocal,
+            @RequestBody List<MapaSalonService.PosicionMesa> posiciones) {
+
+        Local local = obtenerLocal(telefonoLocal);
+        log.info("👨‍💼 Admin guarda el mapa del salón del local {} ({} mesas)", local.getId(),
+                posiciones != null ? posiciones.size() : 0);
+        return ResponseEntity.ok(mapaSalonService.guardar(local, posiciones));
+    }
+
+    /**
      * Crea una nueva mesa.
-     * 
+     *
      * @param telefonoLocal Teléfono del local
      * @param mesa Datos de la mesa
      * @return Mesa creada

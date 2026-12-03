@@ -7,7 +7,7 @@
  */
 
 import { apiClient } from "./axios";
-import type { EstadoPedido } from "@/types/api";
+import type { EstadoPedido, FormaMesa } from "@/types/api";
 
 export type EstadoMesa = "LIBRE" | "OCUPADA" | "CUENTA_PEDIDA";
 
@@ -26,6 +26,11 @@ export interface MesaSalon {
   comandas: number;
   /** Comandas listas en cocina, esperando que alguien las lleve. */
   comandasListas: number;
+  /** Mapa del salón (ADR-024): columna y fila; `null`/ausente = sin ubicar. */
+  posX?: number | null;
+  posY?: number | null;
+  forma?: FormaMesa;
+  sector?: string | null;
 }
 
 export interface ItemComanda {
@@ -54,6 +59,8 @@ export interface NuevaComandaRequest {
   /** Obligatorio al abrir una mesa libre; opcional después (actualiza la cantidad). */
   comensales?: number;
   items: Array<{ productoId: number; cantidad: number; extrasIds: number[]; observaciones?: string }>;
+  /** Id que genera el celular (ADR-024): si el reintento llega dos veces, el servidor no la duplica. */
+  requestId?: string;
 }
 
 export interface CobroMesa {

@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useMemo } from "react";
 import { aviso } from "@/lib/salon/aviso";
 import { ArrowLeft, LayoutDashboard, LogOut } from "lucide-react";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { useLocal } from "@/lib/context/LocalContext";
 import { useSalon } from "@/lib/salon/useSalon";
+import { useColaComandas } from "@/lib/salon/useColaComandas";
+import { colaPorMesa, horaDeCache } from "@/lib/salon/offline";
 import { useReloj } from "@/lib/cocina/useReloj";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Rol } from "@/types/usuario";
@@ -14,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { MesasGrid } from "./MesasGrid";
 import { MesaVista } from "./MesaVista";
 import { CargarComanda } from "./CargarComanda";
+import { ComandasSinEnviar } from "./ComandasSinEnviar";
 
 const botonBarra =
   "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-frame-foreground transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&_svg]:size-5";
@@ -42,6 +46,20 @@ export function MozoApp() {
     },
   });
 
+  // Comandas que no salieron por falta de red (ADR-024): salen solas cuando vuelve la conexión.
+  const cola = useColaComandas({
+    telefonoLocal,
+    enLinea: salon.enLinea,
+    onEnviada: (c) => {
+      aviso.ok(`Comanda guardada de la mesa ${c.mesaNumero} enviada a cocina`);
+      void salon.refrescar();
+    },
+    onRechazada: (c, mensaje) => aviso.error(`Mesa ${c.mesaNumero}: el local no aceptó la comanda guardada. ${mensaje}`),
+    onSinRed: salon.marcarSinRed,
+  });
+  const colaMesas = useMemo(() => colaPorMesa(cola.cola), [cola.cola]);
+  const pendientes = cola.cola.length;
+
   const mesa = mesaId ? (salon.mesas.find((m) => m.id === mesaId) ?? null) : null;
   const esAdmin = user?.rol === Rol.ADMIN;
 
@@ -63,12 +81,20 @@ export function MozoApp() {
         ) : null}
         <div className={cn("min-w-0 flex-1", !volverA && "pl-2")}>
           <h1 className="truncate font-condensed text-2xl leading-tight font-bold tracking-wide">{titulo}</h1>
-          <p className="flex items-center gap-1.5 text-xs text-frame-muted" role="status">
+          <p className="flex flex-wrap items-center gap-1.5 text-xs text-frame-muted" role="status">
             <span
               aria-hidden="true"
               className={cn("size-2 rounded-full", salon.conectado ? "bg-primary motion-safe:animate-pulse" : "bg-frame-muted")}
             />
             {mesa ? (cargar ? "Nueva comanda" : "Cuenta de la mesa") : "Salón"} · {salon.conectado ? "en vivo" : "sin conexión"}
+            {pendientes > 0 ? (
+              <span
+                data-testid="indicador-cola"
+                className="rounded-sm bg-amber-300 px-1.5 font-semibold text-amber-950"
+              >
+                {pendientes} {pendientes === 1 ? "comanda" : "comandas"} sin enviar
+              </span>
+            ) : null}
           </p>
         </div>
         {esAdmin ? (
@@ -82,13 +108,32 @@ export function MozoApp() {
         </button>
       </header>
 
-      {!salon.conectado && !salon.cargando ? (
+      {!salon.enLinea && !salon.cargando ? (
+        <p
+          role="alert"
+          data-testid="aviso-sin-conexion"
+          className="flex-none border-b border-amber-300 bg-amber-50 px-4 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+        >
+          Sin conexión{salon.desdeCache ? ` · datos de las ${horaDeCache(salon.desdeCache)}` : ""}. Las comandas se
+          guardan y salen solas cuando vuelva la señal. Necesitás conexión para cobrar, pedir la cuenta, mover o
+          entregar.
+        </p>
+      ) : !salon.conectado && !salon.cargando ? (
         <p
           role="alert"
           className="flex-none border-b border-amber-300 bg-amber-50 px-4 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
         >
           Sin conexión en vivo. Las mesas se actualizan cada 15 segundos.
         </p>
+      ) : null}
+
+      {mesa && colaMesas.get(mesa.id) ? (
+        <ComandasSinEnviar
+          numeroMesa={mesa.numero}
+          comandas={colaMesas.get(mesa.id)?.comandas ?? []}
+          onReintentar={cola.reintentar}
+          onDescartar={cola.descartar}
+        />
       ) : null}
 
       {mesaId && !mesa && !salon.cargando ? (
@@ -103,6 +148,11 @@ export function MozoApp() {
           key={mesa.id}
           mesa={mesa}
           telefonoLocal={telefonoLocal}
+          comensalesEnCola={colaMesas.get(mesa.id)?.comensales ?? null}
+          onEncolada={(c) => {
+            cola.encolar(c);
+            router.replace(mesa.estado === "LIBRE" ? "/mozo" : `/mozo?mesa=${mesa.id}`);
+          }}
           onEnviada={async () => {
             // Primero el refresco: si no, la mesa todavía figura libre y se vería la carga otra vez.
             await salon.refrescar();
@@ -133,6 +183,7 @@ export function MozoApp() {
           error={salon.error}
           ahoraMs={ahoraMs}
           esAdmin={esAdmin}
+          cola={colaMesas}
           onReintentar={() => void salon.refrescar()}
         />
       )}
