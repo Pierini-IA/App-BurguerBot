@@ -42,22 +42,29 @@ test.describe("Auth y roles", () => {
     await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
   });
 
-  // ítem del sidebar del admin (links dentro de la navegación principal visible)
-  const itemSidebar = (page: import("@playwright/test").Page, nombre: string) =>
+  // Navegación horizontal: las secciones van en la barra y las pantallas, en los subtabs de la
+  // sección abierta. Reportes es un subtab de "Negocio".
+  const seccion = (page: import("@playwright/test").Page, nombre: string) =>
     page
       .getByRole("navigation", { name: "Navegación principal" })
+      .filter({ visible: true })
+      .getByRole("link", { name: nombre, exact: true });
+  const subtab = (page: import("@playwright/test").Page, nombre: string) =>
+    page
+      .getByRole("navigation", { name: /^Pantallas de / })
       // el nombre puede incluir un badge (ej. "Reportes PREMIUM"), así que se matchea el comienzo
-      .getByRole("link", { name: new RegExp(`^${nombre}(\\s|$)`) })
-      .filter({ visible: true });
+      .getByRole("link", { name: new RegExp(`^${nombre}(\\s|$)`) });
 
-  test("plan BÁSICO: el sidebar no muestra Reportes", async ({ page }) => {
+  test("plan BÁSICO: Negocio no muestra Reportes", async ({ page }) => {
     await login(page, CUENTAS.adminCentro, /\/admin\/dashboard/);
-    await expect(itemSidebar(page, "Productos")).toBeVisible({ timeout: 15_000 });
-    await expect(itemSidebar(page, "Reportes")).toHaveCount(0);
+    await seccion(page, "Negocio").click();
+    await expect(subtab(page, "Configuración")).toBeVisible({ timeout: 15_000 });
+    await expect(subtab(page, "Reportes")).toHaveCount(0);
   });
 
-  test("plan PREMIUM: el sidebar sí muestra Reportes", async ({ page }) => {
+  test("plan PREMIUM: Negocio sí muestra Reportes", async ({ page }) => {
     await login(page, CUENTAS.adminRecoleta, /\/admin\/dashboard/);
-    await expect(itemSidebar(page, "Reportes")).toBeVisible({ timeout: 15_000 });
+    await seccion(page, "Negocio").click();
+    await expect(subtab(page, "Reportes")).toBeVisible({ timeout: 15_000 });
   });
 });

@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" font-family="Inter, 'Segoe UI', system-ui, sans-serif">
+  <defs>
+    <!-- D: plato que habla, con tenedor y cuchillo apoyados encima -->
+    <g id="markD" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.07 15.5A8 8 0 1 1 9.26 19.02L4.2 21z" stroke-width="2"/>
+      <path d="M8.4 6.9v2.5a1.4 1.4 0 0 0 2.8 0V6.9M9.8 6.9v9.4" stroke-width="1.6"/>
+      <path d="M13.9 16.3V6.7c1.5.9 2 2.9 2 5.1h-2" stroke-width="1.6"/>
+    </g>
+    <!-- E: plato que habla, con los cubiertos cruzados -->
+    <g id="markE" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.07 15.5A8 8 0 1 1 9.26 19.02L4.2 21z" stroke-width="2"/>
+      <path d="M10.6 6.4v2.5a1.4 1.4 0 0 0 2.8 0V6.4M12 6.4v10.2" stroke-width="1.6" transform="rotate(-38 12 11.5)"/>
+      <path d="M12 16.6V6.4c1.5.9 2 2.9 2 5.1h-2" stroke-width="1.6" transform="rotate(38 12 11.5)"/>
+    </g>
+    <!-- F: la mesa puesta (tenedor, plato, cuchillo) dentro de un globo de chat -->
+    <g id="markF" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 1h16a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H10.5L5 23.5V20H4a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3z" fill="#f0b429" stroke="none"/>
+      <g fill="none" stroke="#1c1810">
+        <path d="M4.3 5.4v2.3a1.2 1.2 0 0 0 2.4 0V5.4M5.5 5.4v10.4" stroke-width="1.5"/>
+        <circle cx="12.1" cy="10.6" r="4.1" stroke-width="1.7"/>
+        <circle cx="12.1" cy="10.6" r="1.8" stroke-width="1.3"/>
+        <path d="M18.2 15.8V5.3c1.4.9 1.9 2.8 1.9 4.9h-1.9" stroke-width="1.5"/>
+      </g>
+    </g>
+  </defs>
+
+  <rect width="1200" height="640" fill="#14120e"/>
+  <text x="48" y="58" fill="#f3efe6" font-size="22" font-weight="600">Platto · logo con cubiertos</text>
+  <text x="48" y="86" fill="#9a9384" font-size="15">Segunda vuelta: que se note el plato. Las tres llevan tenedor y cuchillo, y el globo de chat.</text>
+
+  <!-- D -->
+  <g transform="translate(48,120)">
+    <rect width="352" height="472" rx="6" fill="#1b1813" stroke="#f0b429" stroke-opacity="0.55"/>
+    <rect x="96" y="40" width="160" height="160" rx="22" fill="#f0b429"/>
+    <use href="#markD" transform="translate(116,60) scale(5)" stroke="#1c1810"/>
+    <text x="176" y="244" text-anchor="middle" fill="#f3efe6" font-size="17" font-weight="600">D · Cubiertos sobre el plato</text>
+    <text x="176" y="268" text-anchor="middle" fill="#9a9384" font-size="13.5">El plato con cola de globo y los cubiertos</text>
+    <text x="176" y="287" text-anchor="middle" fill="#9a9384" font-size="13.5">apoyados encima. Mi sugerida.</text>
+    <g transform="translate(72,326)">
+      <rect width="44" height="44" rx="7" fill="#f0b429"/>
+      <use href="#markD" transform="translate(7,7) scale(1.25)" stroke="#1c1810"/>
+      <text x="58" y="31" fill="#f3efe6" font-size="27" font-weight="600" letter-spacing="-0.8">Platto</text>
+    </g>
+    <g transform="translate(72,404)">
+      <rect width="24" height="24" rx="4" fill="#f0b429"/>
+      <use href="#markD" transform="translate(3,3) scale(0.75)" stroke="#1c1810"/>
+      <rect x="40" y="4" width="16" height="16" rx="3" fill="#f0b429"/>
+      <use href="#markD" transform="translate(42,6) scale(0.5)" stroke="#1c1810"/>
+      <use href="#markD" transform="translate(76,0)" stroke="#f0b429"/>
+      <text x="116" y="17" fill="#9a9384" font-size="12.5">24 px · 16 px · sin fondo</text>
+    </g>
+  </g>
+
+  <!-- E -->
+  <g transform="translate(424,120)">
+    <rect width="352" height="472" rx="6" fill="#1b1813" stroke="#2c2820"/>
+    <rect x="96" y="40" width="160" height="160" rx="22" fill="#f0b429"/>
+    <use href="#markE" transform="translate(116,60) scale(5)" stroke="#1c1810"/>
+    <text x="176" y="244" text-anchor="middle" fill="#f3efe6" font-size="17" font-weight="600">E · Cubiertos cruzados</text>
+    <text x="176" y="268" text-anchor="middle" fill="#9a9384" font-size="13.5">Igual que la D pero con tenedor y cuchillo</text>
+    <text x="176" y="287" text-anchor="middle" fill="#9a9384" font-size="13.5">en cruz. Más "restaurante", algo más cargado.</text>
+    <g transform="translate(72,326)">
+      <rect width="44" height="44" rx="7" fill="#f0b429"/>
+      <use href="#markE" transform="translate(7,7) scale(1.25)" stroke="#1c1810"/>
+      <text x="58" y="31" fill="#f3efe6" font-size="27" font-weight="600" letter-spacing="-0.8">Platto</text>
+    </g>
+    <g transform="translate(72,404)">
+      <rect width="24" height="24" rx="4" fill="#f0b429"/>
+      <use href="#markE" transform="translate(3,3) scale(0.75)" stroke="#1c1810"/>
+      <rect x="40" y="4" width="16" height="16" rx="3" fill="#f0b429"/>
+      <use href="#markE" transform="translate(42,6) scale(0.5)" stroke="#1c1810"/>
+      <use href="#markE" transform="translate(76,0)" stroke="#f0b429"/>
+      <text x="116" y="17" fill="#9a9384" font-size="12.5">24 px · 16 px · sin fondo</text>
+    </g>
+  </g>
+
+  <!-- F -->
+  <g transform="translate(800,120)">
+    <rect width="352" height="472" rx="6" fill="#1b1813" stroke="#2c2820"/>
+    <use href="#markF" transform="translate(96,40) scale(6.67)"/>
+    <text x="176" y="244" text-anchor="middle" fill="#f3efe6" font-size="17" font-weight="600">F · La mesa puesta en un chat</text>
+    <text x="176" y="268" text-anchor="middle" fill="#9a9384" font-size="13.5">Tenedor, plato y cuchillo dentro de un globo.</text>
+    <text x="176" y="287" text-anchor="middle" fill="#9a9384" font-size="13.5">El plato más claro; pierde detalle en chico.</text>
+    <g transform="translate(72,326)">
+      <use href="#markF" transform="scale(1.83)"/>
+      <text x="58" y="31" fill="#f3efe6" font-size="27" font-weight="600" letter-spacing="-0.8">Platto</text>
+    </g>
+    <g transform="translate(72,404)">
+      <use href="#markF"/>
+      <use href="#markF" transform="translate(40,4) scale(0.67)"/>
+      <text x="76" y="17" fill="#9a9384" font-size="12.5">24 px · 16 px</text>
+    </g>
+  </g>
+</svg>

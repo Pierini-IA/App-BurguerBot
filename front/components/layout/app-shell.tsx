@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, LogOut, Menu, X, type LucideIcon } from "lucide-react";
-import { PlattoLogo, PlattoMark } from "@/components/brand/platto-logo";
+import { useEffect, useRef, type ReactNode } from "react";
+import { ArrowUpRight, LogOut, type LucideIcon } from "lucide-react";
+import { PlattoLogo } from "@/components/brand/platto-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { sectionContentClass } from "@/components/ui/section-layout";
@@ -17,10 +17,16 @@ export interface ShellNavItem {
   /** `exact` (default) marca activo solo en esa ruta; `prefix`, también en sus subrutas. */
   match?: "exact" | "prefix";
   badge?: string;
+  /** Una línea que explica la pantalla; se muestra como tooltip (nunca reemplaza al nombre). */
+  description?: string;
+  /** Sale del panel a una pantalla completa (cocina, mostrador): lleva una flecha. */
+  external?: boolean;
 }
 
 export interface ShellNavSection {
   label: string;
+  icon: LucideIcon;
+  description?: string;
   items: ShellNavItem[];
 }
 
@@ -33,223 +39,225 @@ interface AppShellProps {
   onLogout: () => void;
 }
 
-// ---------------------------------------------------------------------------
-// Estado del sidebar colapsado, persistido en localStorage (sin setState en efectos).
-// ---------------------------------------------------------------------------
-const COLLAPSED_KEY = "platto-sidebar-collapsed";
-const listeners = new Set<() => void>();
-
-function subscribeCollapsed(callback: () => void) {
-  listeners.add(callback);
-  window.addEventListener("storage", callback);
-  return () => {
-    listeners.delete(callback);
-    window.removeEventListener("storage", callback);
-  };
-}
-
-function readCollapsed() {
-  try {
-    return window.localStorage.getItem(COLLAPSED_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function writeCollapsed(value: boolean) {
-  try {
-    window.localStorage.setItem(COLLAPSED_KEY, String(value));
-  } catch {
-    /* sin almacenamiento: el estado dura lo que la pestaña */
-  }
-  listeners.forEach((listener) => listener());
-}
-
-function useCollapsed() {
-  return useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
-}
-
 function initialsOf(value: string) {
   const parts = value.trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
-}
-
-// Estilos compartidos entre la barra de escritorio y el menú mobile.
-const itemBase =
-  "flex w-full items-center gap-2.5 rounded-md text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring";
-const itemIdle = "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground";
-const itemActive = "bg-sidebar-primary font-medium text-sidebar-primary-foreground";
-const sectionLabel = "px-3 pb-1 pt-3 text-[11px] font-medium text-frame-muted";
-
-function RailTooltip({ label, collapsed, children }: { label: string; collapsed: boolean; children: ReactNode }) {
-  if (!collapsed) return <>{children}</>;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="right">{label}</TooltipContent>
-    </Tooltip>
-  );
 }
 
 function isActive(item: ShellNavItem, pathname: string) {
   return item.match === "prefix" ? pathname === item.href || pathname.startsWith(item.href + "/") : pathname === item.href;
 }
 
+/** La sección queda marcada también en las subrutas de sus pantallas (ej. un detalle). */
+function inSection(section: ShellNavSection, pathname: string) {
+  return section.items.some((item) => pathname === item.href || pathname.startsWith(item.href + "/"));
+}
+
+// El tooltip espera un poco más que el resto de la app: en la barra se pasa el mouse de largo.
+const TOOLTIP_DELAY = 400;
+
+const focusRing =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring";
+const iconButton = cn(
+  "grid size-10 shrink-0 place-items-center rounded-md text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
+  focusRing
+);
+
+/** Envuelve un control con su tooltip. En pantallas táctiles no aparece: nada esencial va acá. */
+function Hint({ text, side = "bottom", children }: { text?: string; side?: "bottom" | "top"; children: ReactNode }) {
+  if (!text) return <>{children}</>;
+  return (
+    <Tooltip delayDuration={TOOLTIP_DELAY}>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side={side} sideOffset={4}>
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /**
- * Shell del panel estilo Pierini: marco carbón con sidebar (240px, 72px colapsado) y la
- * página como hoja flotante redondeada. En mobile, barra superior y menú a pantalla completa.
+ * Shell del panel: marco carbón con navegación horizontal y la página como hoja flotante.
+ *
+ * - Barra superior: logo, secciones y cuenta. Desde 640 px las secciones van arriba.
+ * - Subtabs: las pantallas de la sección activa, en una fila propia (scroll horizontal si no entran).
+ * - Debajo de 640 px las secciones bajan a una barra inferior fija, al alcance del pulgar.
  */
 export function AppShell({ children, sections, area, account, onLogout }: AppShellProps) {
   const pathname = usePathname();
-  const collapsed = useCollapsed();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const current = sections.find((section) => inSection(section, pathname)) ?? null;
+  const subtabs = current && current.items.length > 1 ? current.items : [];
 
-  const navLinks = (variant: "desktop" | "mobile") =>
-    sections.map((section, index) => (
-      <div key={section.label}>
-        <p className={cn(sectionLabel, variant === "desktop" && collapsed && "hidden")}>{section.label}</p>
-        {variant === "desktop" && collapsed && index > 0 ? (
-          <div className="mx-3 my-2 h-px bg-sidebar-border" aria-hidden="true" />
-        ) : null}
-        {section.items.map((item) => {
-          const Icon = item.icon;
-          const active = isActive(item, pathname);
-          const compact = variant === "desktop" && collapsed;
-          return (
-            <RailTooltip key={item.href} label={item.name} collapsed={compact}>
-              <Link
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                aria-label={compact ? item.name : undefined}
-                onClick={variant === "mobile" ? () => setMobileOpen(false) : undefined}
-                className={cn(
-                  itemBase,
-                  variant === "mobile" ? "h-10 px-3" : "mt-0.5 h-9",
-                  variant === "desktop" && (compact ? "justify-center px-0" : "justify-start px-3"),
-                  active ? itemActive : itemIdle
-                )}
-              >
-                <Icon className="size-4 shrink-0" aria-hidden="true" />
-                <span className={cn(compact && "hidden")}>{item.name}</span>
-                {item.badge && !compact ? (
-                  <span
-                    className={cn(
-                      "ml-auto rounded-sm px-1.5 py-0.5 text-[10px] font-semibold tracking-wide",
-                      active ? "bg-sidebar-primary-foreground/15" : "bg-sidebar-accent text-frame-muted"
-                    )}
-                  >
-                    {item.badge}
-                  </span>
-                ) : null}
-              </Link>
-            </RailTooltip>
-          );
-        })}
-      </div>
-    ));
-
-  const accountBlock = (compact: boolean) => (
-    <div className={cn("flex min-w-0 items-center gap-3", compact ? "justify-center" : "px-2")}>
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sidebar-primary/20 text-xs font-semibold text-sidebar-primary">
-        {initialsOf(account.name)}
-      </span>
-      <div className={cn("min-w-0", compact && "hidden")}>
-        <p className="truncate text-sm font-medium text-sidebar-foreground">{account.name}</p>
-        <p className="truncate text-xs text-frame-muted">
-          {account.detail}
-          {account.plan ? <span className="ml-1.5 rounded bg-sidebar-accent px-1.5 py-px text-[10px] font-semibold uppercase">{account.plan}</span> : null}
-        </p>
-      </div>
-    </div>
-  );
-
-  const footerActions = (compact: boolean, onAction?: () => void) => (
-    <>
-      <RailTooltip label="Cambiar tema" collapsed={compact}>
-        <ThemeToggle
-          showLabel={!compact}
-          className={cn(itemBase, itemIdle, "h-9", compact ? "justify-center px-0" : "justify-start px-3")}
-        />
-      </RailTooltip>
-      <RailTooltip label="Cerrar sesión" collapsed={compact}>
-        <button
-          type="button"
-          onClick={() => {
-            onAction?.();
-            onLogout();
-          }}
-          // Solo hace falta aria-label en el riel compacto (sin texto visible); con texto,
-          // el nombre accesible sale del propio texto y coincide con lo que se ve.
-          aria-label={compact ? "Cerrar sesión" : undefined}
-          className={cn(itemBase, itemIdle, "h-9", compact ? "justify-center px-0" : "justify-start px-3")}
-        >
-          <LogOut className="size-4 shrink-0" aria-hidden="true" />
-          <span className={cn(compact && "hidden")}>Cerrar sesión</span>
-        </button>
-      </RailTooltip>
-    </>
-  );
+  // En pantallas angostas el subtab activo puede quedar fuera de la fila: se lo trae a la vista.
+  const activeTab = useRef<HTMLAnchorElement | null>(null);
+  useEffect(() => {
+    activeTab.current?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [pathname]);
 
   return (
-    <div className="flex h-dvh min-w-0 flex-col overflow-hidden bg-frame md:flex-row">
-      {/* Barra superior mobile */}
-      <header className="relative z-50 flex h-12 shrink-0 items-center justify-between bg-sidebar px-2.5 text-sidebar-foreground md:hidden">
-        <button
-          type="button"
-          onClick={() => setMobileOpen((open) => !open)}
-          aria-label={mobileOpen ? "Cerrar menú" : "Abrir menú"}
-          aria-expanded={mobileOpen}
-          className="grid size-9 place-items-center rounded-md hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-        >
-          {mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}
-        </button>
-        <PlattoLogo tone="light" className="[&>span:first-child]:size-7" />
-        <span className="size-9" aria-hidden="true" />
+    <div className="flex h-dvh min-w-0 flex-col overflow-hidden bg-frame">
+      <header className="relative z-30 shrink-0 bg-sidebar text-sidebar-foreground">
+        <div className="flex h-14 items-stretch gap-2 px-3 sm:gap-4 sm:px-4">
+          <Link
+            href={sections[0]?.items[0]?.href ?? "/"}
+            className={cn("flex shrink-0 items-center rounded-md", focusRing)}
+          >
+            <PlattoLogo tone="light" className="[&>span:first-child]:size-8 xl:hidden" />
+            <PlattoLogo tone="light" subtitle={area} className="hidden [&>span:first-child]:size-8 xl:inline-flex" />
+          </Link>
+
+          {/* Secciones (tablet y escritorio) */}
+          <nav className="hidden min-w-0 flex-1 items-stretch sm:flex" aria-label="Navegación principal">
+            <ul className="flex min-w-0 items-stretch gap-0.5 md:gap-1">
+              {sections.map((section) => {
+                const Icon = section.icon;
+                const active = section === current;
+                return (
+                  <li key={section.label} className="flex">
+                    <Hint text={section.description}>
+                      <Link
+                        href={section.items[0].href}
+                        aria-current={active ? (section.items.length > 1 ? "true" : "page") : undefined}
+                        className={cn(
+                          "relative flex items-center gap-2 rounded-md px-2.5 text-sm transition-colors md:px-3",
+                          focusRing,
+                          active
+                            ? "font-medium text-sidebar-primary"
+                            : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                        )}
+                      >
+                        <Icon className="hidden size-4 shrink-0 md:block" aria-hidden="true" />
+                        {section.label}
+                        {active ? (
+                          <span className="absolute inset-x-2.5 bottom-0 h-0.5 bg-sidebar-primary md:inset-x-3" aria-hidden="true" />
+                        ) : null}
+                      </Link>
+                    </Hint>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          {/* Cuenta y acciones */}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <div className="mr-1 hidden min-w-0 text-right lg:block">
+              <p className="max-w-44 truncate text-sm font-medium leading-tight">{account.detail ?? account.name}</p>
+              <p className="max-w-44 truncate text-xs leading-tight text-frame-muted">
+                {account.detail ? account.name : null}
+                {account.plan ? (
+                  <span className="ml-1.5 rounded-sm bg-sidebar-accent px-1.5 py-px text-[10px] font-semibold uppercase">
+                    {account.plan}
+                  </span>
+                ) : null}
+              </p>
+            </div>
+            <Hint text={[account.name, account.detail, account.plan ? `Plan ${account.plan}` : null].filter(Boolean).join(" · ")}>
+              <span
+                tabIndex={0}
+                role="img"
+                aria-label={`Sesión de ${account.name}${account.detail ? `, ${account.detail}` : ""}`}
+                className={cn(
+                  "flex size-9 shrink-0 items-center justify-center rounded-full bg-sidebar-primary/20 text-xs font-semibold text-sidebar-primary",
+                  focusRing
+                )}
+              >
+                {initialsOf(account.name)}
+              </span>
+            </Hint>
+            <Hint text="Cambiar entre modo claro y oscuro">
+              <span className="inline-flex">
+                <ThemeToggle className={iconButton} />
+              </span>
+            </Hint>
+            <Hint text="Cerrar sesión">
+              <button type="button" onClick={onLogout} aria-label="Cerrar sesión" className={iconButton}>
+                <LogOut className="size-4" aria-hidden="true" />
+              </button>
+            </Hint>
+          </div>
+        </div>
+
+        {/* Subtabs de la sección activa */}
+        {subtabs.length > 0 ? (
+          <nav
+            aria-label={`Pantallas de ${current?.label}`}
+            className="border-t border-sidebar-border [scrollbar-width:none] overflow-x-auto [&::-webkit-scrollbar]:hidden"
+          >
+            <ul className="flex w-max min-w-full items-stretch gap-1 px-2 sm:px-3">
+              {subtabs.map((item) => {
+                const Icon = item.icon;
+                const active = isActive(item, pathname) || (!subtabs.some((i) => isActive(i, pathname)) && pathname.startsWith(item.href + "/"));
+                return (
+                  <li key={item.href} className="flex">
+                    <Hint text={item.description}>
+                      <Link
+                        href={item.href}
+                        ref={active ? activeTab : undefined}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "relative flex h-11 items-center gap-2 whitespace-nowrap px-3 text-sm transition-colors sm:h-10",
+                          focusRing,
+                          active ? "font-medium text-sidebar-foreground" : "text-frame-muted hover:text-sidebar-foreground"
+                        )}
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden="true" />
+                        {item.name}
+                        {item.badge ? (
+                          <span className="rounded-sm bg-sidebar-accent px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-frame-muted">
+                            {item.badge}
+                          </span>
+                        ) : null}
+                        {item.external ? <ArrowUpRight className="size-3.5 shrink-0 opacity-70" aria-hidden="true" /> : null}
+                        {active ? <span className="absolute inset-x-3 bottom-0 h-0.5 bg-sidebar-primary" aria-hidden="true" /> : null}
+                      </Link>
+                    </Hint>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        ) : null}
       </header>
 
-      {mobileOpen ? (
-        <div className="fixed inset-x-0 bottom-0 top-12 z-40 flex flex-col bg-sidebar text-sidebar-foreground md:hidden">
-          <div className="border-b border-sidebar-border px-2 py-3">{accountBlock(false)}</div>
-          <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3" aria-label="Navegación principal">
-            {navLinks("mobile")}
-          </nav>
-          <div className="border-t border-sidebar-border p-2">{footerActions(false, () => setMobileOpen(false))}</div>
-        </div>
-      ) : null}
-
-      {/* Sidebar de escritorio */}
-      <aside
-        className={cn(
-          "relative z-20 hidden shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-[width] duration-300 ease-in-out motion-reduce:transition-none md:flex",
-          collapsed ? "w-[72px]" : "w-60"
-        )}
-      >
-        <div className={cn("flex shrink-0 items-center pb-5 pt-5", collapsed ? "justify-center px-2" : "px-5")}>
-          {collapsed ? <PlattoMark /> : <PlattoLogo tone="light" subtitle={area} />}
-        </div>
-        <button
-          type="button"
-          onClick={() => writeCollapsed(!collapsed)}
-          aria-label={collapsed ? "Expandir menú" : "Contraer menú"}
-          aria-expanded={!collapsed}
-          className="absolute right-0 top-1/2 z-30 grid size-6 -translate-y-1/2 translate-x-1/2 place-items-center rounded-sm border border-sidebar-border bg-sidebar text-frame-muted shadow-md transition hover:bg-sidebar-primary hover:text-sidebar-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
-        >
-          {collapsed ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}
-        </button>
-
-        <div className="border-b border-sidebar-border p-2 pb-3">{accountBlock(collapsed)}</div>
-
-        <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-1" aria-label="Navegación principal">
-          {navLinks("desktop")}
-        </nav>
-
-        <div className="border-t border-sidebar-border p-2">{footerActions(collapsed)}</div>
-      </aside>
-
       {/* Hoja de contenido flotante */}
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background md:my-2 md:mr-2 md:rounded-xl">
+      {/* tabIndex: la hoja scrollea por dentro, así que tiene que poder recibir foco para moverla con el teclado. */}
+      <main
+        tabIndex={0}
+        className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background focus-visible:outline-none sm:mx-2 sm:mb-2 sm:rounded-xl"
+      >
         <div className={sectionContentClass}>{children}</div>
       </main>
+
+      {/* Secciones (celular): barra inferior fija */}
+      <nav
+        aria-label="Navegación principal"
+        className="shrink-0 border-t border-sidebar-border bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground sm:hidden"
+      >
+        <ul className="grid auto-cols-fr grid-flow-col">
+          {sections.map((section) => {
+            const Icon = section.icon;
+            const active = section === current;
+            return (
+              <li key={section.label} className="flex">
+                <Link
+                  href={section.items[0].href}
+                  aria-current={active ? (section.items.length > 1 ? "true" : "page") : undefined}
+                  className={cn(
+                    "relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] transition-colors",
+                    focusRing,
+                    active ? "font-medium text-sidebar-primary" : "text-sidebar-foreground/75"
+                  )}
+                >
+                  {active ? <span className="absolute inset-x-4 top-0 h-0.5 bg-sidebar-primary" aria-hidden="true" /> : null}
+                  <Icon className="size-5 shrink-0" aria-hidden="true" />
+                  <span className="max-w-full truncate px-1">{section.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
     </div>
   );
 }

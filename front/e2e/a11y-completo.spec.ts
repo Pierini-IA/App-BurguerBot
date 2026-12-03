@@ -113,15 +113,18 @@ for (const esquema of ESQUEMAS) {
       await auditar(page, { contexto: `/admin/configuracion con errores (${nombreEsquema(esquema)})` });
     });
 
-    test("shell mobile con el menú abierto", async ({ page }) => {
+    test("shell mobile: barra inferior y subtabs", async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await sesionSimulada(page, "ROLE_ADMIN");
       await simularApi(page);
-      await page.goto("/admin/dashboard");
+      await page.goto("/admin/productos");
       await esperarPantalla(page, esquema);
-      await page.getByRole("button", { name: "Abrir menú" }).click();
-      await expect(page.getByRole("navigation", { name: "Navegación principal" })).toBeVisible();
-      await auditar(page, { contexto: `menú mobile (${nombreEsquema(esquema)})` });
+      // En el celular las secciones van en la barra inferior y las pantallas, en los subtabs.
+      const secciones = page.getByRole("navigation", { name: "Navegación principal" }).filter({ visible: true });
+      await expect(secciones.getByRole("link", { name: "Menú" })).toHaveAttribute("aria-current", "true");
+      await expect(page.getByRole("navigation", { name: "Pantallas de Menú" }).getByRole("link", { name: "Productos" }))
+        .toHaveAttribute("aria-current", "page");
+      await auditar(page, { contexto: `shell mobile (${nombreEsquema(esquema)})` });
     });
   });
 }

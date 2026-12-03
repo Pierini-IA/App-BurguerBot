@@ -1,8 +1,9 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Isotipo de Platto: un plato visto desde arriba (aro + centro) sobre dorado.
- * El dorado lleva el trazo casi negro, nunca blanco.
+ * Isotipo de Platto: un plato visto desde arriba con tenedor y cuchillo apoyados, y la cola de
+ * un globo de chat (el pedido entra por el chat y termina en el plato). Sobre dorado, con el
+ * trazo casi negro, nunca blanco.
  */
 export function PlattoMark({ className }: { className?: string }) {
   return (
@@ -10,9 +11,17 @@ export function PlattoMark({ className }: { className?: string }) {
       aria-hidden="true"
       className={cn("grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground", className)}
     >
-      <svg viewBox="0 0 24 24" className="size-[62%]" fill="none" stroke="currentColor" strokeWidth={2.2}>
-        <circle cx="12" cy="12" r="8.5" />
-        <circle cx="12" cy="12" r="3.6" strokeWidth={2} />
+      <svg
+        viewBox="0 0 24 24"
+        className="size-[72%]"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M5.07 15.5A8 8 0 1 1 9.26 19.02L4.2 21z" strokeWidth={2} />
+        <path d="M8.4 6.9v2.5a1.4 1.4 0 0 0 2.8 0V6.9M9.8 6.9v9.4" strokeWidth={1.6} />
+        <path d="M13.9 16.3V6.7c1.5.9 2 2.9 2 5.1h-2" strokeWidth={1.6} />
       </svg>
     </span>
   );

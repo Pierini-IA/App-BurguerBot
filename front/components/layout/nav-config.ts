@@ -23,81 +23,203 @@ import type { Rol } from "@/types/usuario";
 
 /** Ítem del panel de admin, con la `Feature` del plan que lo habilita (si aplica). */
 type AdminNavItem = ShellNavItem & { requiredFeature?: string };
+type AdminNavSection = Omit<ShellNavSection, "items"> & { items: AdminNavItem[] };
 
 /**
- * Navegación única del panel de admin (reemplaza el menú de `app/admin/layout.tsx`
- * y el `AdminSidebar` que quedó sin uso).
+ * Navegación única del panel de admin: cinco secciones en la barra superior y, dentro de cada
+ * una, sus pantallas como subtabs. La `description` de cada ítem es el texto de su tooltip.
  */
-const adminSections: { label: string; items: AdminNavItem[] }[] = [
+const adminSections: AdminNavSection[] = [
   {
-    label: "Operación",
+    label: "Inicio",
+    icon: LayoutDashboard,
+    description: "Resumen del día: ventas, pedidos en curso y stock bajo.",
     items: [
-      { name: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
-      { name: "Pedidos", href: "/admin/pedidos", icon: ReceiptText },
-      { name: "Inbox", href: "/admin/inbox", icon: Inbox, requiredFeature: "BOT_WHATSAPP" },
-      { name: "Panel de cocina", href: "/cocina", icon: ChefHat },
-      { name: "Mostrador", href: "/mostrador", icon: ConciergeBell },
+      {
+        name: "Dashboard",
+        href: "/admin/dashboard",
+        icon: LayoutDashboard,
+        description: "Resumen del día: ventas, pedidos en curso y stock bajo.",
+      },
+    ],
+  },
+  {
+    label: "Pedidos",
+    icon: ReceiptText,
+    description: "Pedidos, chats con clientes, cocina y mostrador.",
+    items: [
+      {
+        name: "Pedidos",
+        href: "/admin/pedidos",
+        icon: ReceiptText,
+        description: "Todos los pedidos del local, con su detalle y estado.",
+      },
+      {
+        name: "Inbox",
+        href: "/admin/inbox",
+        icon: Inbox,
+        requiredFeature: "BOT_WHATSAPP",
+        description: "Chats de WhatsApp, Instagram y Messenger. Podés tomar una conversación y responder vos.",
+      },
+      {
+        name: "Cocina",
+        href: "/cocina",
+        icon: ChefHat,
+        external: true,
+        description: "Tablero de cocina a pantalla completa, para la tablet de la cocina.",
+      },
+      {
+        name: "Mostrador",
+        href: "/mostrador",
+        icon: ConciergeBell,
+        external: true,
+        description: "Tablero del mostrador a pantalla completa: entregas, retiros y pedidos a mano.",
+      },
     ],
   },
   {
     label: "Menú",
+    icon: UtensilsCrossed,
+    description: "Lo que vendés: productos, categorías, extras e ingredientes.",
     items: [
-      { name: "Productos", href: "/admin/productos", icon: UtensilsCrossed },
-      { name: "Categorías", href: "/admin/categorias", icon: Tags },
-      { name: "Extras", href: "/admin/extras", icon: CirclePlus },
-      { name: "Ingredientes", href: "/admin/ingredientes", icon: Carrot },
+      {
+        name: "Productos",
+        href: "/admin/productos",
+        icon: UtensilsCrossed,
+        description: "Lo que ofrecés, con precio, promo, receta y extras.",
+      },
+      {
+        name: "Categorías",
+        href: "/admin/categorias",
+        icon: Tags,
+        description: "Los grupos en que se ordena el menú (ej. Hamburguesas, Bebidas).",
+      },
+      {
+        name: "Extras",
+        href: "/admin/extras",
+        icon: CirclePlus,
+        description: "Agregados con precio que el cliente suma a un producto.",
+      },
+      {
+        name: "Ingredientes",
+        href: "/admin/ingredientes",
+        icon: Carrot,
+        description: "Stock de ingredientes. Se descuenta solo con cada venta.",
+      },
     ],
   },
   {
-    label: "Local",
+    label: "Salón",
+    icon: Armchair,
+    description: "Mesas del local y reservas.",
     items: [
+      {
+        name: "Mesas",
+        href: "/admin/mesas",
+        icon: Armchair,
+        description: "Las mesas del local y su capacidad.",
+      },
       {
         name: "Reservas",
         href: "/admin/reservas",
         icon: CalendarDays,
         requiredFeature: "SISTEMA_RESERVAS",
+        description: "Reservas por día y franja horaria.",
       },
-      { name: "Mesas", href: "/admin/mesas", icon: Armchair },
-      {
-        name: "Bot",
-        href: "/admin/bot",
-        icon: Bot,
-        requiredFeature: "BOT_WHATSAPP",
-      },
+    ],
+  },
+  {
+    label: "Negocio",
+    icon: Store,
+    description: "Reportes, bot, estados de pedidos y configuración del local.",
+    items: [
       {
         name: "Reportes",
         href: "/admin/reportes",
         icon: BarChart3,
         badge: "PREMIUM",
         requiredFeature: "REPORTES_AVANZADOS",
+        description: "Ventas por período, productos más vendidos y horas pico.",
       },
-      { name: "Estados de pedidos", href: "/admin/estados", icon: ListChecks },
-      { name: "Configuración", href: "/admin/configuracion", icon: Settings },
+      {
+        name: "Bot",
+        href: "/admin/bot",
+        icon: Bot,
+        requiredFeature: "BOT_WHATSAPP",
+        description: "Cómo habla el bot y qué datos del negocio puede dar. Incluye un simulador.",
+      },
+      {
+        name: "Estados de pedidos",
+        href: "/admin/estados",
+        icon: ListChecks,
+        description: "Nombres, colores y avisos al cliente de cada paso del pedido.",
+      },
+      {
+        name: "Configuración",
+        href: "/admin/configuracion",
+        icon: Settings,
+        description: "Horarios, modalidades, canales de Meta, impresión y emails.",
+      },
     ],
   },
 ];
 
 /**
  * Secciones del admin filtradas por las features del plan del local y por el rol
- * (ej. SUPERADMIN entra al panel pero no a cocina ni a mostrador).
+ * (ej. SUPERADMIN entra al panel pero no a cocina ni a mostrador). Una sección que se queda
+ * sin pantallas no se muestra.
  */
 export function adminNav(hasFeature: (feature: string) => boolean, rol?: Rol | null): ShellNavSection[] {
-  return adminSections.map((section) => ({
-    label: section.label,
-    items: section.items
-      .filter((item) => !item.requiredFeature || hasFeature(item.requiredFeature))
-      .filter((item) => !rol || canAccess(item.href, rol))
-      .map(({ name, href, icon, match, badge }): ShellNavItem => ({ name, href, icon, match, badge })),
-  }));
+  return adminSections
+    .map((section) => ({
+      ...section,
+      items: section.items
+        .filter((item) => !item.requiredFeature || hasFeature(item.requiredFeature))
+        .filter((item) => !rol || canAccess(item.href, rol))
+        .map((item): ShellNavItem => {
+          const visible: AdminNavItem = { ...item };
+          delete visible.requiredFeature;
+          return visible;
+        }),
+    }))
+    .filter((section) => section.items.length > 0);
 }
 
 export const superadminNav: ShellNavSection[] = [
   {
-    label: "Plataforma",
+    label: "Resumen",
+    icon: LayoutDashboard,
+    description: "Estado general de la plataforma.",
     items: [
-      { name: "Resumen", href: "/superadmin", icon: LayoutDashboard },
-      { name: "Locales", href: "/superadmin/locales", icon: Store, match: "prefix" },
-      { name: "Usuarios", href: "/superadmin/usuarios", icon: UsersRound, match: "prefix" },
+      { name: "Resumen", href: "/superadmin", icon: LayoutDashboard, description: "Estado general de la plataforma." },
+    ],
+  },
+  {
+    label: "Locales",
+    icon: Store,
+    description: "Alta, plan y estado de cada local.",
+    items: [
+      {
+        name: "Locales",
+        href: "/superadmin/locales",
+        icon: Store,
+        match: "prefix",
+        description: "Alta, plan y estado de cada local.",
+      },
+    ],
+  },
+  {
+    label: "Usuarios",
+    icon: UsersRound,
+    description: "Usuarios de todos los locales y sus roles.",
+    items: [
+      {
+        name: "Usuarios",
+        href: "/superadmin/usuarios",
+        icon: UsersRound,
+        match: "prefix",
+        description: "Usuarios de todos los locales y sus roles.",
+      },
     ],
   },
 ];

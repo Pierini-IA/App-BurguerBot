@@ -221,3 +221,18 @@ Webhook de WhatsApp simulado contra el stack local (`DRY_RUN_META_SEND=true`), l
 | Costo de envío en plan Básico (admin_centro, Chrome) | ✅ Con Delivery prendido aparece la sección "Envío" en Configuración; "1.800,50" se guarda con su botón y la API devuelve `costoEnvio: 1800.5` con el resto de la personalización intacto |
 | H-A4 (Chrome) | ✅ Conversación tomada y con la ventana vencida: el campo dice "Esperá a que el cliente vuelva a escribir" |
 | Suite `sin-backend` sobre todo unido | ✅ 210/210 |
+
+## Navegación horizontal y logo nuevo
+
+El panel dejó el sidebar vertical: cinco secciones en una barra superior (Inicio, Pedidos, Menú,
+Salón, Negocio) y las pantallas de cada una como subtabs. Logo nuevo: plato con cubiertos y cola
+de globo de chat.
+
+| Qué | Resultado |
+|---|---|
+| Escritorio (Chrome, 1920 px) | ✅ Barra con las 5 secciones, subtabs de la sección activa, cuenta y plan a la derecha. Tooltip al pasar el mouse por "Pedidos": "Pedidos, chats con clientes, cocina y mostrador." |
+| Tablet (820 px, navegador integrado) | ✅ Misma barra, más compacta; la cuenta se reduce al avatar |
+| Celular (375 px) | ✅ Barra inferior fija con las 5 secciones, subtabs deslizables con la pantalla activa centrada, zonas táctiles de 44 y 56 px, sin desborde horizontal |
+| Accesibilidad (axe) | ✅ Dos reglas fallaban y se corrigieron: el `aria-label` del logo no coincidía con su texto, y la hoja de contenido no recibía foco de teclado |
+| Suite `sin-backend` | ✅ 210/210 |
+
