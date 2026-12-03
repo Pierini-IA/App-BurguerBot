@@ -49,6 +49,18 @@ export const pedidosApi = {
   },
 
   /**
+   * Genera (o devuelve, si ya existía) el link de Mercado Pago de un pedido con ese medio de
+   * pago (`POST /api/local/pedidos/{id}/link-pago`, ADR-021). Para reintentar cuando el alta no
+   * pudo crearlo; si Mercado Pago sigue fallando, rechaza con el motivo (422).
+   */
+  generarLinkPago: async (id: number, telefonoLocal?: string | null): Promise<string> => {
+    const { data } = await apiClient.post<{ linkPago: string }>(`/local/pedidos/${id}/link-pago`, null, {
+      params: telefonoLocal ? { telefonoLocal } : undefined,
+    });
+    return data.linkPago;
+  },
+
+  /**
    * Obtiene pedidos por rango de fechas.
    */
   getByRango: async (params: PedidoQueryParams): Promise<Pedido[]> => {

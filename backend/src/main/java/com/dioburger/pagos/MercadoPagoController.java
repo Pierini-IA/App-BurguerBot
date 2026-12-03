@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.*;
  *
  * <ul>
  *   <li>{@code GET /api/local/mercado-pago}: estado de la conexión.</li>
+ *   <li>{@code GET /api/local/mercado-pago/disponible}: solo {@code activo}; también para
+ *       MOSTRADOR, que carga pedidos a mano.</li>
  *   <li>{@code PUT /api/local/mercado-pago}: conecta o edita ({@code accessToken},
  *       {@code webhookSecret}, {@code activo}; vacío = no cambiar).</li>
  *   <li>{@code DELETE /api/local/mercado-pago}: desconecta (borra token y secreto).</li>
@@ -36,6 +38,17 @@ public class MercadoPagoController {
     public ResponseEntity<MercadoPagoDTO.Conexion> obtener(@RequestParam(required = false) String telefonoLocal) {
         Local local = tenantGuard.resolverLocal(telefonoLocal);
         return ResponseEntity.ok(mercadoPagoService.conexion(local));
+    }
+
+    /**
+     * ¿El local puede cobrar con Mercado Pago? Para el alta manual de pedidos, que también usa
+     * el MOSTRADOR: devuelve solo {@code activo}, sin datos de la cuenta.
+     */
+    @GetMapping("/disponible")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MOSTRADOR', 'SUPERADMIN')")
+    public ResponseEntity<MercadoPagoDTO.Disponibilidad> disponible(@RequestParam(required = false) String telefonoLocal) {
+        Local local = tenantGuard.resolverLocal(telefonoLocal);
+        return ResponseEntity.ok(new MercadoPagoDTO.Disponibilidad(mercadoPagoService.estaActivo(local)));
     }
 
     @PutMapping

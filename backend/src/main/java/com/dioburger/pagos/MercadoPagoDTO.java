@@ -26,6 +26,14 @@ public final class MercadoPagoDTO {
     }
 
     /**
+     * ¿Se puede cobrar con Mercado Pago? ({@code GET /api/local/mercado-pago/disponible}).
+     *
+     * @param activo conectado y prendido: el alta manual ofrece Mercado Pago
+     */
+    public record Disponibilidad(boolean activo) {
+    }
+
+    /**
      * Conectar o editar ({@code PUT /api/local/mercado-pago}). Campos null o vacíos = no cambiar.
      * La primera vez el access token es obligatorio.
      */

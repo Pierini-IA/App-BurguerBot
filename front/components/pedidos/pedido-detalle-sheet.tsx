@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bike, Clock, Copy, Loader2, MessageCircle, Store, X } from "lucide-react";
+import { Bike, Clock, Copy, Link2, Loader2, MessageCircle, Store, X } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -26,6 +26,9 @@ import { estaSalteada, faseDe, nombreCanal, nombreEstado } from "@/lib/pedidos/f
 import { useFlujoEstados } from "@/lib/hooks/useFlujoEstados";
 import { cn } from "@/lib/utils";
 import { telefonoVisible } from "@/lib/pedidos/nuevo-pedido";
+import { pedidosApi } from "@/lib/api/pedidos";
+import { getErrorMessage } from "@/lib/api/axios";
+import { useLocalOpcional } from "@/lib/context/LocalContext";
 
 const ETIQUETA_MEDIO_PAGO: Record<MedioPago, string> = {
   [MedioPago.EFECTIVO]: "Efectivo",
@@ -104,6 +107,26 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
       await onCambiarEstado(pedido, t.hacia);
     } finally {
       setProcesando(null);
+    }
+  };
+
+  // Link de Mercado Pago generado desde acá (cuando el alta no pudo crearlo): vale solo para ese pedido.
+  const local = useLocalOpcional();
+  const [linkGenerado, setLinkGenerado] = useState<{ id: number; link: string } | null>(null);
+  const [generandoLink, setGenerandoLink] = useState(false);
+  const linkPago =
+    pedido?.linkPago ?? (linkGenerado && pedido && linkGenerado.id === pedido.id ? linkGenerado.link : null);
+
+  const generarLink = async (p: Pedido) => {
+    setGenerandoLink(true);
+    try {
+      const link = await pedidosApi.generarLinkPago(p.id, local?.telefonoLocal);
+      setLinkGenerado({ id: p.id, link });
+      toast.success("Link de pago generado");
+    } catch (e) {
+      toast.error(`No se pudo generar el link de pago: ${getErrorMessage(e)}`);
+    } finally {
+      setGenerandoLink(false);
     }
   };
 
@@ -230,13 +253,33 @@ export function PedidoDetalleSheet({ pedido, onClose, onCambiarEstado }: PedidoD
                 </span>
               </div>
               {esMercadoPago(pedido) ? (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <PagoMercadoPagoBadge pedido={pedido} />
-                  {pedido.estadoPago !== "PAGADO" && pedido.linkPago ? (
-                    <Button type="button" variant="outline" size="sm" onClick={() => void copiarLinkPago(pedido.linkPago!)}>
-                      <Copy aria-hidden="true" />
-                      Copiar link de pago
-                    </Button>
+                <div className="mt-2 flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <PagoMercadoPagoBadge pedido={pedido} />
+                    {pedido.estadoPago !== "PAGADO" && linkPago ? (
+                      <Button type="button" variant="outline" size="sm" onClick={() => void copiarLinkPago(linkPago)}>
+                        <Copy aria-hidden="true" />
+                        Copiar link de pago
+                      </Button>
+                    ) : null}
+                    {pedido.estadoPago !== "PAGADO" && !linkPago ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={generandoLink}
+                        onClick={() => void generarLink(pedido)}
+                      >
+                        {generandoLink ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Link2 aria-hidden="true" />}
+                        {generandoLink ? "Generando link…" : "Generar link de pago"}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {pedido.estadoPago !== "PAGADO" ? (
+                    <p className="text-xs text-muted-foreground" data-testid="detalle-cobro-pendiente">
+                      El cobro queda pendiente hasta que Mercado Pago avise que se acreditó; ahí se marca como
+                      pagado solo.
+                    </p>
                   ) : null}
                 </div>
               ) : pedido.medioPago ? (
