@@ -120,7 +120,7 @@ sesiones a la vez (el token vive en `localStorage`, que es por origen). Sin clav
 | H-A1 | **Alta (demo) — corregido** | El menú que recibe el bot en el prompt y el menú público (`GET /api/menu/{tel}`) salen **vacíos** en los tres locales del seed: `CatalogoService.obtenerCatalogoCompleto` arma el menú solo desde las categorías, y los productos del seed no tienen categoría (`categoria_id` nulo). Con una clave de OpenAI cargada, el bot de Recoleta diría que no hay menú. El log lo muestra: "Catálogo completo obtenido: 0 categorías". **Fix:** los productos disponibles sin categoría van al final del menú, en un grupo "Otros" (`CatalogoService.CATEGORIA_SIN_ASIGNAR`); tests en `CatalogoServiceTest` | `CatalogoService` |
 | H-A2 | Media — resuelto con clave | Sin clave de OpenAI, el simulador muestra al admin el mismo texto genérico que ve un cliente ("Estamos con un problema técnico…") y consume una prueba del día. Convendría decirle al admin que falta la clave de IA | Simulación del bot |
 | H-A3 | Baja — corregido | Una ruta inexistente de la API (`GET /api/no-existe`) responde **500** en vez de 404. **Fix:** 404 "La ruta no existe" (y 405 para un método no admitido). Sin sesión sigue dando 403, a propósito: no deja enumerar rutas | `GlobalExceptionHandler` |
-| H-A4 | Baja | Con la ventana de 24 h vencida, el placeholder del campo dice "Tomá la conversación para responder" aunque ya está tomada (el texto de ayuda de abajo sí explica la ventana) | Inbox, campo de respuesta |
+| H-A4 | Baja — corregido | Con la ventana de 24 h vencida, el placeholder del campo dice "Tomá la conversación para responder" aunque ya está tomada (el texto de ayuda de abajo sí explica la ventana) | Inbox, campo de respuesta |
 | H-A5 | Baja — corregido | En la comanda, la dirección se rotula "Envío:"; cuando el local tenga costo de envío, la comanda va a tener dos renglones "Envío" (dirección y monto). Confirmado en B5. **Fix:** la dirección ahora dice "Dirección:" | `TicketComanda` |
 | H-A6 | Baja — se deja así | `GET/PUT /api/local/mi-local/bot` responden 200 en plan Básico (la simulación sí da 402). Se deja abierto a propósito: ahí vive el costo de envío, que también se cobra en los pedidos del mostrador | `BotPersonalizacionController` |
 | H-A7 | Baja — corregido | El mensaje del 402 dice "Actualiza al plan…" (sin voseo). **Fix:** "Pasate al plan X para usarla." | Mensaje de `FeatureNotAvailableException` |
@@ -207,3 +207,17 @@ Stack local con clave de OpenAI (solo en el override de Docker, fuera del repo) 
 | Nuevo pedido como MOSTRADOR (Chrome, front del worktree en :3199) | ✅ Avocado Burger + Delivery → "$ 19.000 en productos + $ 2.500 de envío", total $ 21.500 (antes decía "lo suma el servidor"). Se canceló sin crear el pedido |
 | H-A3 | ✅ `GET /api/no-existe` con sesión → 404; `DELETE /api/auth/login` → 405 |
 | H-N6 | ✅ `GET /api/menu/+5491198765432` trae `costoEnvio: 2500` |
+
+## Pedido completo por WhatsApp con `gpt-6-luna`, envío en Básico e inbox
+
+Webhook de WhatsApp simulado contra el stack local (`DRY_RUN_META_SEND=true`), local Recoleta.
+
+| Qué | Resultado |
+|---|---|
+| "hola, quiero pedir para delivery" | ✅ El bot pide productos, dirección y medio de pago (~16 s por el buffer de mensajes) |
+| "2 Bacon Premium, una con huevo de campo, Av. Callao 1234 piso 3, efectivo" | ✅ Resume y calcula bien: 2 × $15.000 (promo) + $1.200 + $2.500 de envío = $33.700, y pide confirmación |
+| "sí, confirmalo" | ✅ Crea el pedido #11. En Chrome (`/admin/pedidos`): "Por WhatsApp", Delivery, dirección, los dos ítems (uno con "+ Huevo de Campo"), Envío $2.500, Total $33.700 |
+| Pasarlo a "En preparación" y preguntar "¿cómo va mi pedido?" | ✅ "Tu pedido está En preparación." (el nombre que ve el local, no la fase técnica) |
+| Costo de envío en plan Básico (admin_centro, Chrome) | ✅ Con Delivery prendido aparece la sección "Envío" en Configuración; "1.800,50" se guarda con su botón y la API devuelve `costoEnvio: 1800.5` con el resto de la personalización intacto |
+| H-A4 (Chrome) | ✅ Conversación tomada y con la ventana vencida: el campo dice "Esperá a que el cliente vuelva a escribir" |
+| Suite `sin-backend` sobre todo unido | ✅ 210/210 |
