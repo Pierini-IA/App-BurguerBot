@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Controller, useForm, type Control } from "react-hook-form";
+import { Controller, useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import Link from "next/link";
@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Campo, ariaCampo } from "@/components/admin/gestion/piezas";
+import { CostoEnvioBasico } from "@/components/configuracion/costo-envio-basico";
 import { configuracionApi } from "@/lib/api/configuracion";
 import { getErrorMessage } from "@/lib/api/axios";
 import { useLocal } from "@/lib/context/LocalContext";
@@ -168,6 +169,8 @@ export default function ConfiguracionPage() {
 
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: VACIO });
   const { errors, isDirty, isSubmitting } = form.formState;
+  // el costo de envío solo tiene sentido si el local hace delivery (sigue al interruptor en vivo)
+  const conDelivery = useWatch({ control: form.control, name: "permiteDelivery" });
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -321,6 +324,15 @@ export default function ConfiguracionPage() {
         <Seccion titulo="Modalidades" descripcion="Cómo puede pedir el cliente.">
           <Interruptor control={form.control} name="permiteTakeAway" id="cfg-takeaway" label="Retiro en el local" />
           <Interruptor control={form.control} name="permiteDelivery" id="cfg-delivery" label="Delivery" />
+          {conBot && conDelivery ? (
+            <p className="-mt-2 text-sm text-muted-foreground">
+              El costo de envío se configura en{" "}
+              <Link href="/admin/bot" className="font-medium text-foreground underline underline-offset-4">
+                Bot
+              </Link>
+              .
+            </p>
+          ) : null}
           <Interruptor
             control={form.control}
             name="permiteReservas"
@@ -329,6 +341,16 @@ export default function ConfiguracionPage() {
             disabled={!conReservas}
           />
         </Seccion>
+
+        {/* Sin bot no hay página del bot para editarlo: el costo de envío se carga acá (se guarda aparte). */}
+        {!conBot && conDelivery ? (
+          <Seccion
+            titulo="Envío"
+            descripcion="Lo que se cobra por el delivery. Se guarda con su propio botón, aparte del resto de la configuración."
+          >
+            <CostoEnvioBasico />
+          </Seccion>
+        ) : null}
 
         <Seccion
           titulo="Reservas"
