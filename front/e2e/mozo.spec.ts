@@ -362,6 +362,7 @@ test.describe("Mozo — salón", () => {
     expect(llamadas).toHaveLength(1);
     expect(llamadas[0].path).toBe("/salon/mesas/1/comandas");
     expect(llamadas[0].body).toEqual({
+      requestId: expect.any(String),
       comensales: 3,
       items: [
         { productoId: 10, cantidad: 2, extrasIds: [19], observaciones: "sin cebolla" },
@@ -461,7 +462,10 @@ test.describe("Mozo — salón", () => {
     await page.getByRole("button", { name: "Enviar a cocina" }).click();
 
     await expect(page.getByTestId("comanda-40")).toBeVisible();
-    expect(llamadas[0].body).toEqual({ items: [{ productoId: 20, cantidad: 1, extrasIds: [] }] });
+    expect(llamadas[0].body).toEqual({
+      requestId: expect.any(String),
+      items: [{ productoId: 20, cantidad: 1, extrasIds: [] }],
+    });
     await expect(page.getByTestId("total-mesa")).toHaveText(/\$\s?30\.500/);
   });
 

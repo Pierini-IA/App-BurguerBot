@@ -2,6 +2,8 @@ package com.dioburger.caja;
 
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.model.entity.Local;
+import com.dioburger.salon.PagoMesa;
+import com.dioburger.salon.PagoMesaRepository;
 import com.dioburger.model.enums.EstadoPago;
 import com.dioburger.model.enums.EstadoPedido;
 import com.dioburger.model.enums.MedioPago;
@@ -56,6 +58,7 @@ public class CajaService {
     };
 
     private final CajaRepository cajaRepository;
+    private final PagoMesaRepository pagoMesaRepository;
     private final CajaMovimientoRepository movimientoRepository;
     private final ObjectMapper objectMapper;
 
@@ -235,6 +238,7 @@ public class CajaService {
             propinas = propinas.add(decimal(fila[3]));
             pedidos += cantidad;
         }
+        repartirCuentasDivididas(caja, hasta, porMedio);
         List<CajaDTO.VentaPorMedio> ventas = new ArrayList<>();
         for (MedioPago medio : MedioPago.values()) {
             ventas.add(porMedio.getOrDefault(medio, new CajaDTO.VentaPorMedio(medio.name(), 0, dosDecimales(BigDecimal.ZERO))));
@@ -255,6 +259,44 @@ public class CajaService {
 
         return new Resumen(ventas, dosDecimales(totalVentas), dosDecimales(propinas), dosDecimales(ingresos),
                 dosDecimales(egresos), dosDecimales(esperado), (int) pedidos);
+    }
+
+    /**
+     * Una cuenta del salón dividida en varios pagos (ADR-023) deja todas sus comandas con el medio
+     * del pago más grande. Acá se pasa cada parte restante al medio con que se pagó de verdad,
+     * para que el efectivo esperado no cuente lo que entró por tarjeta (ni al revés).
+     */
+    private void repartirCuentasDivididas(Caja caja, LocalDateTime hasta, Map<MedioPago, CajaDTO.VentaPorMedio> porMedio) {
+        Map<String, List<PagoMesa>> porCuenta = new java.util.LinkedHashMap<>();
+        for (PagoMesa pago : pagoMesaRepository.findByLocalAndCerradaEnBetweenOrderByCuentaAscIdAsc(
+                caja.getLocal(), caja.getAbiertaEn(), hasta)) {
+            porCuenta.computeIfAbsent(pago.getCuenta(), k -> new ArrayList<>()).add(pago);
+        }
+        for (List<PagoMesa> pagos : porCuenta.values()) {
+            if (pagos.size() < 2) {
+                continue;
+            }
+            // Mismo criterio que SalonService.cobrar: el primero de los más grandes.
+            PagoMesa principal = pagos.get(0);
+            for (PagoMesa pago : pagos) {
+                if (pago.getMonto().compareTo(principal.getMonto()) > 0) {
+                    principal = pago;
+                }
+            }
+            for (PagoMesa pago : pagos) {
+                if (pago != principal && pago.getMedioPago() != principal.getMedioPago()) {
+                    sumar(porMedio, principal.getMedioPago(), pago.getMonto().negate());
+                    sumar(porMedio, pago.getMedioPago(), pago.getMonto());
+                }
+            }
+        }
+    }
+
+    private static void sumar(Map<MedioPago, CajaDTO.VentaPorMedio> porMedio, MedioPago medio, BigDecimal monto) {
+        CajaDTO.VentaPorMedio actual = porMedio.get(medio);
+        porMedio.put(medio, actual == null
+                ? new CajaDTO.VentaPorMedio(medio.name(), 0, monto)
+                : new CajaDTO.VentaPorMedio(medio.name(), actual.cantidad(), actual.total().add(monto)));
     }
 
     /** Resumen de una caja cerrada: lo que se guardó al cerrar, sin mirar los pedidos de nuevo. */

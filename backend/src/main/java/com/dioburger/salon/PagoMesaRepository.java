@@ -14,4 +14,9 @@ public interface PagoMesaRepository extends JpaRepository<PagoMesa, Long> {
 
     /** Pagos de una cuenta (un cobro). */
     List<PagoMesa> findByCuentaOrderByIdAsc(String cuenta);
+
+    /** Pagos del local cobrados en la ventana, agrupables por cuenta (los usa la caja, ADR-022). */
+    List<PagoMesa> findByLocalAndCerradaEnBetweenOrderByCuentaAscIdAsc(com.dioburger.model.entity.Local local,
+                                                                    java.time.LocalDateTime desde,
+                                                                    java.time.LocalDateTime hasta);
 }

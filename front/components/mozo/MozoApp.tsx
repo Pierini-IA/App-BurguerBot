@@ -177,6 +177,7 @@ export function MozoApp() {
           mesas={salon.mesas}
           version={salon.version}
           ahoraMs={ahoraMs}
+          enLinea={salon.enLinea}
           onCambio={() => void salon.refrescar()}
           onCobrada={() => {
             void salon.refrescar();

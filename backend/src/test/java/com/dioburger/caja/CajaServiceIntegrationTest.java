@@ -45,6 +45,7 @@ class CajaServiceIntegrationTest {
 
     @Autowired CajaService cajaService;
     @Autowired CajaRepository cajaRepository;
+    @Autowired com.dioburger.salon.PagoMesaRepository pagoMesaRepository;
     @Autowired LocalRepository localRepository;
     @Autowired ClienteRepository clienteRepository;
     @Autowired PedidoRepository pedidoRepository;
@@ -180,7 +181,7 @@ class CajaServiceIntegrationTest {
         assertThat(caja.diferencia()).isNull();
         assertThat(caja.movimientos()).isEmpty();
         assertThat(caja.ventasPorMedio()).extracting(CajaDTO.VentaPorMedio::medioPago)
-                .containsExactly("EFECTIVO", "TRANSFERENCIA", "TARJETA_DEBITO", "TARJETA_CREDITO", "QR");
+                .containsExactly("EFECTIVO", "TRANSFERENCIA", "TARJETA_DEBITO", "TARJETA_CREDITO", "QR", "MERCADO_PAGO");
         assertThat(cajaService.actual(localA).orElseThrow().id()).isEqualTo(caja.id());
 
         assertThatThrownBy(() -> cajaService.abrir(localA, new CajaDTO.Abrir(BigDecimal.ONE), CAJERO))
@@ -271,6 +272,29 @@ class CajaServiceIntegrationTest {
         assertThat(caja.efectivoEsperado()).isEqualByComparingTo("22500");
         assertThat(caja.movimientos()).extracting(CajaDTO.Movimiento::concepto)
                 .containsExactly("Cambio del banco", "Pago a proveedor");
+    }
+
+    @Test
+    @DisplayName("Cuenta dividida: cada parte va a su medio de pago y el efectivo esperado no se infla")
+    void cuentaDivididaSeReparteEntreMedios() {
+        abrirHace(localA, "1000", 2);
+        LocalDateTime cobro = LocalDateTime.now().minusMinutes(30).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        // La comanda queda con el medio del pago más grande (débito); $4.000 entraron en efectivo.
+        comanda(MedioPago.TARJETA_DEBITO, "10000", cobro.minusMinutes(40), cobro, null);
+        for (Object[] parte : new Object[][]{{MedioPago.TARJETA_DEBITO, "6000"}, {MedioPago.EFECTIVO, "4000"}}) {
+            pagoMesaRepository.save(com.dioburger.salon.PagoMesa.builder()
+                    .local(localA).cuenta("cuenta-dividida").mesaNumero(1).cerradaEn(cobro)
+                    .medioPago((MedioPago) parte[0]).monto(new BigDecimal((String) parte[1]))
+                    .totalCuenta(new BigDecimal("10000")).build());
+        }
+
+        CajaDTO.Detalle caja = cajaService.actual(localA).orElseThrow();
+
+        assertThat(venta(caja, MedioPago.TARJETA_DEBITO).total()).isEqualByComparingTo("6000");
+        assertThat(venta(caja, MedioPago.EFECTIVO).total()).isEqualByComparingTo("4000");
+        assertThat(caja.totalVentas()).isEqualByComparingTo("10000");
+        assertThat(caja.pedidos()).isEqualTo(1);
+        assertThat(caja.efectivoEsperado()).isEqualByComparingTo("5000");
     }
 
     // ---------- cierre ----------

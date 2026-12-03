@@ -8,7 +8,7 @@
 
 import { apiClient } from "./axios";
 
-export type MedioPagoCaja = "EFECTIVO" | "TRANSFERENCIA" | "TARJETA_DEBITO" | "TARJETA_CREDITO" | "QR";
+export type MedioPagoCaja = "EFECTIVO" | "TRANSFERENCIA" | "TARJETA_DEBITO" | "TARJETA_CREDITO" | "QR" | "MERCADO_PAGO";
 export type TipoMovimiento = "INGRESO" | "EGRESO";
 
 export interface VentaPorMedio {

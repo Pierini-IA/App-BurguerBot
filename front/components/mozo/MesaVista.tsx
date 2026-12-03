@@ -35,6 +35,8 @@ interface MesaVistaProps {
   onCambio: () => void;
   onCobrada: () => void;
   onMovida: (destinoMesaId: number) => void;
+  /** Sin conexión no se cobra, no se pide la cuenta, no se mueve ni se entrega. */
+  enLinea?: boolean;
 }
 
 const accion =
@@ -45,7 +47,8 @@ const accion =
  * del mozo (agregar, marcar entregada, anular una que la cocina no empezó, pedir la cuenta,
  * cobrar y cambiar o unir la mesa).
  */
-export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, onMovida }: MesaVistaProps) {
+export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, onMovida, enLinea = true }: MesaVistaProps) {
+  const sinRed = !enLinea;
   const router = useRouter();
   const [detalle, setDetalle] = useState<MesaDetalle | null>(null);
   const [aAnular, setAAnular] = useState<ComandaSalon | null>(null);
@@ -149,7 +152,8 @@ export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, 
                 <Comanda
                   key={c.id}
                   comanda={c}
-                  procesando={procesando === `entregar-${c.id}` || procesando === `anular-${c.id}`}
+                  procesando={sinRed || procesando === `entregar-${c.id}` || procesando === `anular-${c.id}`}
+                  sinRed={sinRed}
                   onAnular={() => setAAnular(c)}
                   onEntregar={() =>
                     void ejecutar(
@@ -165,8 +169,9 @@ export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, 
 
           <button
             type="button"
+            disabled={sinRed}
             onClick={() => setMover(true)}
-            className="inline-flex h-11 w-fit items-center gap-2 self-center rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="inline-flex h-11 w-fit items-center gap-2 self-center rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40"
           >
             <ArrowLeftRight className="size-4" aria-hidden="true" />
             Cambiar o unir mesa
@@ -174,6 +179,14 @@ export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, 
         </div>
       </main>
 
+      {sinRed ? (
+        <p
+          data-testid="cuenta-sin-conexion"
+          className="flex-none border-t border-border bg-card px-4 pt-2 text-center text-xs font-medium text-muted-foreground"
+        >
+          Necesitás conexión para cobrar, pedir la cuenta, entregar o mover la mesa.
+        </p>
+      ) : null}
       <nav
         aria-label="Acciones de la mesa"
         className="grid flex-none grid-cols-3 gap-2 border-t border-border bg-card p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
@@ -190,7 +203,7 @@ export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, 
         </Link>
         <button
           type="button"
-          disabled={!hayComandas || cuentaPedida || procesando !== null}
+          disabled={sinRed || !hayComandas || cuentaPedida || procesando !== null}
           onClick={() => void ejecutar("cuenta", () => salonApi.pedirCuenta(mesa.id), `Mesa ${mesa.numero}: cuenta pedida`)}
           className={cn(accion, "border border-border hover:bg-muted")}
         >
@@ -199,7 +212,7 @@ export function MesaVista({ mesa, mesas, version, ahoraMs, onCambio, onCobrada, 
         </button>
         <button
           type="button"
-          disabled={!hayComandas || procesando !== null}
+          disabled={sinRed || !hayComandas || procesando !== null}
           onClick={() => setCobrar(true)}
           className={cn(
             accion,
@@ -265,11 +278,13 @@ function Comanda({
   procesando,
   onEntregar,
   onAnular,
+  sinRed,
 }: {
   comanda: ComandaSalon;
   procesando: boolean;
   onEntregar: () => void;
   onAnular: () => void;
+  sinRed?: boolean;
 }) {
   const lista = comanda.estado === EstadoPedido.LISTO;
   // Solo mientras la cocina no la empezó (ADR-023). CONFIRMADO es un PENDIENTE de datos viejos.
@@ -317,7 +332,7 @@ function Comanda({
         <div className="border-t border-border p-2">
           <Button type="button" className="h-11 w-full" disabled={procesando} onClick={onEntregar}>
             <Check aria-hidden="true" />
-            {procesando ? "Marcando…" : "Ya la llevé a la mesa"}
+            {procesando && !sinRed ? "Marcando…" : "Ya la llevé a la mesa"}
           </Button>
         </div>
       ) : anulable ? (
@@ -330,7 +345,7 @@ function Comanda({
             className="inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40"
           >
             <Ban className="size-4" aria-hidden="true" />
-            {procesando ? "Anulando…" : "Anular"}
+            {procesando && !sinRed ? "Anulando…" : "Anular"}
           </button>
         </div>
       ) : null}

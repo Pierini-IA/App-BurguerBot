@@ -15,6 +15,7 @@ export const ETIQUETA_MEDIO: Record<MedioPagoCaja, string> = {
   TARJETA_DEBITO: "Tarjeta de débito",
   TARJETA_CREDITO: "Tarjeta de crédito",
   QR: "QR",
+  MERCADO_PAGO: "Mercado Pago",
 };
 
 export function etiquetaMedio(medio: string): string {
