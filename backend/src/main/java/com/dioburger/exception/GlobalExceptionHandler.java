@@ -280,6 +280,22 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.CONFLICT, "Conflict", "El dato ya existe o está en uso por otro registro");
     }
 
+    /** Ruta que no existe (ni controller ni recurso estático): 404, no 500. */
+    @ExceptionHandler({
+            org.springframework.web.servlet.resource.NoResourceFoundException.class,
+            org.springframework.web.servlet.NoHandlerFoundException.class
+    })
+    public ResponseEntity<ErrorResponse> handleRutaInexistente(Exception ex) {
+        log.debug("Ruta inexistente: {}", ex.getMessage());
+        return error(HttpStatus.NOT_FOUND, "Not Found", "La ruta no existe");
+    }
+
+    /** Ruta existente con un método HTTP que no admite: 405, no 500. */
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMetodoNoSoportado(org.springframework.web.HttpRequestMethodNotSupportedException ex) {
+        return error(HttpStatus.METHOD_NOT_ALLOWED, "Method Not Allowed", "Método " + ex.getMethod() + " no admitido en esta ruta");
+    }
+
     @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ErrorResponse> handleMediaType(org.springframework.web.HttpMediaTypeNotSupportedException ex) {
         return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", ex.getMessage());

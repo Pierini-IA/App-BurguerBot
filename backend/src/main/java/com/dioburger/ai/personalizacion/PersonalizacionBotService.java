@@ -28,6 +28,16 @@ public class PersonalizacionBotService {
     private final LocalRepository localRepository;
 
     /** Personalización vigente del local, con defaults. Nunca lanza por JSON roto. */
+    /**
+     * Costo de envío del local para pedidos DELIVERY (ADR-015): el de la personalización si es
+     * mayor a cero; si no, cero. Lo usan el alta de pedidos y el menú público.
+     */
+    public java.math.BigDecimal costoEnvio(Local local) {
+        PersonalizacionBotDTO p = obtener(local);
+        java.math.BigDecimal costo = p != null && p.getNegocio() != null ? p.getNegocio().getCostoEnvio() : null;
+        return costo != null && costo.signum() > 0 ? costo : java.math.BigDecimal.ZERO;
+    }
+
     public PersonalizacionBotDTO obtener(Local local) {
         ConfiguracionLocal config = local != null ? local.getConfiguracion() : null;
         if (config == null || config.getPersonalizacion() == null || config.getPersonalizacion().isBlank()) {

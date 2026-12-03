@@ -52,6 +52,9 @@ class CatalogoServiceTest {
     @Mock
     private ProductoMapper productoMapper;
 
+    @Mock
+    private com.dioburger.ai.personalizacion.PersonalizacionBotService personalizacionBotService;
+
     @InjectMocks
     private CatalogoService catalogoService;
 
@@ -252,6 +255,18 @@ class CatalogoServiceTest {
 
         assertThat(resultado.getCategorias()).extracting(MenuCompletoDTO.CategoriaConProductosDTO::getNombre)
             .containsExactly("Hamburguesas", CatalogoService.CATEGORIA_SIN_ASIGNAR);
+    }
+
+    @Test
+    @DisplayName("obtenerCatalogoCompleto - Incluye el costo de envío del local (para el mostrador, H-N6)")
+    void testObtenerCatalogoCompleto_IncluyeCostoEnvio() {
+        when(localRepository.findByTelefono("5491112345678")).thenReturn(Optional.of(local));
+        when(categoriaRepository.findByLocalAndActivoOrderByOrdenAsc(local, true)).thenReturn(Collections.emptyList());
+        when(personalizacionBotService.costoEnvio(local)).thenReturn(new java.math.BigDecimal("1500"));
+
+        MenuCompletoDTO resultado = catalogoService.obtenerCatalogoCompleto("5491112345678");
+
+        assertThat(resultado.getCostoEnvio()).isEqualByComparingTo("1500");
     }
 
     @Test

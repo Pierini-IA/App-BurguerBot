@@ -106,8 +106,8 @@ export function subtotalLinea(linea: LineaPedido, ahora: Date = new Date()): num
 }
 
 /**
- * Total estimado. `costoEnvio` es `null` cuando el rol no puede leerlo (MOSTRADOR): en ese
- * caso se informa aparte que el servidor lo suma.
+ * Total estimado. `costoEnvio` sale del menú público; es `null` si el menú no lo trae (o no
+ * cargó): en ese caso se informa aparte que el servidor lo suma.
  */
 export function totalEstimado(
   lineas: LineaPedido[],

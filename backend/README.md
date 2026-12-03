@@ -114,7 +114,7 @@ Los webhooks de Meta llegan a `MetaWebhookController` (`/api/webhooks/meta/{cana
 
 Variables de entorno necesarias (ver `.env.example`):
 - `META_WEBHOOK_VERIFY_TOKEN`, `META_GRAPH_API_VERSION`, `DRY_RUN_META_SEND`
-- `OPENAI_API_KEY`, `OPENAI_MODEL`
+- `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_REASONING_EFFORT` (`none` para gpt-6-luna)
 - `GOOGLE_AI_API_KEY`, `GEMINI_MODEL`
 
 Los tokens específicos por local (WhatsApp Phone ID, IG/FB tokens) se guardan en `configuracion_local` (migración `V9__add_meta_config.sql`), no en variables de entorno globales.

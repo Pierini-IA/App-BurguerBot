@@ -1,5 +1,6 @@
 package com.dioburger.service;
 
+import com.dioburger.ai.personalizacion.PersonalizacionBotService;
 import com.dioburger.exception.NotFoundException;
 import com.dioburger.mapper.ProductoMapper;
 import com.dioburger.model.dto.MenuCompletoDTO;
@@ -41,6 +42,7 @@ public class CatalogoService {
     private final CategoriaRepository categoriaRepository;
     private final ProductoRepository productoRepository;
     private final ProductoMapper productoMapper;
+    private final PersonalizacionBotService personalizacionBotService;
 
     /**
      * Obtiene el catálogo completo del local agrupado por categorías.
@@ -139,6 +141,7 @@ public class CatalogoService {
             .modalidadesPermitidas(modalidadesPermitidas)
             .permiteReservas(config.getPermiteReservas())
             .configuracion(configuracionDTO)
+            .costoEnvio(config.getPermiteDelivery() ? personalizacionBotService.costoEnvio(local) : null)
             .build();
 
         log.info("Catálogo completo obtenido: {} categorías, {} modalidades",

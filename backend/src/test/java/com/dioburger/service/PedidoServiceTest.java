@@ -97,6 +97,8 @@ class PedidoServiceTest {
 
     @BeforeEach
     void setUp() {
+        // costoEnvio() es lógica real sobre obtener() (mockeado en cada test que lo necesita).
+        lenient().when(personalizacionBotService.costoEnvio(any())).thenCallRealMethod();
         // Configuración del local
         configuracion = ConfiguracionLocal.builder()
                 .id(1L)

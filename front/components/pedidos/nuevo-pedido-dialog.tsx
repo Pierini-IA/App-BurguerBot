@@ -18,9 +18,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { menuApi, type MenuLocal, type ProductoMenu } from "@/lib/api/menu";
 import { pedidosApi } from "@/lib/api/pedidos";
-import { botApi } from "@/lib/api/bot";
 import { getErrorMessage } from "@/lib/api/axios";
-import { useAuth } from "@/lib/hooks/useAuth";
 import { precioAR } from "@/lib/pedidos/formato";
 import {
   armarPedido,
@@ -34,7 +32,6 @@ import {
   validarNuevoPedido,
   type LineaPedido,
 } from "@/lib/pedidos/nuevo-pedido";
-import { Rol } from "@/types/usuario";
 import type { Pedido } from "@/types/api";
 import { cn } from "@/lib/utils";
 
@@ -54,8 +51,6 @@ interface NuevoPedidoDialogProps {
  * el servidor lo recalcula. Al crearse, el pedido entra a cocina y mostrador por WebSocket.
  */
 export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado }: NuevoPedidoDialogProps) {
-  const { user } = useAuth();
-  const puedeVerEnvio = user?.rol === Rol.ADMIN || user?.rol === Rol.SUPERADMIN;
 
   const [menu, setMenu] = useState<MenuLocal | null>(null);
   const [errorMenu, setErrorMenu] = useState<string | null>(null);
@@ -74,7 +69,7 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
   /** Línea con la lista de extras desplegada (una a la vez, así el formulario entra en pantalla). */
   const [extrasAbiertos, setExtrasAbiertos] = useState<string | null>(null);
 
-  // Menú (y envío, si el rol lo puede leer) cada vez que se abre: refleja agotados recientes.
+  // Menú y costo de envío cada vez que se abre: refleja agotados recientes.
   useEffect(() => {
     if (!open || !telefonoLocal) return;
     const ctrl = new AbortController();
@@ -83,6 +78,7 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
       .get(telefonoLocal, { signal: ctrl.signal })
       .then((m) => {
         setMenu(m);
+        setCostoEnvio(m.costoEnvio ?? null);
         const permitidas = m.modalidadesPermitidas ?? [];
         setModalidad((actual) =>
           permitidas.includes(actual) ? actual : permitidas.includes("RETIRAR") ? "RETIRAR" : "DELIVERY"
@@ -91,14 +87,8 @@ export function NuevoPedidoDialog({ open, onOpenChange, telefonoLocal, onCreado 
       .catch((e) => {
         if (!ctrl.signal.aborted) setErrorMenu(getErrorMessage(e));
       });
-    if (puedeVerEnvio) {
-      botApi
-        .get({ signal: ctrl.signal })
-        .then((p) => setCostoEnvio(p.negocio.costoEnvio ?? 0))
-        .catch(() => setCostoEnvio(null));
-    }
     return () => ctrl.abort();
-  }, [open, telefonoLocal, puedeVerEnvio]);
+  }, [open, telefonoLocal]);
 
   const permitidas = menu?.modalidadesPermitidas ?? [];
 

@@ -118,12 +118,12 @@ sesiones a la vez (el token vive en `localStorage`, que es por origen). Sin clav
 | # | Severidad | Qué pasa | Dónde |
 |---|---|---|---|
 | H-A1 | **Alta (demo) — corregido** | El menú que recibe el bot en el prompt y el menú público (`GET /api/menu/{tel}`) salen **vacíos** en los tres locales del seed: `CatalogoService.obtenerCatalogoCompleto` arma el menú solo desde las categorías, y los productos del seed no tienen categoría (`categoria_id` nulo). Con una clave de OpenAI cargada, el bot de Recoleta diría que no hay menú. El log lo muestra: "Catálogo completo obtenido: 0 categorías". **Fix:** los productos disponibles sin categoría van al final del menú, en un grupo "Otros" (`CatalogoService.CATEGORIA_SIN_ASIGNAR`); tests en `CatalogoServiceTest` | `CatalogoService` |
-| H-A2 | Media | Sin clave de OpenAI, el simulador muestra al admin el mismo texto genérico que ve un cliente ("Estamos con un problema técnico…") y consume una prueba del día. Convendría decirle al admin que falta la clave de IA | Simulación del bot |
-| H-A3 | Baja | Una ruta inexistente de la API (`GET /api/no-existe`) responde **500** en vez de 404 | `GlobalExceptionHandler` |
+| H-A2 | Media — resuelto con clave | Sin clave de OpenAI, el simulador muestra al admin el mismo texto genérico que ve un cliente ("Estamos con un problema técnico…") y consume una prueba del día. Convendría decirle al admin que falta la clave de IA | Simulación del bot |
+| H-A3 | Baja — corregido | Una ruta inexistente de la API (`GET /api/no-existe`) responde **500** en vez de 404. **Fix:** 404 "La ruta no existe" (y 405 para un método no admitido). Sin sesión sigue dando 403, a propósito: no deja enumerar rutas | `GlobalExceptionHandler` |
 | H-A4 | Baja | Con la ventana de 24 h vencida, el placeholder del campo dice "Tomá la conversación para responder" aunque ya está tomada (el texto de ayuda de abajo sí explica la ventana) | Inbox, campo de respuesta |
 | H-A5 | Baja — corregido | En la comanda, la dirección se rotula "Envío:"; cuando el local tenga costo de envío, la comanda va a tener dos renglones "Envío" (dirección y monto). Confirmado en B5. **Fix:** la dirección ahora dice "Dirección:" | `TicketComanda` |
-| H-A6 | Baja | `GET/PUT /api/local/mi-local/bot` responden 200 en plan Básico (la simulación sí da 402). El bot no corre igual, pero se puede guardar una personalización sin tener la feature | `BotPersonalizacionController` |
-| H-A7 | Baja | El mensaje del 402 dice "Actualiza al plan…" (sin voseo) | Mensaje de `FeatureNotAvailableException` |
+| H-A6 | Baja — se deja así | `GET/PUT /api/local/mi-local/bot` responden 200 en plan Básico (la simulación sí da 402). Se deja abierto a propósito: ahí vive el costo de envío, que también se cobra en los pedidos del mostrador | `BotPersonalizacionController` |
+| H-A7 | Baja — corregido | El mensaje del 402 dice "Actualiza al plan…" (sin voseo). **Fix:** "Pasate al plan X para usarla." | Mensaje de `FeatureNotAvailableException` |
 | — | Nota | El login tarda unos 6 s en este entorno (stack local con poca RAM) | — |
 
 ## Pruebas manuales en Chrome — 2 de diciembre de 2026 (parte B: lo nuevo de ADR-015)
@@ -157,7 +157,7 @@ usuarios se volvieron a crear por la API de superadmin, con los datos de `docs/U
 | # | Qué | Resultado |
 |---|---|---|
 | Fixes | H-B2 (diálogo), H-B3 (checkbox), H-A5 (comanda) en el front reconstruido | ✅ El diálogo de Bacon Premium (6 ingredientes + promo) entra en la ventana y scrollea por dentro; la promo se guardó desde la interfaz y la receta quedó intacta. Los checkboxes tildados se ven dorados en oscuro. La comanda dice "Dirección: …" |
-| Menú | Productos sin categoría (ADR-017 / H-A1) | ✅ `GET /api/menu/{tel}` de los tres locales del seed devuelve sus productos en "Otros" |
+| Menú | Productos sin categoría (ADR-018 / H-A1) | ✅ `GET /api/menu/{tel}` de los tres locales del seed devuelve sus productos en "Otros" |
 | C10 | Roles: `mostrador_cafe` y `cocina_cafe` | ✅ El mostrador entra a `/mostrador` (el café no tiene columna "En camino" por su plantilla de rubro); si intenta `/admin/productos` o `/cocina`, vuelve a `/mostrador`. Por API, productos y superadmin → 403 para los dos roles |
 | C11 | Alta con email desde superadmin | ✅ Al crear 4 locales y 12 usuarios salió un mail por cada uno ("Bienvenidos a Platto, …" y "Tu cuenta en Platto está lista"). El mail no incluye la contraseña |
 | C12 | Recuperar contraseña (`admin_cafe`) | ✅ `/recuperar` responde con un mensaje neutro (no revela si el email existe); el enlace del log lleva a `/restablecer`; con la nueva contraseña entra y con la vieja da 401; reusar el enlace da 400 ("no es válido o ya venció"). Después se volvió a la contraseña documentada |
@@ -191,5 +191,19 @@ Gourmet Recoleta (Bacon Premium con promo todo el día: $15.000 en vez de $17.00
 | H-N3 | Media — corregido (mismo fix que H-B3) | En modo oscuro un checkbox marcado casi no se distinguía de uno sin marcar: `dark:bg-input/30` le ganaba a `data-[state=checked]:bg-primary`. Afectaba a todos los checkbox del panel (también a los medios de pago del editor del bot y a extras por producto) | `components/ui/checkbox.tsx` |
 | H-N4 | Baja — corregido | La etiqueta "promo" en dorado (`text-primary`) sobre fondo claro tenía poco contraste. Ahora usa `text-brand-ink` | `nuevo-pedido-dialog.tsx` |
 | H-N5 | Baja — corregido en la integración | Confirma H-A5 (resuelto con "Dirección:"): con costo de envío, la comanda tiene dos renglones "Envío" (la dirección y el monto) | `TicketComanda` |
-| H-N6 | Baja (pendiente) | MOSTRADOR no puede leer el costo de envío (`/api/local/mi-local/bot` es solo ADMIN), así que su estimado dice "+ envío (lo suma el servidor)". Para mostrarlo habría que sumar `costoEnvio` al menú público | `MenuCompletoDTO` |
+| H-N6 | Baja — corregido | MOSTRADOR no puede leer el costo de envío (`/api/local/mi-local/bot` es solo ADMIN), así que su estimado dice "+ envío (lo suma el servidor)". **Fix:** `GET /api/menu/{tel}` trae `costoEnvio` y el diálogo lo usa para todos los roles | `MenuCompletoDTO` |
 | — | Nota | En `next dev` el diálogo se cerró una vez solo: fue una recarga completa de HMR al compilar `/cocina` en otra pestaña. No pasa con `next start` | — |
+
+## Bot con OpenAI real (`gpt-6-luna`) y fixes de hallazgos abiertos
+
+Stack local con clave de OpenAI (solo en el override de Docker, fuera del repo) y
+`OPENAI_MODEL=gpt-6-luna`.
+
+| Qué | Resultado |
+|---|---|
+| `gpt-6-luna` en chat.completions | ❌ al principio: 400 *"Function tools with reasoning_effort are not supported"*. **Fix:** nueva propiedad `app.openai.reasoning-effort` (`OPENAI_REASONING_EFFORT`), que se manda solo si tiene valor; con `none` el modelo acepta las tools |
+| Simulador del bot (admin_recoleta) | ✅ "¿Qué hamburguesas tienen?" → llama a `consultar_disponibilidad` y responde con los 5 productos, precios y la promo de Bacon Premium (~4 s) |
+| Respuesta duplicada | ❌ En el simulador (Chrome), "Quiero hacer un pedido para delivery" salía dos veces en el mismo globo, la segunda apenas reformulada. Con `gpt-4.1-mini` no pasa: es de `gpt-6-luna` con `reasoning_effort: none`. **Fix:** `OpenAiClient.sinRespuestaRepetida` se queda con la última versión cuando el texto vuelve a arrancar igual y mide parecido (tests en `OpenAiClientRepeticionTest`). ✅ Verificado de nuevo en Chrome: una sola respuesta |
+| Nuevo pedido como MOSTRADOR (Chrome, front del worktree en :3199) | ✅ Avocado Burger + Delivery → "$ 19.000 en productos + $ 2.500 de envío", total $ 21.500 (antes decía "lo suma el servidor"). Se canceló sin crear el pedido |
+| H-A3 | ✅ `GET /api/no-existe` con sesión → 404; `DELETE /api/auth/login` → 405 |
+| H-N6 | ✅ `GET /api/menu/+5491198765432` trae `costoEnvio: 2500` |

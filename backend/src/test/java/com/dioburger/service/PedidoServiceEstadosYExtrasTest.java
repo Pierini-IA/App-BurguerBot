@@ -79,6 +79,8 @@ class PedidoServiceEstadosYExtrasTest {
 
     @BeforeEach
     void setUp() {
+        // costoEnvio() es lógica real sobre obtener() (mockeado en cada test que lo necesita).
+        lenient().when(personalizacionBotService.costoEnvio(any())).thenCallRealMethod();
         ConfiguracionLocal config = ConfiguracionLocal.builder()
                 .permiteDelivery(true).permiteTakeAway(true)
                 .horaApertura(LocalTime.of(0, 0)).horaCierre(LocalTime.of(23, 59))

@@ -53,6 +53,12 @@ public class MenuCompletoDTO {
     private ConfiguracionHorariosDTO configuracion;
 
     /**
+     * Costo de envío que se suma a los pedidos DELIVERY (0 = sin costo; null si el local no hace
+     * delivery). Es público: el bot se lo dice al cliente y el mostrador lo ve al cargar un pedido.
+     */
+    private java.math.BigDecimal costoEnvio;
+
+    /**
      * DTO anidado para información del local.
      */
     @Getter

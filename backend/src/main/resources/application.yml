@@ -56,6 +56,8 @@ app:
   openai:
     api-key: ${OPENAI_API_KEY:}
     model: ${OPENAI_MODEL:gpt-4.1-mini}
+    # Solo para modelos de razonamiento (p. ej. gpt-6-luna necesita "none" para usar tools).
+    reasoning-effort: ${OPENAI_REASONING_EFFORT:}
   gemini:
     api-key: ${GOOGLE_AI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-2.5-flash}

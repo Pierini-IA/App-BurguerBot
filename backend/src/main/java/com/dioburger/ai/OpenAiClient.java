@@ -29,9 +29,17 @@ public class OpenAiClient {
     private final WebClient webClient;
     private final String apiKey;
 
-    public OpenAiClient(WebClient webClient, @Value("${app.openai.api-key:}") String apiKey) {
+    /**
+     * {@code reasoning_effort} que se manda a chat.completions (vacío = no se manda). Los modelos
+     * de razonamiento como gpt-6-luna solo aceptan tools en este endpoint con {@code "none"}.
+     */
+    private final String reasoningEffort;
+
+    public OpenAiClient(WebClient webClient, @Value("${app.openai.api-key:}") String apiKey,
+                        @Value("${app.openai.reasoning-effort:}") String reasoningEffort) {
         this.webClient = webClient;
         this.apiKey = apiKey;
+        this.reasoningEffort = reasoningEffort;
     }
 
     /**
@@ -53,6 +61,9 @@ public class OpenAiClient {
         Map<String, Object> requestBody = new LinkedHashMap<>();
         requestBody.put("model", model);
         requestBody.put("messages", messages.stream().map(this::toWireMessage).toList());
+        if (reasoningEffort != null && !reasoningEffort.isBlank()) {
+            requestBody.put("reasoning_effort", reasoningEffort.trim());
+        }
         if (tools != null && !tools.isEmpty()) {
             requestBody.put("tools", tools.stream().map(this::toWireTool).toList());
             requestBody.put("tool_choice", "auto");
@@ -127,7 +138,7 @@ public class OpenAiClient {
             return new ChatCompletionResult(null, null, finishReason);
         }
 
-        String content = JsonNav.asString(message.get("content"));
+        String content = sinRespuestaRepetida(JsonNav.asString(message.get("content")));
         List<Map<String, Object>> rawToolCalls = JsonNav.asListOfMaps(message.get("tool_calls"));
 
         List<ToolCall> toolCalls = null;
@@ -146,5 +157,40 @@ public class OpenAiClient {
         }
 
         return new ChatCompletionResult(content, toolCalls, finishReason);
+    }
+
+    /**
+     * gpt-6-luna con {@code reasoning_effort: none} a veces escribe la respuesta dos veces en el
+     * mismo mensaje (la segunda apenas reformulada, en otra línea). Si el texto tiene un bloque de
+     * líneas que vuelve a arrancar igual que la primera y mide parecido, se queda con el último.
+     * Package-private para tests.
+     */
+    static String sinRespuestaRepetida(String texto) {
+        if (texto == null || !texto.contains("\n")) {
+            return texto;
+        }
+        String[] lineas = texto.split("\n");
+        String inicio = prefijo(lineas[0]);
+        if (inicio.length() < 12) {
+            return texto;
+        }
+        for (int k = 1; k < lineas.length; k++) {
+            if (!prefijo(lineas[k]).equals(inicio)) {
+                continue;
+            }
+            String primero = String.join("\n", java.util.Arrays.copyOfRange(lineas, 0, k)).strip();
+            String segundo = String.join("\n", java.util.Arrays.copyOfRange(lineas, k, lineas.length)).strip();
+            double proporcion = (double) segundo.length() / Math.max(1, primero.length());
+            if (proporcion > 0.6 && proporcion < 1.6) {
+                log.warn("⚠️ El modelo repitió la respuesta en el mismo mensaje: se manda una sola vez");
+                return segundo;
+            }
+        }
+        return texto;
+    }
+
+    private static String prefijo(String linea) {
+        String l = linea.strip();
+        return l.length() > 20 ? l.substring(0, 20) : l;
     }
 }

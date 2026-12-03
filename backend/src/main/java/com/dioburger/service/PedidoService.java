@@ -1,6 +1,5 @@
 package com.dioburger.service;
 
-import com.dioburger.ai.personalizacion.PersonalizacionBotDTO;
 import com.dioburger.ai.personalizacion.PersonalizacionBotService;
 import com.dioburger.config.ZonaHoraria;
 import com.dioburger.channels.ChannelName;
@@ -462,11 +461,7 @@ public class PedidoService {
         if (modalidad != Modalidad.DELIVERY) {
             return BigDecimal.ZERO;
         }
-        PersonalizacionBotDTO personalizacion = personalizacionBotService.obtener(local);
-        BigDecimal costo = personalizacion != null && personalizacion.getNegocio() != null
-                ? personalizacion.getNegocio().getCostoEnvio()
-                : null;
-        return costo != null && costo.signum() > 0 ? costo : BigDecimal.ZERO;
+        return personalizacionBotService.costoEnvio(local);
     }
 
     /**

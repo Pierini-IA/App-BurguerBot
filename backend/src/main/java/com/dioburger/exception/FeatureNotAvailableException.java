@@ -26,7 +26,7 @@ public class FeatureNotAvailableException extends RuntimeException {
     public FeatureNotAvailableException(Feature feature, PlanSuscripcion planActual, PlanSuscripcion planRequerido) {
         super(String.format(
             "La funcionalidad '%s' no está disponible en tu plan %s. " +
-            "Actualiza al plan %s para acceder a esta característica.",
+            "Pasate al plan %s para usarla.",
             feature.getDescripcion(),
             planActual.getNombre(),
             planRequerido.getNombre()

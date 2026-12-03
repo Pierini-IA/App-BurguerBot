@@ -51,6 +51,8 @@ export interface MenuLocal {
   categorias: CategoriaMenu[];
   /** "DELIVERY" y/o "RETIRAR". */
   modalidadesPermitidas: string[];
+  /** Costo de envío de los pedidos DELIVERY (0 = sin costo; null si el local no hace delivery). */
+  costoEnvio?: number | null;
 }
 
 export const menuApi = {
