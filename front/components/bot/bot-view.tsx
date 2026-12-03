@@ -59,15 +59,15 @@ export function BotView() {
           eyebrow="WhatsApp"
           title="Bot"
           icon={Bot}
-          description="El bot atiende a tus clientes por WhatsApp con la voz de tu local: toma pedidos, reservas y responde consultas."
+          description="El bot atiende a tus clientes por WhatsApp, Instagram y Messenger con la voz de tu local: toma pedidos, reservas y responde consultas."
         />
         <section aria-labelledby="bot-upsell-titulo" className={EDITOR_CARD}>
           <h2 id="bot-upsell-titulo" className="sr-only">
-            Bot de WhatsApp no incluido en el plan
+            Bot no incluido en el plan
           </h2>
           <PlanSinBot
             planActual={miLocal?.planNombre ?? planSuscripcion}
-            titulo="El bot de WhatsApp no está incluido en tu plan"
+            titulo="El bot no está incluido en tu plan"
             testId="bot-upsell"
             puedeEditar={false}
           />

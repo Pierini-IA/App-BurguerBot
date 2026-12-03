@@ -235,7 +235,7 @@ export default function DashboardPage() {
             </EmptyMedia>
             <EmptyTitle>Todavía no hay movimiento hoy</EmptyTitle>
             <EmptyDescription>
-              Cuando entre el primer pedido (por WhatsApp o cargado en el local) lo vas a ver acá en el momento.
+              Cuando entre el primer pedido (por el bot o cargado en el local) lo vas a ver acá en el momento.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>

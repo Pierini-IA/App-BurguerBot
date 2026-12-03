@@ -424,7 +424,7 @@ export default function ConfiguracionPage() {
         >
           {!conBot ? (
             <Aviso>
-              El asistente por WhatsApp está disponible desde el plan Estándar. Podés cargar las credenciales igual,
+              El bot (WhatsApp, Instagram y Messenger) está disponible desde el plan Estándar. Podés cargar las credenciales igual,
               pero el bot no va a responder hasta activar el plan.
             </Aviso>
           ) : null}
