@@ -14,7 +14,8 @@ import { PlattoLogo } from "@/components/brand/platto-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 
-const MENSAJE_BLOQUEO = "Demasiados intentos con PIN. Esperá 10 minutos o entrá con usuario y contraseña.";
+const MENSAJE_BLOQUEO =
+  "Demasiados intentos con PIN en este dispositivo. Esperá 10 minutos o entrá con usuario y contraseña.";
 
 const tecla =
   "flex h-16 items-center justify-center rounded-md border border-white/15 bg-white/[0.04] font-condensed text-3xl font-bold tabular-nums text-frame-foreground transition-colors outline-none select-none hover:bg-white/10 active:bg-white/15 focus-visible:ring-4 focus-visible:ring-primary disabled:opacity-40";
@@ -53,7 +54,7 @@ export function IngresoPin() {
       setEnviando(true);
       setError(null);
       try {
-        await loginConPin(dispositivo.telefonoLocal, valor);
+        await loginConPin(dispositivo.telefonoLocal, valor, dispositivo.token);
         const usuario = useAuthStore.getState().user;
         router.replace(homeForRole(usuario?.rol));
       } catch (e) {

@@ -22,7 +22,10 @@ public final class PersonalDTO {
     public record DefinirPin(String pin) {
     }
 
-    /** Cuerpo de {@code POST /api/auth/pin}. */
-    public record IngresoPin(String telefonoLocal, String pin) {
+    /**
+     * Cuerpo de {@code POST /api/auth/pin}. {@code dispositivo} es el token que el servidor le dio
+     * al dispositivo al vincularlo (opcional: sin él, los intentos se cuentan por IP).
+     */
+    public record IngresoPin(String telefonoLocal, String pin, String dispositivo) {
     }
 }

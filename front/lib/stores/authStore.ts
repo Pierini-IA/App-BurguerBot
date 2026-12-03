@@ -21,7 +21,7 @@ interface AuthState {
   // Actions
   login: (credentials: LoginCredentials) => Promise<void>;
   /** Ingreso con PIN en el dispositivo vinculado al local (ADR-023). */
-  loginConPin: (telefonoLocal: string, pin: string) => Promise<void>;
+  loginConPin: (telefonoLocal: string, pin: string, dispositivo?: string | null) => Promise<void>;
   logout: () => void;
   setUser: (user: Usuario) => void;
   clearError: () => void;
@@ -66,7 +66,7 @@ export const useAuthStore = create<AuthState>()(
           const response = await authApi.login(credentials);
           set(iniciarSesion(response));
           // Cualquier ingreso de alguien del local vincula el dispositivo para el PIN (ADR-023).
-          guardarLocalDispositivo(response.telefonoLocal, response.nombreLocal);
+          guardarLocalDispositivo(response.telefonoLocal, response.nombreLocal, response.dispositivo);
         } catch (caught) {
           const error = caught as ErrorLike;
           const errorMessage = error.response?.data?.message || error.message || "Error al iniciar sesión";
@@ -82,12 +82,12 @@ export const useAuthStore = create<AuthState>()(
       },
 
       // Ingreso con PIN (ADR-023). El error se devuelve tal cual: la pantalla distingue 401 de 429.
-      loginConPin: async (telefonoLocal: string, pin: string) => {
+      loginConPin: async (telefonoLocal: string, pin: string, dispositivo?: string | null) => {
         set({ isLoading: true, error: null });
         try {
-          const response = await authApi.loginConPin(telefonoLocal, pin);
+          const response = await authApi.loginConPin(telefonoLocal, pin, dispositivo);
           set(iniciarSesion(response));
-          guardarLocalDispositivo(response.telefonoLocal ?? telefonoLocal, response.nombreLocal);
+          guardarLocalDispositivo(response.telefonoLocal ?? telefonoLocal, response.nombreLocal, response.dispositivo);
         } catch (caught) {
           set({ isLoading: false, isAuthenticated: false });
           throw caught;

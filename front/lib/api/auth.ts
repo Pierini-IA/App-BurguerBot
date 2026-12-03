@@ -20,11 +20,15 @@ export const authApi = {
 
   /**
    * Ingreso rápido con PIN (ADR-023), para mozo y mostrador en el dispositivo del salón.
-   * Responde lo mismo que el login. 401 si el PIN no es válido; 429 si el local quedó bloqueado
-   * por demasiados intentos.
+   * Responde lo mismo que el login. 401 si el PIN no es válido; 429 si este dispositivo (o el
+   * local, por intentos desde afuera) se pasó de intentos. `dispositivo` es el token que el
+   * backend dio al vincular: sin él los intentos se cuentan por IP.
    */
-  loginConPin: async (telefonoLocal: string, pin: string): Promise<LoginResponse> => {
-    const { data } = await apiClient.post<LoginResponse>("/auth/pin", { telefonoLocal, pin });
+  loginConPin: async (telefonoLocal: string, pin: string, dispositivo?: string | null): Promise<LoginResponse> => {
+    const { data } = await apiClient.post<LoginResponse>(
+      "/auth/pin",
+      dispositivo ? { telefonoLocal, pin, dispositivo } : { telefonoLocal, pin }
+    );
     return data;
   },
 

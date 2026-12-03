@@ -72,7 +72,10 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.type").value("Bearer"))
                 .andExpect(jsonPath("$.username").value("admin"))
                 .andExpect(jsonPath("$.rol").value("ROLE_ADMIN"))
-                .andExpect(jsonPath("$.telefonoLocal").value("+5491187654321"));
+                .andExpect(jsonPath("$.telefonoLocal").value("+5491187654321"))
+                // Token del dispositivo para el ingreso con PIN (ADR-023)
+                .andExpect(jsonPath("$.dispositivo").value(org.hamcrest.Matchers.matchesPattern(
+                        "^[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$")));
 
         verify(authService, times(1)).login(any(LoginDTO.class));
     }
