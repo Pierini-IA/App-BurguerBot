@@ -29,12 +29,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -53,6 +55,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -67,6 +70,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>Sin {@code @Transactional}: los avisos salen después del commit y en otro hilo. Cada test
  * crea su propio local (con email) y un ADMIN y un COCINA con email, y los borra al final.
+ *
+ * <p><b>Aislamiento.</b> Los envíos salen de a uno por el {@code mailTaskExecutor} y GreenMail
+ * se reinicia en cada test en el mismo puerto: un email que un test deja encolado al terminar
+ * (p. ej. el semanal de los resúmenes o los acuses de contacto) puede caer en el GreenMail del
+ * test siguiente. Por eso cada test espera a que se vacíe la cola antes de terminar y los
+ * asserts miran solo los emails dirigidos a SUS destinatarios ({@link #mios(int)}).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -102,6 +111,7 @@ class EmailsP1IntegrationTest {
     @Autowired AgentEngineService agentEngineService;
     @Autowired ResumenesProgramados resumenes;
     @Autowired EmailsTransaccionales emails;
+    @Autowired @Qualifier("mailTaskExecutor") Executor mailExecutor;
     @MockBean OpenAiClient openAiClient;
 
     private Local local;
@@ -130,7 +140,10 @@ class EmailsP1IntegrationTest {
     }
 
     @AfterEach
-    void limpiar() {
+    void limpiar() throws InterruptedException {
+        // Antes de que GreenMail se apague (sus callbacks corren después de este método): que
+        // los envíos que este test dejó encolados lleguen acá y no al GreenMail del siguiente.
+        esperarColaDeMails();
         for (String email : emailsUsados) {
             jdbc.update("DELETE FROM email_envios WHERE destinatario = ?", email);
         }
@@ -164,9 +177,7 @@ class EmailsP1IntegrationTest {
         tx.executeWithoutResult(s -> publisher.publishEvent(evento));
         tx.executeWithoutResult(s -> publisher.publishEvent(evento));
 
-        assertThat(greenMail.waitForIncomingEmail(10_000, 2)).isTrue();
-        Thread.sleep(500);
-        MimeMessage[] recibidos = greenMail.getReceivedMessages();
+        MimeMessage[] recibidos = mios(2);
         assertThat(recibidos).hasSize(2);
         assertThat(destinatarios(recibidos)).containsExactlyInAnyOrder(emailLocal, emailAdmin);
 
@@ -197,7 +208,7 @@ class EmailsP1IntegrationTest {
             s.setRollbackOnly();
         });
         Thread.sleep(500);
-        assertThat(greenMail.getReceivedMessages()).isEmpty();
+        assertThat(mios(0)).isEmpty();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM email_envios WHERE dedupe_key LIKE ?",
                 Integer.class, "stock-bajo:" + local.getId() + ":999999:%")).isZero();
     }
@@ -215,9 +226,7 @@ class EmailsP1IntegrationTest {
         agentEngineService.processMessage(mensaje("Quiero dos burgers dobles"), detached, false);
         agentEngineService.processMessage(mensaje("Hola? sigo esperando"), detached, false);
 
-        assertThat(greenMail.waitForIncomingEmail(10_000, 2)).isTrue();
-        Thread.sleep(500);
-        MimeMessage[] recibidos = greenMail.getReceivedMessages();
+        MimeMessage[] recibidos = mios(2);
         assertThat(recibidos).hasSize(2);
         // ADMIN y email del local (ADR-015); COCINA no.
         assertThat(destinatarios(recibidos)).containsExactlyInAnyOrder(emailAdmin, emailLocal);
@@ -231,9 +240,7 @@ class EmailsP1IntegrationTest {
                 BotErrorEvent.Tipo.PROCESAMIENTO, ZonaHoraria.ahora()));
         publisher.publishEvent(new BotErrorEvent(local.getId(), ChannelName.INSTAGRAM_COMMENT,
                 BotErrorEvent.Tipo.PROCESAMIENTO, ZonaHoraria.ahora()));
-        assertThat(greenMail.waitForIncomingEmail(10_000, 4)).isTrue();
-        Thread.sleep(500);
-        assertThat(greenMail.getReceivedMessages()).hasSize(4);
+        assertThat(mios(4)).hasSize(4);
 
         // La hora siguiente es otra clave.
         DestinatariosLocal.Destinatario admin = new DestinatariosLocal.Destinatario("u-test", emailAdmin);
@@ -249,8 +256,7 @@ class EmailsP1IntegrationTest {
         jdbc.update("UPDATE usuarios SET email = NULL WHERE local_id = ? AND rol = 'ROLE_ADMIN'", local.getId());
         publisher.publishEvent(new BotErrorEvent(local.getId(), ChannelName.WHATSAPP,
                 BotErrorEvent.Tipo.MAX_ITERACIONES, ZonaHoraria.ahora()));
-        assertThat(greenMail.waitForIncomingEmail(10_000, 1)).isTrue();
-        assertThat(destinatarios(greenMail.getReceivedMessages())).containsExactly(emailLocal);
+        assertThat(destinatarios(mios(1))).containsExactly(emailLocal);
     }
 
     @Test
@@ -260,9 +266,7 @@ class EmailsP1IntegrationTest {
                 emailLocal.toUpperCase(), local.getId());
         publisher.publishEvent(new BotErrorEvent(local.getId(), ChannelName.WHATSAPP,
                 BotErrorEvent.Tipo.MODELO_NO_RESPONDE, ZonaHoraria.ahora()));
-        assertThat(greenMail.waitForIncomingEmail(10_000, 1)).isTrue();
-        Thread.sleep(500);
-        MimeMessage[] recibidos = greenMail.getReceivedMessages();
+        MimeMessage[] recibidos = mios(1);
         assertThat(recibidos).hasSize(1);
         assertThat(destinatarios(recibidos)).containsExactly(emailLocal);
     }
@@ -503,6 +507,44 @@ class EmailsP1IntegrationTest {
     private String usar(String email) {
         emailsUsados.add(email);
         return email;
+    }
+
+    /**
+     * Emails recibidos dirigidos a los destinatarios de ESTE test (local, ADMIN, COCINA). Espera
+     * hasta 10 s a que lleguen al menos {@code esperados} y después medio segundo más, para que
+     * un email de más (un dedupe que no funcionó) también aparezca. Ignora lo que otros tests
+     * hayan dejado caer en GreenMail.
+     */
+    private MimeMessage[] mios(int esperados) throws InterruptedException {
+        List<String> propios = List.of(emailLocal, emailAdmin, emailCocina);
+        long limite = System.currentTimeMillis() + 10_000;
+        while (filtrar(propios).length < esperados && System.currentTimeMillis() < limite) {
+            Thread.sleep(100);
+        }
+        assertThat(filtrar(propios).length)
+                .as("emails recibidos para %s", propios)
+                .isGreaterThanOrEqualTo(esperados);
+        Thread.sleep(500);
+        return filtrar(propios);
+    }
+
+    private static MimeMessage[] filtrar(List<String> propios) {
+        return Arrays.stream(greenMail.getReceivedMessages())
+                .filter(m -> propios.contains(destinatario(m)))
+                .toArray(MimeMessage[]::new);
+    }
+
+    /** Espera (hasta 15 s) a que el executor de mails no tenga envíos en curso ni en cola. */
+    private void esperarColaDeMails() throws InterruptedException {
+        if (!(mailExecutor instanceof ThreadPoolTaskExecutor pool)) {
+            Thread.sleep(500);
+            return;
+        }
+        long limite = System.currentTimeMillis() + 15_000;
+        while ((pool.getActiveCount() > 0 || !pool.getThreadPoolExecutor().getQueue().isEmpty())
+                && System.currentTimeMillis() < limite) {
+            Thread.sleep(100);
+        }
     }
 
     /** Cantidad de emails registrados cuya dedupe_key cumple el patrón LIKE. */
