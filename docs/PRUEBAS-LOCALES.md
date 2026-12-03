@@ -333,3 +333,58 @@ aplicadas en la base local sin errores.
 
 **Datos que quedaron en la base local:** caja de Recoleta abierta, mesa 1 de Recoleta ocupada
 (comanda #15), mapa con 8 mesas ubicadas y PIN definido para `mozo_recoleta`.
+
+---
+
+## Tanda 8–10 y pendientes menores (ADR-025, 2026-12-03)
+
+Seis agentes en paralelo (espera del bot, tests de emails, mesas de demo en el mapa, bloqueo del
+PIN, Mercado Pago en el alta manual, specs `con-backend`), unidos en `claude/integracion-pedidos`
+sin conflictos. Los agentes no corrieron nada: todo se ejecutó después de unir.
+
+**Automático**
+
+| Qué | Resultado |
+|---|---|
+| Backend, suite completa | 1400/1400 (incluye los dos de `EmailsP1IntegrationTest` que fallaban). Después de los últimos cambios del bot se repitieron solo los tests de pedidos y del bot: en verde |
+| Front `sin-backend` | 348/348 (327 + los 21 de `admin-bot` y `admin-inbox`, que pasaron a este proyecto) |
+| Front `con-backend` (backend real, build de producción en 3199) | 76 pasan, 1 inestable (`cocina-mostrador`, a11y del mostrador: falló el login por tiempo y pasó al reintentar). Los 21 que fallaron eran `admin-bot` y `admin-inbox`, que simulan la API: se movieron a `sin-backend` y ahí pasan. No se volvió a correr `con-backend` después de moverlos |
+| `tsc` y `eslint` | Sin errores |
+
+Comando de `con-backend` cuando el 3000 está ocupado: `CI=1 E2E_PORT=3199 npx playwright test
+--project=con-backend` (el puerto tiene que estar en `CORS_ALLOWED_ORIGINS`).
+
+**Bot con el modelo real** (`gpt-6-luna`, webhook de WhatsApp simulado, Recoleta)
+
+| Qué | Resultado |
+|---|---|
+| Horarios y ubicación | ✅ "Hoy abrimos hasta la 01:00. Estamos en Av. Callao 2000" |
+| Reserva para 4, mañana 21:00 | ✅ Pide confirmar la fecha y la crea (CONFIRMADA en la base) |
+| Pedido para retirar en efectivo | ✅ Lo crea por $21.000 |
+| "Agregale otra" | ❌ → ✅ Creaba un segundo pedido. Ahora modifica el mismo: 2 unidades, $42.000 |
+| "Cancelame el pedido" | ❌ → ✅ Primero derivaba a una persona (no tenía el id); después fallaba por la anticipación de 30 minutos. Ahora cancela el pedido recién hecho |
+| "Sí, confirmo" con el pedido ya creado | ❌ → ✅ Creaba un duplicado. Ahora responde "tu pedido ya estaba tomado" y queda uno solo |
+| "¿Tienen pizza de ananá?" | ✅ Dice que no está en el menú y ofrece las opciones |
+| "Quiero hablar con una persona" | ✅ Deriva: la conversación queda en HUMANO y el bot deja de responder |
+| Tiempo por respuesta | ✅ 6–7 s (antes 16–17 s). La primera después de reiniciar el backend tardó 10–15 s |
+
+**A mano**
+
+| Qué | Resultado |
+|---|---|
+| Editor del bot (Chrome, admin_recoleta) | ❌ → ✅ Después de guardar una vez, editar no volvía a habilitar "Guardar cambios". Corregido: tres guardados seguidos sin recargar |
+| "Nuevo pedido" sin Mercado Pago (Chrome) | ✅ La opción no aparece |
+| "Nuevo pedido" con Mercado Pago conectado con un token inventado (Chrome) | ✅ Aparece "Mercado Pago (link de pago)". Al confirmar: pedido #49 creado, etiqueta "Pago: Mercado Pago · Pendiente", aviso "No se pudo generar el link de pago" y botón "Reintentar link de pago" |
+| Bloqueo del PIN (API) | ✅ Cuatro 401 y al quinto intento 429 con `Retry-After: 600` y el mensaje "en este dispositivo"; el login con usuario y contraseña sigue andando y devuelve `dispositivo` |
+| Mesas de demo en el mapa (base local) | ✅ V29 ubicó Centro (4/4) y Palermo (8/8) y no tocó Recoleta, que ya tenía 8 mesas ubicadas a mano |
+
+**No probado**
+
+- Mercado Pago con credenciales de prueba reales: el link generado, copiarlo y el webhook.
+- El mapa de Centro y Palermo mirado en la pantalla del mozo (solo se verificó en la base).
+- El freno global del PIN por local y un dispositivo con token: solo por test automático.
+- El ajuste visual de la mesa "sin enviar" en el mapa sigue sin mirarse en pantalla.
+
+**Datos que quedaron en la base local:** conversaciones de prueba de `Ana Prueba` (dos en
+HUMANO), una reserva para el 4 de diciembre a las 21:00, pedidos de prueba cancelados y el
+pedido #47 cancelado por el bot. Mercado Pago de Recoleta quedó desconectado.

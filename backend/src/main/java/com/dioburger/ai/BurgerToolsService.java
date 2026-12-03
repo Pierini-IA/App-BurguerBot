@@ -38,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -173,6 +174,9 @@ public class BurgerToolsService {
         return toJson(info);
     }
 
+    /** Ventana en la que un pedido idéntico del mismo cliente se toma como repetido. */
+    private static final int MINUTOS_PEDIDO_REPETIDO = 3;
+
     private String crearPedido(Map<String, Object> args, ToolExecutionContext context) {
         if (context.commentMode()) {
             return errorJson("No se pueden crear pedidos desde un comentario público");
@@ -182,6 +186,22 @@ public class BurgerToolsService {
         if (items.isEmpty()) {
             return errorJson("El pedido debe tener al menos un producto");
         }
+        // "Sí, confirmo" después de que el pedido ya se creó: no se duplica (ADR-025).
+        Optional<Pedido> repetido = pedidoService.buscarPedidoRepetidoReciente(context.local().getTelefono(),
+                context.telefonoCliente(), asString(args, "modalidad"), items, MINUTOS_PEDIDO_REPETIDO);
+        if (repetido != null && repetido.isPresent()) {
+            Pedido ya = repetido.get();
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("pedidoId", ya.getId());
+            out.put("estado", ya.getEstado().name());
+            out.put("total", ya.getTotal());
+            out.put("yaExistia", true);
+            out.put("instruccion", "Este mismo pedido ya estaba creado hace un momento: NO se creó otro. "
+                    + "Decile al cliente que su pedido ya está tomado. Si de verdad quiere más unidades, "
+                    + "usá modificar_pedido.");
+            return toJson(out);
+        }
+
         String errorMedio = validarMedioPago(asString(args, "medio_pago"), context);
         if (errorMedio != null) {
             return errorJson(errorMedio);

@@ -104,6 +104,21 @@ class BurgerToolsExtrasTest {
     }
 
     @Test
+    @DisplayName("crear_pedido no duplica: si el mismo pedido ya se creó hace un momento, devuelve ese")
+    void crearPedidoNoDuplica() {
+        Pedido ya = Pedido.builder().id(61L).estado(EstadoPedido.PENDIENTE).total(new BigDecimal("21000")).build();
+        when(pedidoService.buscarPedidoRepetidoReciente(eq(local.getTelefono()), eq("+5491155550000"), eq("RETIRAR"),
+                any(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(java.util.Optional.of(ya));
+
+        String out = tools.execute("crear_pedido",
+                "{\"modalidad\":\"RETIRAR\",\"medio_pago\":\"EFECTIVO\",\"items\":[{\"producto_id\":10,\"cantidad\":1}]}", ctx);
+
+        assertThat(out).contains("\"pedidoId\":61").contains("\"yaExistia\":true");
+        org.mockito.Mockito.verify(pedidoService, org.mockito.Mockito.never())
+                .crearPedido(any(), anyString(), any(), any());
+    }
+
+    @Test
     @DisplayName("cancelar_pedido sin pedido_id y sin pedidos del cliente devuelve un error claro")
     void sinPedidoIdNiPedidos() {
         when(pedidoService.obtenerUltimoPedidoCliente(anyString(), anyString())).thenReturn(java.util.Optional.empty());

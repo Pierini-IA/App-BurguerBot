@@ -1325,6 +1325,11 @@ la propina sea el que cobró y no el que abrió la mesa; deshacer una unión de 
   mensajes: "agregale otra" creaba un segundo pedido y "cancelame el pedido" terminaba derivado
   a una persona. Si el id no viene, las dos tools usan el pedido más reciente del cliente en ese
   local, y la descripción de `modificar_pedido` dice que no hay que crear otro pedido.
+- **`crear_pedido` no duplica.** Si el cliente dice "sí, confirmo" después de que el pedido ya
+  se creó, el modelo volvía a llamar a `crear_pedido`. Un pedido PENDIENTE del mismo cliente,
+  de los últimos 3 minutos, con la misma modalidad y los mismos productos y cantidades se
+  devuelve tal cual con `yaExistia: true` (`PedidoService.buscarPedidoRepetidoReciente`). Costo:
+  quien quiera de verdad dos pedidos iguales seguidos tiene que sumar unidades al primero.
 - **Anticipación mínima de cancelación solo para pedidos programados.** La regla medía contra
   la hora del propio pedido, así que un pedido inmediato no se podía cancelar por chat ni recién
   hecho (con el default de 30 minutos). Ahora aplica solo si el pedido tiene hora programada;

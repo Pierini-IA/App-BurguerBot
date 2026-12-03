@@ -824,6 +824,44 @@ public class PedidoService {
      * @param telefonoCliente Teléfono del cliente
      * @return el pedido más reciente del cliente, si existe alguno
      */
+    /**
+     * El último pedido del cliente si es "el mismo" que se quiere crear ahora: sigue en
+     * PENDIENTE, se hizo hace menos de {@code minutos}, tiene la misma modalidad y los mismos
+     * productos con las mismas cantidades. Lo usa el bot para no duplicar un pedido cuando el
+     * cliente vuelve a decir "sí, confirmo" después de que ya se lo crearon.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Pedido> buscarPedidoRepetidoReciente(String telefonoLocal, String telefonoCliente,
+                                                         String modalidad, List<PedidoItemDTO> items, int minutos) {
+        if (telefonoCliente == null || telefonoCliente.isBlank() || items == null || items.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<Pedido> ultimo = obtenerUltimoPedidoCliente(telefonoLocal, telefonoCliente);
+        if (ultimo.isEmpty()) {
+            return Optional.empty();
+        }
+        Pedido pedido = ultimo.get();
+        if (pedido.getEstado() != EstadoPedido.PENDIENTE
+                || pedido.getHoraPedido() == null
+                || pedido.getHoraPedido().isBefore(LocalDateTime.now().minusMinutes(minutos))
+                || pedido.getModalidad() == null
+                || !pedido.getModalidad().name().equalsIgnoreCase(modalidad)) {
+            return Optional.empty();
+        }
+        Map<Long, Integer> pedidos = new HashMap<>();
+        for (PedidoItemDTO item : items) {
+            if (item.getProductoId() == null || item.getCantidad() == null) {
+                return Optional.empty();
+            }
+            pedidos.merge(item.getProductoId(), item.getCantidad(), Integer::sum);
+        }
+        Map<Long, Integer> existentes = new HashMap<>();
+        for (PedidoItem item : pedido.getItems()) {
+            existentes.merge(item.getProducto().getId(), item.getCantidad(), Integer::sum);
+        }
+        return pedidos.equals(existentes) ? ultimo : Optional.empty();
+    }
+
     public Optional<Pedido> obtenerUltimoPedidoCliente(String telefonoLocal, String telefonoCliente) {
         Local local = localService.buscarPorTelefono(telefonoLocal);
         return pedidoRepository.findByLocalAndCliente_TelefonoOrderByHoraPedidoDesc(local, telefonoCliente)
