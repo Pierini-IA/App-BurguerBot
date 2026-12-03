@@ -1,4 +1,5 @@
 import {
+  Activity,
   Armchair,
   BarChart3,
   Bot,
@@ -156,6 +157,13 @@ const adminSections: AdminNavSection[] = [
         description: "Cómo habla el bot y qué datos del negocio puede dar. Incluye un simulador.",
       },
       {
+        name: "Uso del canal",
+        href: "/admin/uso",
+        icon: Activity,
+        requiredFeature: "BOT_WHATSAPP",
+        description: "Conversaciones, mensajes y pedidos que tomó el bot en el mes.",
+      },
+      {
         name: "Estados de pedidos",
         href: "/admin/estados",
         icon: ListChecks,
@@ -226,6 +234,19 @@ export const superadminNav: ShellNavSection[] = [
         icon: UsersRound,
         match: "prefix",
         description: "Usuarios de todos los locales y sus roles.",
+      },
+    ],
+  },
+  {
+    label: "Uso",
+    icon: Activity,
+    description: "Conversaciones y pedidos del bot de cada local, por mes.",
+    items: [
+      {
+        name: "Uso por local",
+        href: "/superadmin/uso",
+        icon: Activity,
+        description: "Conversaciones y pedidos del bot de cada local, por mes.",
       },
     ],
   },
