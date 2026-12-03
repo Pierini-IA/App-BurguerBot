@@ -33,6 +33,7 @@ const SIN_BACKEND = [
   /[\\/]route-access\.spec\.ts$/,
   /[\\/]proxy\.spec\.ts$/,
   /[\\/]admin-estados\.spec\.ts$/,
+  /[\\/]admin-config-envio\.spec\.ts$/,
 ];
 
 export default defineConfig({
