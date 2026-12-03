@@ -89,6 +89,31 @@ class BurgerToolsExtrasTest {
     }
 
     @Test
+    @DisplayName("modificar_pedido y cancelar_pedido sin pedido_id usan el pedido más reciente del cliente")
+    void sinPedidoIdUsaElUltimo() {
+        Pedido ultimo = Pedido.builder().id(88L).estado(EstadoPedido.PENDIENTE).total(new BigDecimal("1000")).build();
+        when(pedidoService.obtenerUltimoPedidoCliente(local.getTelefono(), "+5491155550000"))
+                .thenReturn(java.util.Optional.of(ultimo));
+        when(pedidoService.cancelarPedido(any(), any(), anyString(), anyString())).thenReturn(ultimo);
+
+        tools.execute("modificar_pedido", "{\"items\":[{\"producto_id\":10,\"cantidad\":2}]}", ctx);
+        tools.execute("cancelar_pedido", "{}", ctx);
+
+        verify(pedidoService).modificarPedido(eq(88L), any(), eq(local.getTelefono()), eq("+5491155550000"));
+        verify(pedidoService).cancelarPedido(eq(88L), any(), eq(local.getTelefono()), eq("+5491155550000"));
+    }
+
+    @Test
+    @DisplayName("cancelar_pedido sin pedido_id y sin pedidos del cliente devuelve un error claro")
+    void sinPedidoIdNiPedidos() {
+        when(pedidoService.obtenerUltimoPedidoCliente(anyString(), anyString())).thenReturn(java.util.Optional.empty());
+
+        String out = tools.execute("cancelar_pedido", "{}", ctx);
+
+        assertThat(out).contains("no tiene ningún pedido reciente");
+    }
+
+    @Test
     @DisplayName("consultar_estado_pedido dice el estado con el nombre del local; CONFIRMADO se muestra como la fase de entrada")
     void consultarEstadoConNombreDelLocal() {
         Pedido pedido = Pedido.builder().id(77L).estado(EstadoPedido.EN_PREPARACION)

@@ -251,9 +251,9 @@ public class BurgerToolsService {
             return errorJson("No se pueden modificar pedidos desde un comentario público");
         }
 
-        Long pedidoId = asLong(args, "pedido_id");
+        Long pedidoId = pedidoIdOElUltimo(args, context);
         if (pedidoId == null) {
-            return errorJson("Falta pedido_id");
+            return errorJson("Este cliente no tiene ningún pedido reciente para modificar");
         }
 
         List<PedidoItemDTO> items = parseItems(args.get("items"));
@@ -288,9 +288,9 @@ public class BurgerToolsService {
             return errorJson("No se pueden cancelar pedidos desde un comentario público");
         }
 
-        Long pedidoId = asLong(args, "pedido_id");
+        Long pedidoId = pedidoIdOElUltimo(args, context);
         if (pedidoId == null) {
-            return errorJson("Falta pedido_id");
+            return errorJson("Este cliente no tiene ningún pedido reciente para cancelar");
         }
 
         CancelarPedidoDTO dto = CancelarPedidoDTO.builder()
@@ -306,6 +306,24 @@ public class BurgerToolsService {
         Pedido pedido = pedidoService.cancelarPedido(pedidoId, dto, context.local().getTelefono(),
                 context.telefonoCliente());
         return toJson(Map.of("pedidoId", pedido.getId(), "estado", pedido.getEstado().name()));
+    }
+
+    /**
+     * El modelo no siempre recuerda el id del pedido que creó unos mensajes atrás: si no lo manda,
+     * se toma el pedido más reciente de este cliente en este local. Sin eso, "agregale otra" creaba
+     * un pedido nuevo y "cancelalo" terminaba derivado a una persona.
+     */
+    private Long pedidoIdOElUltimo(Map<String, Object> args, ToolExecutionContext context) {
+        Long pedidoId = asLong(args, "pedido_id");
+        if (pedidoId != null) {
+            return pedidoId;
+        }
+        if (context.telefonoCliente() == null || context.telefonoCliente().isBlank()) {
+            return null;
+        }
+        return pedidoService.obtenerUltimoPedidoCliente(context.local().getTelefono(), context.telefonoCliente())
+                .map(Pedido::getId)
+                .orElse(null);
     }
 
     private String consultarEstadoPedido(ToolExecutionContext context) {
@@ -491,10 +509,8 @@ public class BurgerToolsService {
     }
 
     private String simularModificarPedido(Map<String, Object> args, ToolExecutionContext context) {
-        Long pedidoId = asLong(args, "pedido_id");
-        if (pedidoId == null) {
-            return errorJson("Falta pedido_id");
-        }
+        // En el simulador no hay pedido real: sin id se responde con uno de muestra.
+        Long pedidoId = asLong(args, "pedido_id") != null ? asLong(args, "pedido_id") : Long.valueOf(1);
         List<PedidoItemDTO> items = parseItems(args.get("items"));
         if (items.isEmpty()) {
             return errorJson("El pedido debe tener al menos un producto");
@@ -507,10 +523,8 @@ public class BurgerToolsService {
     }
 
     private String simularCancelarPedido(Map<String, Object> args) {
-        Long pedidoId = asLong(args, "pedido_id");
-        if (pedidoId == null) {
-            return errorJson("Falta pedido_id");
-        }
+        // En el simulador no hay pedido real: sin id se responde con uno de muestra.
+        Long pedidoId = asLong(args, "pedido_id") != null ? asLong(args, "pedido_id") : Long.valueOf(1);
         return toJson(Map.of("pedidoId", pedidoId, "estado", "CANCELADO"));
     }
 
@@ -740,7 +754,9 @@ public class BurgerToolsService {
         );
 
         Map<String, Object> properties = Map.of(
-                "pedido_id", Map.of("type", "integer", "description", "ID del pedido a modificar (debe estar PENDIENTE)"),
+                "pedido_id", Map.of("type", "integer", "description",
+                        "ID del pedido a modificar (debe estar PENDIENTE). Si no lo sabés, no lo mandes: se usa "
+                                + "el pedido más reciente del cliente."),
                 "items", Map.of("type", "array", "items", itemSchema, "description", "Reemplaza todos los items anteriores"),
                 "hora_pedido", Map.of("type", "string", "description",
                         "Nueva hora de HOY, formato HH:mm, dentro del horario de atención (opcional)"),
@@ -750,20 +766,24 @@ public class BurgerToolsService {
 
         return new ToolDefinition(
                 "modificar_pedido",
-                "Modifica un pedido existente del cliente (solo si está en estado PENDIENTE).",
-                Map.of("type", "object", "properties", properties, "required", List.of("pedido_id", "items"))
+                "Modifica un pedido que el cliente ya hizo (solo si está en estado PENDIENTE). Usala cuando "
+                        + "quiere agregar, sacar o cambiar algo de un pedido ya confirmado: NO crees otro pedido "
+                        + "con crear_pedido. `items` reemplaza la lista completa, así que mandá también lo que "
+                        + "ya tenía (si no lo recordás, preguntale al cliente).",
+                Map.of("type", "object", "properties", properties, "required", List.of("items"))
         );
     }
 
     private ToolDefinition definicionCancelarPedido() {
         Map<String, Object> properties = Map.of(
-                "pedido_id", Map.of("type", "integer"),
+                "pedido_id", Map.of("type", "integer", "description",
+                        "ID del pedido. Si no lo sabés, no lo mandes: se cancela el pedido más reciente del cliente."),
                 "motivo", Map.of("type", "string")
         );
         return new ToolDefinition(
                 "cancelar_pedido",
                 "Cancela un pedido existente del cliente (solo PENDIENTE o EN_PREPARACION, según anticipación mínima).",
-                Map.of("type", "object", "properties", properties, "required", List.of("pedido_id"))
+                Map.of("type", "object", "properties", properties, "required", List.of())
         );
     }
 
