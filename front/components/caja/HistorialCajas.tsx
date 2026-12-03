@@ -34,9 +34,19 @@ export function HistorialCajas() {
 
   useEffect(() => {
     const control = new AbortController();
-    void cargar({ desde: fechaISO(hace(30)), hasta: fechaISO(hoy()) }, control.signal);
+    cajaApi
+      .historial({ desde: fechaISO(hace(30)), hasta: fechaISO(hoy()) }, { signal: control.signal })
+      .then((lista) => {
+        setCajas(lista);
+        setError(null);
+      })
+      .catch((e) => {
+        if (control.signal.aborted) return;
+        setError(getErrorMessage(e) || "No se pudo cargar el historial");
+        setCajas([]);
+      });
     return () => control.abort();
-  }, [cargar]);
+  }, []);
 
   const buscar = (e: React.FormEvent) => {
     e.preventDefault();
